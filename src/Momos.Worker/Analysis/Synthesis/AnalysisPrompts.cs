@@ -143,7 +143,7 @@ public static class AnalysisPrompts
 
     /// <summary>What a chapter's agent is told when its tokens are nearly spent.</summary>
     public const string ChapterWrapUp =
-        "Stop reading and finish the chapter now: propose what you have already found, place it with AddBlock, then call SetOwnerSummary with three to five claims and end.";
+        "Stop reading and finish the chapter now. Call SetOwnerSummary with three to five of the chapter's claims first; then use what is left for claims you have not proposed yet. Claims you never placed are added to the chapter for you.";
 
     /// <param name="time">How long this chapter's pass may run.</param>
     /// <param name="tokens">Tokens this chapter's pass may spend.</param>
