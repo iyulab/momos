@@ -56,6 +56,25 @@ public sealed class SynthesisToolsTests
     }
 
     [Fact]
+    public void TheClaimToolsSchema_RequiresThePathAndSymbolOfEvidence()
+    {
+        // A model fills in what the schema requires. While the symbol was an optional field with
+        // a null default, leaving it out was a valid call that the rules then rejected.
+        var (tools, _) = Tools();
+        var schema = tools.ForChapter().Single(t => t.Name == "ProposeClaim").JsonSchema;
+
+        var evidence = schema.GetProperty("properties").GetProperty("evidence").GetProperty("items");
+
+        Assert.Equal(["kind", "path", "symbol"], evidence.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+        foreach (var field in new[] { "path", "symbol" })
+        {
+            var property = evidence.GetProperty("properties").GetProperty(field);
+            Assert.Equal("string", property.GetProperty("type").GetString());
+            Assert.False(property.TryGetProperty("default", out _));
+        }
+    }
+
+    [Fact]
     public async Task CodeEvidenceWithoutASymbol_IsAnsweredWithAnExample()
     {
         var (tools, _) = Tools();

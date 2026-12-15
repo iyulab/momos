@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -20,8 +21,8 @@ public enum ProposedEvidenceKind
 
 public sealed record ProposedEvidence(
     [property: Description("Code, Commit, PullRequest, Issue or Claim.")] ProposedEvidenceKind Kind,
-    [property: Description("Code: repository-relative file path.")] string? Path = null,
-    [property: Description("Code: a short piece of text copied exactly from the file (from Lines, if given). Always required for Code, also when Lines is given.")] string? Symbol = null,
+    [property: Description("Code: repository-relative file path. An empty string for every other kind.")] string? Path = null,
+    [property: Description("Code: a short piece of text copied exactly from the file (from Lines, if given). Always needed for Code, also when Lines is given. An empty string for every other kind.")] string? Symbol = null,
     [property: Description("Code, optional: a line number or range such as 12-20. Does not replace Symbol.")] string? Lines = null,
     [property: Description("Commit: the commit sha.")] string? Sha = null,
     [property: Description("PullRequest/Issue: its https URL, as it appears in the repository or a commit message. Empty for Code.")] string? Url = null,
@@ -304,7 +305,32 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
     }
 
     private static AIFunction Tool(Delegate method) =>
-        AIFunctionFactory.Create(method, new AIFunctionFactoryOptions { SerializerOptions = ToolJson });
+        AIFunctionFactory.Create(method, new AIFunctionFactoryOptions { SerializerOptions = ToolJson, JsonSchemaCreateOptions = ToolSchema });
+
+    // Code evidence always needs a path and a symbol, and a schema cannot say "required when kind is
+    // Code" in a way every model follows, so both are required of all evidence and empty where they
+    // do not apply. Only the schema says so: a call without them still binds, and is then answered
+    // by the rules with what is missing.
+    private static readonly AIJsonSchemaCreateOptions ToolSchema = new()
+    {
+        TransformSchemaNode = (context, node) =>
+        {
+            if (context.TypeInfo.Type != typeof(ProposedEvidence) || node is not JsonObject evidence || evidence["properties"] is not JsonObject properties)
+            {
+                return node;
+            }
+
+            foreach (var field in new[] { "path", "symbol" })
+            {
+                var property = properties[field]!.AsObject();
+                property["type"] = "string";
+                property.Remove("default");
+            }
+
+            evidence["required"] = new JsonArray("kind", "path", "symbol");
+            return evidence;
+        },
+    };
 
     private static EvidencePayload ToPayload(ProposedEvidence e) =>
         new(Enum.Parse<EvidenceKind>(e.Kind.ToString()), e.Path, e.Symbol, e.Lines, e.Sha, e.Url, ClaimKey: e.ClaimKey);
