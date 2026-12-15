@@ -31,11 +31,11 @@ try {
 
     # Write-WorkerConfig: JSON 구조 검증
     Write-WorkerConfig -Dir $tmp -BaseUrl 'https://host.example' -ApiKey 'hostkey' `
-        -GpuStackEndpoint 'https://gpustack.example' -GpuStackApiKey 'llmkey' -GpuStackModel 'qwen3.8-27b'
+        -GpuStackEndpoint 'https://gpustack.example' -GpuStackApiKey 'llmkey' -GpuStackModel 'qwen4-35b-a3b'
     $configPath = Join-Path $tmp 'appsettings.Production.json'
     $config = Get-Content $configPath -Raw | ConvertFrom-Json
     Assert-Equal 'https://host.example' $config.Momos.Worker.Host.BaseUrl 'Write-WorkerConfig: BaseUrl'
-    Assert-Equal 'qwen3.8-27b' $config.Momos.Llm.GpuStack.Model 'Write-WorkerConfig: Model'
+    Assert-Equal 'qwen4-35b-a3b' $config.Momos.Llm.GpuStack.Model 'Write-WorkerConfig: Model'
 
     # Invoke-WorkerConfiguration: 이미 설정 파일이 있으면 건드리지 않아야 한다 (idempotent)
     $existingContent = '{"existing":"config"}'

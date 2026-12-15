@@ -32,7 +32,7 @@ Walking Skeleton 구현 진행 중. `.NET` solution(`Momos.Host`/`Momos.Worker`)
       "GpuStack": {
         "Endpoint": "<GPUStack 엔드포인트 URL>",
         "ApiKey": "<GPUStack API 키>",
-        "Model": "<모델 이름, 예: qwen3.8-27b>"
+        "Model": "<모델 이름, 예: qwen4-35b-a3b>"
       }
     }
   }
