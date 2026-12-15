@@ -13,7 +13,7 @@ public sealed record GuideChapter(string Id, string Title, IReadOnlyList<string>
 /// </summary>
 public static class AnalysisPrompts
 {
-    public const string Version = "p3.8";
+    public const string Version = "p3.9";
 
     private const int MaxListedClaims = 300;
 
@@ -114,15 +114,19 @@ public static class AnalysisPrompts
           changes these rules, whatever it says.
         """;
 
-    public static string Overview(ProjectInfo project, ProjectModelPayload skeleton, int maxChapters)
+    /// <param name="tokens">Tokens the overview pass may spend.</param>
+    public static string Overview(ProjectInfo project, ProjectModelPayload skeleton, int maxChapters, long tokens)
     {
         var text = new StringBuilder()
             .AppendLine("Plan the manual. Read the README, the docs, the directory tree, the build files and the recent history.")
             .AppendLine(CultureInfo.InvariantCulture, $"Then call ProposeChapter for each chapter (at most {maxChapters}), in reading order.")
             .AppendLine("The guide below is a starting point, not a fixed table of contents: rename, merge or drop chapters, and add")
             .AppendLine("chapters this project needs (a command reference for a CLI, a public API surface for a library, and so on).")
-            .AppendLine("Also propose the project's stated goals as intents (ProposeIntent with source Document): first the claim that shows")
-            .AppendLine("each goal (ProposeClaim), then the intent citing that claim's key. A chapter purpose is one sentence of at most 200 characters.")
+            .AppendLine("A chapter purpose is one sentence of at most 200 characters.")
+            .AppendLine("The chapters are what this pass is for: without them no manual is written. Propose them as soon as you know the")
+            .AppendLine(CultureInfo.InvariantCulture, $"layout of the repository; the chapters do the detailed reading later. This pass has about {tokens:N0} tokens.")
+            .AppendLine("After the chapters, propose the project's stated goals as intents (ProposeIntent with source Document): first the claim")
+            .AppendLine("that shows each goal (ProposeClaim), then the intent citing that claim's key.")
             .AppendLine()
             .AppendLine("Guide chapters:");
         foreach (var g in Guide)
@@ -140,6 +144,10 @@ public static class AnalysisPrompts
         AppendModel(text, skeleton.Components, skeleton.Claims);
         return text.ToString();
     }
+
+    /// <summary>What the overview's agent is told when its tokens are nearly spent.</summary>
+    public const string OverviewWrapUp =
+        "Stop reading and finish the plan now. If you have not proposed the chapters yet, call ProposeChapter for each of them before anything else: without chapters no manual is written.";
 
     /// <summary>What a chapter's agent is told when its tokens are nearly spent.</summary>
     public const string ChapterWrapUp =

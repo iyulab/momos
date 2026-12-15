@@ -52,7 +52,7 @@ public sealed class ManualSynthesizer(
         var overview = draft.Stage(section: null);
         var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger);
         var failure = await RunPassAsync("overview", overviewTools, overviewTools.ForOverview(),
-            AnalysisPrompts.Overview(project, skeleton, o.MaxChapters), o.MaxOverviewTokens);
+            AnalysisPrompts.Overview(project, skeleton, o.MaxChapters, o.MaxOverviewTokens), o.MaxOverviewTokens, AnalysisPrompts.OverviewWrapUp);
         // Only planned chapters make a plan worth keeping; a claim the overview verified on its
         // own has no chapter to live in.
         if (failure is null || KeepsPartial(failure, overview.SectionCount > 0))
@@ -89,7 +89,7 @@ public sealed class ManualSynthesizer(
                 var share = remaining / (sections.Count - i);
                 var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger);
                 var chapterFailure = await RunPassAsync(section.Path, chapterTools, chapterTools.ForChapter(),
-                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, share, AnalysisPrompts.ChapterWrapUp);
+                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, AnalysisPrompts.ChapterWrapUp, share);
                 if (chapterFailure is null)
                 {
                     stage.Commit();
@@ -108,11 +108,11 @@ public sealed class ManualSynthesizer(
 
         // Null when the pass finished; otherwise why it did not. Lets only a shutdown through.
         // A slice bounds the pass further, inside the analysis's own deadline.
-        async Task<string?> RunPassAsync(string pass, SynthesisTools tools, IReadOnlyList<AIFunction> passTools, string prompt, long tokens, TimeSpan? slice = null, string? wrapUp = null)
+        async Task<string?> RunPassAsync(string pass, SynthesisTools tools, IReadOnlyList<AIFunction> passTools, string prompt, long tokens, string wrapUp, TimeSpan? slice = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new AnalysisToolMonitor(o.ReadsBeforeNudge, logger, wrapUp is null ? null : new(budget, wrapUp));
+            var monitor = new AnalysisToolMonitor(o.ReadsBeforeNudge, logger, new(budget, wrapUp));
             var rejectedBefore = draft.Rejections.Values.Sum();
             logger.LogInformation("Analysis pass {Pass} started — {Slice} and {Tokens} token(s) at most",
                 pass, slice is { } sl ? $"{sl.TotalSeconds:0}s" : "the remaining time", tokens);

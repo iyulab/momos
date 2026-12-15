@@ -138,6 +138,19 @@ public sealed class ManualSynthesizerTests
     }
 
     [Fact]
+    public async Task AnOverviewThatHasNearlySpentItsTokens_IsToldToProposeItsChapters()
+    {
+        var overview = Pass(Call("ProposeClaim", Assessment("goal"), tokens: 85), Call("ProposeChapter", Chapter("System map", "system-map"), tokens: 5), Done(5));
+        var synthesizer = Build(new AnalysisOptions { MaxOverviewTokens = 100 }, overview, Pass(Done()));
+
+        var model = await Run(synthesizer);
+
+        Assert.Equal("system-map.md", Assert.Single(model.Outline).Path);
+        Assert.Contains(overview.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>(),
+            r => r.Result?.ToString()?.Contains(AnalysisPrompts.OverviewWrapUp, StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
     public async Task AnOverviewCutByItsBudget_BeforeAnyChapter_LeavesTheSkeleton()
     {
         // A verified claim alone is no plan: without a chapter there is nothing to write.
