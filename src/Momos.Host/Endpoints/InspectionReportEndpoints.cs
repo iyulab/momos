@@ -39,7 +39,10 @@ public static class InspectionReportEndpoints
             Guid id, SubmitInspectionReportRequest request, MomosDbContext db,
             IKnowledgeIndex knowledgeIndex, ILogger<Program> logger, CancellationToken cancellationToken) =>
         {
-            var inspectionRequest = await db.InspectionRequests.FindAsync([id], cancellationToken);
+            // Locked before its status is read: a request whose lease ran out can be finished by two
+            // Workers at the same moment, and only the first may end it.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var inspectionRequest = await db.LockInspectionRequestAsync(id, cancellationToken);
             if (inspectionRequest is null)
             {
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Inspection request not found.");
@@ -99,6 +102,7 @@ public static class InspectionReportEndpoints
             db.InspectionReports.Add(report);
             inspectionRequest.Status = InspectionRequestStatus.Completed;
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             // The report is already committed above — indexing it into the knowledge base
             // is a best-effort side effect, not part of the submission's success criteria.

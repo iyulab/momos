@@ -5,7 +5,9 @@ namespace Momos.Host.Domain;
 
 /// <summary>Advances a checkup when the request behind one of its exams ends. Requests that no
 /// exam run owns are ignored. Changes are only tracked here; the caller's SaveChangesAsync
-/// persists them together with the request's own status change.</summary>
+/// persists them together with the request's own status change. Call it inside a transaction: the
+/// checkup is locked until that ends, so of two exams ending together the later one sees that the
+/// other has ended and completes the checkup.</summary>
 public static class CheckupProgress
 {
     private const int MaxReason = 500;
@@ -32,7 +34,7 @@ public static class CheckupProgress
         exam.Status = DesignAnalysisOutcome(model, out var reason);
         exam.Reason = reason;
         exam.ProjectModelId = model.Id;
-        var checkup = await db.Checkups.Include(c => c.Exams).SingleAsync(c => c.Id == exam.CheckupId, ct);
+        var checkup = await LockedCheckupAsync(db, exam.CheckupId, ct);
         checkup.BaseCommit = model.BaseCommit;
         checkup.ModelVersion = model.ModelVersion;
         Advance(checkup, time);
@@ -47,11 +49,17 @@ public static class CheckupProgress
 
         exam.Status = ExamRunStatus.NotRun;
         exam.Reason = Truncate(string.IsNullOrWhiteSpace(reason) ? "The exam's request failed without a reason." : reason);
-        Advance(await db.Checkups.Include(c => c.Exams).SingleAsync(c => c.Id == exam.CheckupId, ct), time);
+        Advance(await LockedCheckupAsync(db, exam.CheckupId, ct), time);
     }
 
     private static Task<ExamRun?> ExamOfAsync(MomosDbContext db, Guid requestId, CancellationToken ct) =>
         db.ExamRuns.SingleOrDefaultAsync(e => e.RequestId == requestId, ct);
+
+    private static async Task<Checkup> LockedCheckupAsync(MomosDbContext db, Guid checkupId, CancellationToken ct)
+    {
+        await db.LockCheckupAsync(checkupId, ct);
+        return await db.Checkups.Include(c => c.Exams).SingleAsync(c => c.Id == checkupId, ct);
+    }
 
     private static void Advance(Checkup checkup, TimeProvider time)
     {

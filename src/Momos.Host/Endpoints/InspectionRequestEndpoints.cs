@@ -90,6 +90,7 @@ public static class InspectionRequestEndpoints
             foreach (var abandoned in exhausted)
             {
                 var reason = $"Abandoned after {maxClaims} attempts: the Worker running it stopped reporting each time.";
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
                 var failed = await db.InspectionRequests
                     .Where(r => r.Id == abandoned.Id && r.Status == InspectionRequestStatus.Running && r.ClaimedAt == abandoned.ClaimedAt)
                     .ExecuteUpdateAsync(setters => setters
@@ -102,6 +103,8 @@ public static class InspectionRequestEndpoints
                     await CheckupProgress.OnRequestFailedAsync(db, request!, reason, timeProvider, cancellationToken);
                     await db.SaveChangesAsync(cancellationToken);
                 }
+
+                await transaction.CommitAsync(cancellationToken);
             }
 
             // Conditional ExecuteUpdate (not a read-then-write) so the eligibility recheck and
@@ -184,7 +187,10 @@ public static class InspectionRequestEndpoints
 
         app.MapPost("/inspection-requests/{id:guid}/fail", async (Guid id, FailInspectionRequestRequest request, MomosDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken) =>
         {
-            var inspectionRequest = await db.InspectionRequests.FindAsync([id], cancellationToken);
+            // Locked before its status is read: a request whose lease ran out can be finished by two
+            // Workers at the same moment, and only the first may end it.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var inspectionRequest = await db.LockInspectionRequestAsync(id, cancellationToken);
             if (inspectionRequest is null)
             {
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Inspection request not found.");
@@ -219,6 +225,7 @@ public static class InspectionRequestEndpoints
             inspectionRequest.FailureReason = request.Reason;
             await CheckupProgress.OnRequestFailedAsync(db, inspectionRequest, request.Reason, timeProvider, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             return Results.Ok(InspectionRequestResponse.FromEntity(inspectionRequest));
         })

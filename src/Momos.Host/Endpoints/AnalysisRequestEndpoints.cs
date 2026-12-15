@@ -58,7 +58,10 @@ public static class AnalysisRequestEndpoints
             Guid id, SubmitProjectModelRequest request, MomosDbContext db, ModelProjectionSignal projection,
             TimeProvider timeProvider, CancellationToken cancellationToken) =>
         {
-            var analysisRequest = await db.InspectionRequests.FindAsync([id], cancellationToken);
+            // Locked before its status is read: a request whose lease ran out can be finished by two
+            // Workers at the same moment, and only the first may end it.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var analysisRequest = await db.LockInspectionRequestAsync(id, cancellationToken);
             if (analysisRequest is null || analysisRequest.Kind != InspectionRequestKind.Analysis)
             {
                 return analysisRequest is null
@@ -79,6 +82,9 @@ public static class AnalysisRequestEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["model"] = [.. missing] });
             }
 
+            // The new version number and the verdicts it carries over both come from the latest
+            // model, so two analyses of one project are recorded one after the other.
+            await db.LockProjectAsync(analysisRequest.ProjectId, cancellationToken);
             var previous = await ProjectModelQueries.LatestAsync(db, analysisRequest.ProjectId, cancellationToken);
             var elements = request.ToElements();
             var model = new ProjectModel
@@ -136,6 +142,7 @@ public static class AnalysisRequestEndpoints
             analysisRequest.Status = InspectionRequestStatus.Completed;
             await CheckupProgress.OnModelSubmittedAsync(db, analysisRequest, model, timeProvider, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
 
             // The knowledge index is derived from the stored model and filled in the background
             // (ModelProjectionService): answering only after it would tie the submit to the
