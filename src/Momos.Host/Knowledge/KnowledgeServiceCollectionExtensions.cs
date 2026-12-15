@@ -83,11 +83,11 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
     // parallel; FluxIndex opens a database context per operation, so no caller-side serialization
     // is needed (ConcurrentCalls_AllSucceed pins this against PostgreSQL).
     // TODO(upstream: FluxIndex concurrent identity table creation): the first write or search on a
-    // new database creates the embedding-identity table with an unguarded CREATE TABLE IF NOT
-    // EXISTS, which fails for the losers (23505 on pg_type_typname_nsp_index) when several first
-    // calls overlap — a request indexing a document while the model projection indexes claims
-    // does exactly that. Until a FluxIndex release makes the creation safe, calls go one at a time
-    // until one write or search has completed; after that the table exists and calls overlap freely.
+    // new database creates the embedding-identity table. FluxIndex 0.106.1 made that safe by taking
+    // a schema lock, but it rents a further connection from the same pool while overlapping callers
+    // hold theirs, so with a pool as small as ConnectionPoolDefaults' the first calls wait for each
+    // other until the rent times out. Until a release creates the table without that, calls go one
+    // at a time until one write or search has completed; after that they overlap freely.
     private readonly SemaphoreSlim _firstUse = new(1, 1);
     private volatile bool _identityTableExists;
 

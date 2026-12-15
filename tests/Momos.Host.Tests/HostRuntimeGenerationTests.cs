@@ -28,8 +28,8 @@ public sealed class HostRuntimeGenerationTests
     /// </summary>
     private static readonly (string Generation, DateOnly ReviewBy, string Basis)[] SupportWindows =
     [
-        ("10.0", new DateOnly(2028, 11, 14),
-            ".NET 10 end-of-life, per endoflife.date as recorded on 2026-09-07"),
+        ("11.0", new DateOnly(2028, 11, 14),
+            ".NET 11 end-of-life, per the .NET release metadata (releases-index.json) as recorded on 2026-12-15"),
     ];
 
     [Fact]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Momos.Worker;
+using Momos.Worker.Agent;
 
 namespace Momos.Worker.Tests.Agent;
 
@@ -19,6 +20,11 @@ public class GpuStackLlmOptionsStartupValidationTests
         builder.Services.AddMomosWorker(builder.Configuration);
         using var host = builder.Build();
 
-        await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        // The host reports every options type that failed validation in one aggregate.
+        var failure = await Assert.ThrowsAsync<AggregateException>(() => host.StartAsync());
+
+        Assert.Contains(
+            failure.Flatten().InnerExceptions.OfType<OptionsValidationException>(),
+            e => e.OptionsType == typeof(GpuStackLlmOptions));
     }
 }
