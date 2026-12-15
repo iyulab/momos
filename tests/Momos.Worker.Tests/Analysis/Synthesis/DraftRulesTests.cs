@@ -70,6 +70,22 @@ public sealed class DraftRulesTests
         Assert.StartsWith(expected, verdict.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("12-20", null, true, false)]
+    [InlineData(null, "https://example.com", false, true)]
+    [InlineData("12-20", "var total = 42;", true, true)]
+    [InlineData(null, null, false, false)]
+    public void CodeEvidenceWithoutASymbol_IsToldWhatTheFieldsItDidFillInCannotDo(string? lines, string? url, bool saysLines, bool saysUrl)
+    {
+        var claim = Proposed(ClaimTier.Fact, ClaimConfidence.High, new EvidencePayload(EvidenceKind.Code, Path: "a.cs", Lines: lines, Url: url));
+
+        var message = DraftRules.CheckClaim(claim, Resolve).Message;
+
+        Assert.Equal(saysLines, message.Contains("Lines only say where", StringComparison.Ordinal));
+        Assert.Equal(saysUrl, message.Contains("leave url empty", StringComparison.Ordinal));
+        Assert.DoesNotContain("var total = 42;", message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnUnlocatedCommit_SaysItNeedsASha() =>
         Assert.StartsWith("Evidence 1 (Commit) has no sha",

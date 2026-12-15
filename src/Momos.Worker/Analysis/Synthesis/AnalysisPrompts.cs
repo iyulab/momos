@@ -13,7 +13,7 @@ public sealed record GuideChapter(string Id, string Title, IReadOnlyList<string>
 /// </summary>
 public static class AnalysisPrompts
 {
-    public const string Version = "p3.7";
+    public const string Version = "p3.8";
 
     private const int MaxListedClaims = 300;
 
@@ -94,7 +94,7 @@ public static class AnalysisPrompts
           checkout (ls, cat, grep, git log, git show). Do not modify files; the evidence checks read the
           analyzed commit, not the working tree, so edits achieve nothing.
         - Fact: something the code or a file states. Cite Code evidence with a path and a symbol — text that
-          appears verbatim in that file (or in the lines you cite).
+          appears verbatim in that file (or in the lines you cite). Lines never replace the symbol.
         - History: something the commit history shows. Cite a commit sha, or a pull request or issue URL that
           appears in the repository or a commit message.
         - Assessment: your interpretation or advice. Cite the claims it interprets; its confidence is Low.

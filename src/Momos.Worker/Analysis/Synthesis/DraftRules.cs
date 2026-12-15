@@ -84,7 +84,7 @@ public static class DraftRules
         if (claim.Evidence.Select((e, i) => (Evidence: e, Missing: MissingFields(e), Number: i + 1)).FirstOrDefault(x => x.Missing.Count > 0) is { Evidence: { } unlocated } found)
         {
             return Verdict.Reject(RejectionReason.MissingLocator,
-                $"Evidence {found.Number} ({unlocated.Kind}) has no {string.Join(" and no ", found.Missing)}. {unlocated.Kind} evidence needs {RequiredField(unlocated.Kind)}.");
+                $"Evidence {found.Number} ({unlocated.Kind}) has no {string.Join(" and no ", found.Missing)}. {unlocated.Kind} evidence needs {RequiredField(unlocated.Kind)}.{MisplacedSymbol(unlocated)}");
         }
 
         var cited = claim.Evidence.Where(e => e.Kind == EvidenceKind.Claim).Select(e => e.ClaimKey!).ToList();
@@ -229,6 +229,19 @@ public static class DraftRules
         EvidenceKind.PullRequest or EvidenceKind.Issue => string.IsNullOrWhiteSpace(e.Url) ? ["url"] : [],
         _ => string.IsNullOrWhiteSpace(e.ClaimKey) ? ["claimKey"] : [],
     };
+
+    // The usual way to lose the symbol is to think another field stands in for it: the lines alone,
+    // or the quoted text put under url.
+    private static string MisplacedSymbol(EvidencePayload e)
+    {
+        if (e.Kind != EvidenceKind.Code || !string.IsNullOrWhiteSpace(e.Symbol))
+        {
+            return "";
+        }
+
+        return (string.IsNullOrWhiteSpace(e.Lines) ? "" : " Lines only say where to look: copy a short piece of the text on those lines into symbol.")
+            + (string.IsNullOrWhiteSpace(e.Url) ? "" : " Code evidence has no url: leave url empty, and if the quoted text is there, move it to symbol.");
+    }
 
     private static string RequiredField(EvidenceKind kind) => kind switch
     {

@@ -21,10 +21,10 @@ public enum ProposedEvidenceKind
 public sealed record ProposedEvidence(
     [property: Description("Code, Commit, PullRequest, Issue or Claim.")] ProposedEvidenceKind Kind,
     [property: Description("Code: repository-relative file path.")] string? Path = null,
-    [property: Description("Code: text that appears verbatim in the file (or in Lines). Required for Code.")] string? Symbol = null,
-    [property: Description("Code: a line number or range such as 12-20.")] string? Lines = null,
+    [property: Description("Code: a short piece of text copied exactly from the file (from Lines, if given). Always required for Code, also when Lines is given.")] string? Symbol = null,
+    [property: Description("Code, optional: a line number or range such as 12-20. Does not replace Symbol.")] string? Lines = null,
     [property: Description("Commit: the commit sha.")] string? Sha = null,
-    [property: Description("PullRequest/Issue: its https URL, as it appears in the repository or a commit message.")] string? Url = null,
+    [property: Description("PullRequest/Issue: its https URL, as it appears in the repository or a commit message. Empty for Code.")] string? Url = null,
     [property: Description("Claim: the key of the claim this one builds on.")] string? ClaimKey = null);
 
 public sealed record ProposedFlowStep(
