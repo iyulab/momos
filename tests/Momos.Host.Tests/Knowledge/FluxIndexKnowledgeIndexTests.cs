@@ -1,5 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Momos.Host.Data;
 using Momos.Host.Knowledge;
+using Npgsql;
 
 namespace Momos.Host.Tests.Knowledge;
 
@@ -24,5 +27,15 @@ public sealed class FluxIndexKnowledgeIndexTests(MomosHostFactory factory) : ICl
         })));
 
         Assert.NotEmpty(await index.SearchAsync("Vermilionwidget", filter, 20, CancellationToken.None));
+
+        // Idle connections stay in their pools, so what is open now is the most that was in use.
+        // Counted at the server: the index opens more than one pool from one connection string,
+        // and a ceiling on each says nothing about their sum.
+        var options = factory.Services.GetRequiredService<IOptions<KnowledgeOptions>>().Value;
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "select count(*) from pg_stat_activity where datname = current_database() and backend_type = 'client backend' and pid <> pg_backend_pid()", connection);
+        Assert.InRange((long)(await command.ExecuteScalarAsync())!, 1, ConnectionPoolDefaults.DefaultMaximumPoolSize);
     }
 }

@@ -1,5 +1,6 @@
 using FluxIndex.Providers.OpenAI.Services;
 using FluxIndex.SDK;
+using FluxIndex.SDK.Services;
 using FluxIndex.Storage.PostgreSQL;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,7 +17,7 @@ public static class KnowledgeServiceCollectionExtensions
             var options = sp.GetRequiredService<IOptions<KnowledgeOptions>>().Value;
 
             var builder = FluxIndexContext.CreateBuilder()
-                .UsePostgreSQL(ConnectionPoolDefaults.WithMaximumPoolSize(options.ConnectionString))
+                .UsePostgreSQL(ConnectionPoolDefaults.WithMaximumPoolSize(options.ConnectionString, ConnectionPoolDefaults.KnowledgeMaximumPoolSize))
                 .ConfigureServices(s =>
                 {
                     // FluxIndex's own warnings (a vector size mismatch, a resolved embedder that is
@@ -42,8 +43,10 @@ public static class KnowledgeServiceCollectionExtensions
             {
                 // Since FluxIndex 0.65.0 a context with no embedder is keyword-only; the in-memory
                 // embedder has to be chosen explicitly (the validator only lets this through
-                // outside production).
-                builder.UseInMemoryEmbedding();
+                // outside production). It is built here rather than with UseInMemoryEmbedding()
+                // because that one always returns 384 numbers, which a table made for
+                // EmbeddingDimension refuses.
+                builder.UseEmbeddingService(_ => new InMemoryEmbeddingService(options.EmbeddingDimension));
                 sp.GetRequiredService<ILogger<FluxIndexKnowledgeIndex>>().LogWarning(
                     "Momos:Host:Knowledge:EmbeddingEndpoint is not set — the project " +
                     "knowledge index will use FluxIndex's in-memory embedding fallback, " +

@@ -4,15 +4,21 @@ using Npgsql;
 namespace Momos.Host.Data;
 
 /// <summary>
-/// Npgsql's connection pool defaults to 100 connections per connection string. The Host opens two
-/// pools (the application database and the project knowledge store), and a shared PostgreSQL
-/// server serves several applications, so an unset ceiling is a way to exhaust it. A ceiling the
-/// operator set in the connection string is left alone.
+/// Npgsql's connection pool defaults to 100 connections. The Host opens three pools: one for the
+/// application database and two for the project knowledge store, where FluxIndex keeps its vector
+/// store and its keyword index on separate pools. A shared PostgreSQL server serves several
+/// applications, so an unset ceiling is a way to exhaust it; with these defaults one Host holds at
+/// most 4 + 2 x 2 = 8 connections. A ceiling the operator set in the connection string is left
+/// alone, and applies to each pool.
 /// </summary>
 public static class ConnectionPoolDefaults
 {
     /// <summary>Connections one pool may hold when the connection string does not say.</summary>
     public const int DefaultMaximumPoolSize = 4;
+
+    /// <summary>The same for each of the knowledge store's two pools. Two is also the least that
+    /// works: creating the store's identity table takes a second connection while the first is held.</summary>
+    public const int KnowledgeMaximumPoolSize = 2;
 
     public static string WithMaximumPoolSize(string connectionString, int maximum = DefaultMaximumPoolSize)
     {
