@@ -83,19 +83,19 @@ public sealed record KnowledgeSearchHit(string Content, double Score);
 internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnowledgeIndex
 {
     // The context is shared by every request and by the model projection service, which call in
-    // parallel; FluxIndex opens a database context per operation, so no caller-side serialization
-    // is needed (ConcurrentCalls_AllSucceed pins this against PostgreSQL).
+    // parallel. Searches overlap freely; writes go one at a time.
+    // TODO(upstream: FluxIndex nested connections while writing): indexing holds one connection of
+    // the keyword pool and rents a second from the same pool, so as many overlapping writers as the
+    // pool has connections wait for each other until the rent times out. With one writer, two
+    // connections are always enough (ConnectionPoolDefaults.KnowledgeMaximumPoolSize).
     // TODO(upstream: FluxIndex concurrent identity table creation): the first write or search on a
-    // new database creates the embedding-identity table. FluxIndex 0.106.1 made that safe by taking
-    // a schema lock, but it rents a further connection from the same pool while overlapping callers
-    // hold theirs, so with a pool as small as ConnectionPoolDefaults' the first calls wait for each
-    // other until the rent times out. Until a release creates the table without that, calls go one
-    // at a time until one write or search has completed; after that they overlap freely.
-    private readonly SemaphoreSlim _firstUse = new(1, 1);
+    // new database creates the embedding-identity table the same way, so searches take the gate too
+    // until one write or search has completed.
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile bool _identityTableExists;
 
     public Task IndexAsync(string content, string documentId, Dictionary<string, object> metadata, CancellationToken cancellationToken) =>
-        UntilTheTableExistsAsync(
+        ThroughTheGateAsync(
             async () =>
             {
                 await context.Indexer.IndexDocumentAsync(content, documentId, metadata, cancellationToken);
@@ -106,7 +106,7 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
     // DeleteByDocumentIdAsync removes the vector chunks and the keyword postings together; its
     // bool result only says whether anything existed, which callers don't need.
     public Task DeleteAsync(string documentId, CancellationToken cancellationToken) =>
-        UntilTheTableExistsAsync(
+        ThroughTheGateAsync(
             () => context.Indexer.DeleteByDocumentIdAsync(documentId, cancellationToken),
             createsTheTable: false, cancellationToken);
 
@@ -118,23 +118,21 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
         // semantically meaningful and can miss an exact-term match entirely. HybridSearchAsync's
         // keyword leg is unaffected by embedding quality, so it catches what pure vector search
         // would drop while still counting toward relevance when a real embedding IS configured.
-        var results = await UntilTheTableExistsAsync(
+        var results = await ReadAsync(
             () => context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, cancellationToken),
-            createsTheTable: true, cancellationToken);
+            cancellationToken);
         return results
             .OrderByDescending(r => r.Score)
             .Select(r => new KnowledgeSearchHit(r.DocumentChunk.Content, r.Score))
             .ToList();
     }
 
-    private async Task<T> UntilTheTableExistsAsync<T>(Func<Task<T>> action, bool createsTheTable, CancellationToken cancellationToken)
-    {
-        if (_identityTableExists)
-        {
-            return await action();
-        }
+    private Task<T> ReadAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
+        _identityTableExists ? action() : ThroughTheGateAsync(action, createsTheTable: true, cancellationToken);
 
-        await _firstUse.WaitAsync(cancellationToken);
+    private async Task<T> ThroughTheGateAsync<T>(Func<Task<T>> action, bool createsTheTable, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
         try
         {
             var result = await action();
@@ -147,7 +145,7 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
         }
         finally
         {
-            _firstUse.Release();
+            _gate.Release();
         }
     }
 }

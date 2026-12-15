@@ -28,6 +28,15 @@ public sealed class FluxIndexKnowledgeIndexTests(MomosHostFactory factory) : ICl
 
         Assert.NotEmpty(await index.SearchAsync("Vermilionwidget", filter, 20, CancellationToken.None));
 
+        // More overlapping writers than either pool has connections: a writer that waits for a second
+        // connection while it holds one would leave the rest waiting until the pool times out.
+        await Task.WhenAll(Enumerable.Range(0, 60).Select(i => Task.Run(async () =>
+        {
+            await index.IndexAsync($"Overlapping document {i} says the limit of unit{i} is {i} minutes", $"overlap-{projectId}-{i}",
+                new Dictionary<string, object> { ["ProjectId"] = projectId }, CancellationToken.None);
+            await index.SearchAsync($"unit{i}", filter, 5, CancellationToken.None);
+        })));
+
         // Idle connections stay in their pools, so what is open now is the most that was in use.
         // Counted at the server: the index opens more than one pool from one connection string,
         // and a ceiling on each says nothing about their sum.

@@ -17,7 +17,8 @@ public static class ConnectionPoolDefaults
     public const int DefaultMaximumPoolSize = 4;
 
     /// <summary>The same for each of the knowledge store's two pools. Two is also the least that
-    /// works: creating the store's identity table takes a second connection while the first is held.</summary>
+    /// works: a write takes a second connection while it holds the first, which is why the
+    /// knowledge index lets only one write run at a time.</summary>
     public const int KnowledgeMaximumPoolSize = 2;
 
     public static string WithMaximumPoolSize(string connectionString, int maximum = DefaultMaximumPoolSize)
