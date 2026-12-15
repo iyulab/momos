@@ -89,7 +89,7 @@ public sealed class ManualSynthesizer(
                 var share = remaining / (sections.Count - i);
                 var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger);
                 var chapterFailure = await RunPassAsync(section.Path, chapterTools, chapterTools.ForChapter(),
-                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, share);
+                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, share, AnalysisPrompts.ChapterWrapUp);
                 if (chapterFailure is null)
                 {
                     stage.Commit();
@@ -108,11 +108,11 @@ public sealed class ManualSynthesizer(
 
         // Null when the pass finished; otherwise why it did not. Lets only a shutdown through.
         // A slice bounds the pass further, inside the analysis's own deadline.
-        async Task<string?> RunPassAsync(string pass, SynthesisTools tools, IReadOnlyList<AIFunction> passTools, string prompt, long tokens, TimeSpan? slice = null)
+        async Task<string?> RunPassAsync(string pass, SynthesisTools tools, IReadOnlyList<AIFunction> passTools, string prompt, long tokens, TimeSpan? slice = null, string? wrapUp = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new AnalysisToolMonitor(o.ReadsBeforeNudge, logger);
+            var monitor = new AnalysisToolMonitor(o.ReadsBeforeNudge, logger, wrapUp is null ? null : new(budget, wrapUp));
             var rejectedBefore = draft.Rejections.Values.Sum();
             logger.LogInformation("Analysis pass {Pass} started — {Slice} and {Tokens} token(s) at most",
                 pass, slice is { } sl ? $"{sl.TotalSeconds:0}s" : "the remaining time", tokens);

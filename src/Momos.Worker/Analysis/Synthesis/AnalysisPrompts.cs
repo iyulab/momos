@@ -141,6 +141,10 @@ public static class AnalysisPrompts
         return text.ToString();
     }
 
+    /// <summary>What a chapter's agent is told when its tokens are nearly spent.</summary>
+    public const string ChapterWrapUp =
+        "Stop reading and finish the chapter now: propose what you have already found, place it with AddBlock, then call SetOwnerSummary with three to five claims and end.";
+
     /// <param name="time">How long this chapter's pass may run.</param>
     /// <param name="tokens">Tokens this chapter's pass may spend.</param>
     public static string Chapter(DraftSection section, SynthesisDraft draft, TimeSpan time, long tokens)

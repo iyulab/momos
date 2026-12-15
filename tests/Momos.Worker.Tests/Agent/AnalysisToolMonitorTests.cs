@@ -101,4 +101,22 @@ public sealed class AnalysisToolMonitorTests
         Assert.Contains("without a proposal", await Text(read, Read("g")), StringComparison.Ordinal);
         Assert.Equal(2, monitor.Nudges);
     }
+
+    [Fact]
+    public async Task ABudgetNearlySpent_IsAnnouncedOnce_OnWhateverCallComesNext()
+    {
+        var budget = new TokenBudget(1_000);
+        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10, wrapUp: new(budget, "Finish now."));
+        var (read, propose) = Tools(monitor);
+
+        budget.Charge(799);
+        Assert.Equal("ran a", await Text(read, Read("a")));
+
+        budget.Charge(1);
+        var announced = await Text(propose, new() { ["count"] = 1 });
+        Assert.StartsWith("Recorded 1.", announced, StringComparison.Ordinal);
+        Assert.Contains("200 of 1,000 tokens are left. Finish now.", announced, StringComparison.Ordinal);
+
+        Assert.Equal("ran b", await Text(read, Read("b")));
+    }
 }

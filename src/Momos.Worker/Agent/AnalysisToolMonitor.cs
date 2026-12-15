@@ -13,15 +13,25 @@ namespace Momos.Worker.Agent;
 /// what went wrong instead of function invocation's generic failure text, which gives the agent
 /// nothing to correct. And after <c>readsBeforeNudge</c> reading calls in a row it appends a
 /// reminder to propose what was found: a pass cut by its budget keeps only what it proposed.
+/// Once most of the token budget is spent it says so, one time, with <see cref="WrapUp.Instruction"/>:
+/// the call that crosses the limit fails without warning, and the pass could not finish otherwise.
 /// </summary>
-public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = null)
+public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = null, AnalysisToolMonitor.WrapUp? wrapUp = null)
 {
+    /// <summary>What to tell the agent when <paramref name="Budget"/> is nearly spent.</summary>
+    public sealed record WrapUp(TokenBudget Budget, string Instruction);
+
+    /// <summary>Share of the budget after which the agent is told to finish. A model call of an
+    /// analysis pass costs about 2% of a default chapter budget, so a fifth leaves room for several.</summary>
+    private const double WrapUpAfter = 0.8;
+
     /// <summary>Tools that read the repository or the knowledge index and change nothing.</summary>
     public static IReadOnlySet<string> ReadingTools { get; } = new HashSet<string>(StringComparer.Ordinal) { "RunCommand", "QueryProjectKnowledge" };
 
     private readonly ConcurrentDictionary<string, (int Calls, int Failed)> _counts = new(StringComparer.Ordinal);
     private int _readsInARow;
     private int _nudges;
+    private int _wrapUpSent;
 
     public int Calls => _counts.Values.Sum(c => c.Calls);
 
@@ -44,7 +54,21 @@ public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = 
 
     public IReadOnlyList<AIFunction> Watch(IEnumerable<AIFunction> tools) => [.. tools.Select(t => new Watched(t, this))];
 
-    private object? Completed(string tool, object? result)
+    private object? Completed(string tool, object? result) => WithWrapUp(WithNudge(tool, result));
+
+    private object? WithWrapUp(object? result)
+    {
+        if (wrapUp is not { Budget: var budget } || budget.Used < budget.Limit * WrapUpAfter
+            || AsText(result) is not { } text || Interlocked.Exchange(ref _wrapUpSent, 1) == 1)
+        {
+            return result;
+        }
+
+        return text + string.Create(CultureInfo.InvariantCulture,
+            $"\n\n[momos] {Math.Max(0, budget.Limit - budget.Used):N0} of {budget.Limit:N0} tokens are left. {wrapUp.Instruction}");
+    }
+
+    private object? WithNudge(string tool, object? result)
     {
         _counts.AddOrUpdate(tool, (1, 0), (_, c) => (c.Calls + 1, c.Failed));
         if (!ReadingTools.Contains(tool))
