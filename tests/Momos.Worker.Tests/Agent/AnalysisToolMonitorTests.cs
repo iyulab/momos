@@ -103,7 +103,7 @@ public sealed class AnalysisToolMonitorTests
     }
 
     [Fact]
-    public async Task ABudgetNearlySpent_IsAnnouncedOnce_OnWhateverCallComesNext()
+    public async Task ABudgetNearlySpent_IsAnnounced_AndReadingStops()
     {
         var budget = new TokenBudget(1_000);
         var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10, wrapUp: new(budget, "Finish now."));
@@ -117,6 +117,23 @@ public sealed class AnalysisToolMonitorTests
         Assert.StartsWith("Recorded 1.", announced, StringComparison.Ordinal);
         Assert.Contains("200 of 1,000 tokens are left. Finish now.", announced, StringComparison.Ordinal);
 
-        Assert.Equal("ran b", await Text(read, Read("b")));
+        var refused = await Text(read, Read("b"));
+        Assert.DoesNotContain("ran b", refused, StringComparison.Ordinal);
+        Assert.Contains("Finish now.", refused, StringComparison.Ordinal);
+        Assert.Equal(1, monitor.RefusedReads);
+        Assert.Equal("Recorded 2.", await Text(propose, new() { ["count"] = 2 })); // proposals go on, without repeating it
+    }
+
+    [Fact]
+    public async Task ASharedBudgetNearlySpent_StopsReading_EvenWhenThePassHasSpentLittle()
+    {
+        var all = new TokenBudget(10_000);
+        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10, wrapUp: new(new TokenBudget(1_000, all), "Finish now."));
+        var (read, _) = Tools(monitor);
+
+        Assert.Equal("ran a", await Text(read, Read("a")));
+        all.Charge(9_850);
+
+        Assert.Contains("150 of 1,000 tokens are left. Finish now.", await Text(read, Read("b")), StringComparison.Ordinal);
     }
 }

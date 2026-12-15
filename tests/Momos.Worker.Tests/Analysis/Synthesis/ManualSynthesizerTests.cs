@@ -241,10 +241,10 @@ public sealed class ManualSynthesizerTests
 
         Assert.Contains(logger.Messages, m => m.StartsWith("Analysis pass overview started", StringComparison.Ordinal));
         Assert.Contains(logger.Messages, m => m.StartsWith("Analysis pass overview finished after", StringComparison.Ordinal)
-            && m.EndsWith("25 token(s); tool calls: ProposeChapter 1; 0 proposal(s) rejected; 0 reminder(s) to propose", StringComparison.Ordinal));
+            && m.EndsWith("25 token(s); tool calls: ProposeChapter 1; 0 proposal(s) rejected; 0 reminder(s) to propose; 0 read(s) refused to finish", StringComparison.Ordinal));
         Assert.Contains(logger.Messages, m => m.StartsWith("Analysis pass system-map.md started", StringComparison.Ordinal) && m.EndsWith("1000 token(s) at most", StringComparison.Ordinal));
         Assert.Contains(logger.Messages, m => m.StartsWith("Analysis pass system-map.md finished after", StringComparison.Ordinal)
-            && m.EndsWith("tool calls: AddBlock 1, ProposeClaim 1; 1 proposal(s) rejected; 0 reminder(s) to propose", StringComparison.Ordinal));
+            && m.EndsWith("tool calls: AddBlock 1, ProposeClaim 1; 1 proposal(s) rejected; 0 reminder(s) to propose; 0 read(s) refused to finish", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -13,17 +13,18 @@ namespace Momos.Worker.Agent;
 /// what went wrong instead of function invocation's generic failure text, which gives the agent
 /// nothing to correct. And after <c>readsBeforeNudge</c> reading calls in a row it appends a
 /// reminder to propose what was found: a pass cut by its budget keeps only what it proposed.
-/// Once most of the token budget is spent it says so, one time, with <see cref="WrapUp.Instruction"/>:
-/// the call that crosses the limit fails without warning, and the pass could not finish otherwise.
+/// Once most of the token budget is spent it says so with <see cref="WrapUp.Instruction"/> and from
+/// then on answers reading calls with that instruction instead of running them: the call that crosses
+/// the limit fails without warning, and an agent that is only asked to finish keeps reading until then.
 /// </summary>
 public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = null, AnalysisToolMonitor.WrapUp? wrapUp = null)
 {
     /// <summary>What to tell the agent when <paramref name="Budget"/> is nearly spent.</summary>
     public sealed record WrapUp(TokenBudget Budget, string Instruction);
 
-    /// <summary>Share of the budget after which the agent is told to finish. A model call of an
-    /// analysis pass costs about 2% of a default chapter budget, so a fifth leaves room for several.</summary>
-    private const double WrapUpAfter = 0.8;
+    /// <summary>Share of the budget left when the agent is told to finish. A model call of an
+    /// analysis pass costs 2 to 4% of a default chapter budget, so a fifth leaves room for several.</summary>
+    private const double WrapUpShare = 0.2;
 
     /// <summary>Tools that read the repository or the knowledge index and change nothing.</summary>
     public static IReadOnlySet<string> ReadingTools { get; } = new HashSet<string>(StringComparer.Ordinal) { "RunCommand", "QueryProjectKnowledge" };
@@ -31,7 +32,8 @@ public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = 
     private readonly ConcurrentDictionary<string, (int Calls, int Failed)> _counts = new(StringComparer.Ordinal);
     private int _readsInARow;
     private int _nudges;
-    private int _wrapUpSent;
+    private int _refusedReads;
+    private int _wrappingUp;
 
     public int Calls => _counts.Values.Sum(c => c.Calls);
 
@@ -39,6 +41,9 @@ public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = 
 
     /// <summary>How many times a reminder to propose was appended.</summary>
     public int Nudges => Volatile.Read(ref _nudges);
+
+    /// <summary>How many reading calls were answered with the instruction to finish instead of being run.</summary>
+    public int RefusedReads => Volatile.Read(ref _refusedReads);
 
     public int CallsTo(string tool) => _counts.TryGetValue(tool, out var c) ? c.Calls : 0;
 
@@ -56,17 +61,30 @@ public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = 
 
     private object? Completed(string tool, object? result) => WithWrapUp(WithNudge(tool, result));
 
-    private object? WithWrapUp(object? result)
+    private object? WithWrapUp(object? result) =>
+        WrapUpNotice() is { } notice && AsText(result) is { } text && Interlocked.Exchange(ref _wrappingUp, 1) == 0
+            ? $"{text}\n\n{notice}"
+            : result;
+
+    /// <summary>The answer to a reading call that comes when the pass should be finishing, or null
+    /// when the call may run.</summary>
+    private string? RefusedRead(string tool)
     {
-        if (wrapUp is not { Budget: var budget } || budget.Used < budget.Limit * WrapUpAfter
-            || AsText(result) is not { } text || Interlocked.Exchange(ref _wrapUpSent, 1) == 1)
+        if (!ReadingTools.Contains(tool) || WrapUpNotice() is not { } notice)
         {
-            return result;
+            return null;
         }
 
-        return text + string.Create(CultureInfo.InvariantCulture,
-            $"\n\n[momos] {Math.Max(0, budget.Limit - budget.Used):N0} of {budget.Limit:N0} tokens are left. {wrapUp.Instruction}");
+        Interlocked.Exchange(ref _wrappingUp, 1);
+        Interlocked.Increment(ref _refusedReads);
+        _counts.AddOrUpdate(tool, (1, 0), (_, c) => (c.Calls + 1, c.Failed));
+        return $"Not run: this pass reads nothing more.\n\n{notice}";
     }
+
+    private string? WrapUpNotice() =>
+        wrapUp is { Budget: var budget } && budget.Remaining <= budget.Limit * WrapUpShare
+            ? string.Create(CultureInfo.InvariantCulture, $"[momos] {budget.Remaining:N0} of {budget.Limit:N0} tokens are left. {wrapUp.Instruction}")
+            : null;
 
     private object? WithNudge(string tool, object? result)
     {
@@ -111,6 +129,11 @@ public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = 
     {
         protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
         {
+            if (monitor.RefusedRead(Name) is { } refusal)
+            {
+                return refusal;
+            }
+
             object? result;
             try
             {

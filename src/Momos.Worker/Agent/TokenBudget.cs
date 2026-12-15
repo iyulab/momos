@@ -28,6 +28,9 @@ public sealed class TokenBudget
 
     public long Used => Interlocked.Read(ref _used);
 
+    /// <summary>Tokens left before this budget or any ancestor is spent; never negative.</summary>
+    public long Remaining => Math.Max(0, Math.Min(Limit - Used, _parent?.Remaining ?? long.MaxValue));
+
     public bool IsExhausted => Used >= Limit || _parent?.IsExhausted == true;
 
     /// <summary>Makes <paramref name="budget"/> current until the returned scope is disposed, then
