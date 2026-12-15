@@ -107,6 +107,20 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task AnExamAWorkerHasClaimed_IsShownAsRunning()
+    {
+        var (client, _, checkup) = await StartCheckupAsync();
+        var waiting = (await (await client.PostAsJsonAsync($"/projects/{checkup.ProjectId}/checkups", new { })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
+
+        var one = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value);
+        var list = await client.GetFromJsonAsync<List<CheckupResponse>>($"/projects/{checkup.ProjectId}/checkups", TestJsonOptions.Value);
+
+        Assert.Equal(ExamRunStatus.Running, Assert.Single(one!.Exams).Status);
+        Assert.Equal(ExamRunStatus.Running, Assert.Single(list!.Single(c => c.Id == checkup.Id).Exams).Status);
+        Assert.Equal(ExamRunStatus.Pending, Assert.Single(list!.Single(c => c.Id == waiting.Id).Exams).Status);
+    }
+
+    [Fact]
     public async Task SubmittingTheModel_EndsTheExam_AndTheCheckup()
     {
         var (client, worker, checkup) = await StartCheckupAsync();

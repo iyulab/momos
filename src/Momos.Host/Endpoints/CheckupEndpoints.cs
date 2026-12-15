@@ -49,7 +49,7 @@ public static class CheckupEndpoints
             db.Checkups.Add(checkup);
             await db.SaveChangesAsync(cancellationToken);
 
-            return Results.Created($"/checkups/{checkup.Id}", CheckupResponse.FromEntity(checkup, new Dictionary<Guid, int>()));
+            return Results.Created($"/checkups/{checkup.Id}", CheckupResponse.FromEntity(checkup, new Dictionary<Guid, int>(), new HashSet<Guid>()));
         })
             .WithName("CreateCheckup")
             .Produces<CheckupResponse>(StatusCodes.Status201Created)
@@ -62,7 +62,7 @@ public static class CheckupEndpoints
             var checkup = await db.Checkups.Include(c => c.Exams).SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
             return checkup is null
                 ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Checkup not found.")
-                : Results.Ok(CheckupResponse.FromEntity(checkup, await ModelVersionsAsync(db, [checkup], cancellationToken)));
+                : Results.Ok((await ToResponsesAsync(db, [checkup], cancellationToken)).Single());
         })
             .WithName("GetCheckup")
             .Produces<CheckupResponse>()
@@ -79,8 +79,7 @@ public static class CheckupEndpoints
                 .Where(c => c.ProjectId == projectId)
                 .OrderByDescending(c => c.CreatedAt)
                 .ToListAsync(cancellationToken);
-            var versions = await ModelVersionsAsync(db, checkups, cancellationToken);
-            return Results.Ok(checkups.Select(c => CheckupResponse.FromEntity(c, versions)).ToList());
+            return Results.Ok(await ToResponsesAsync(db, checkups, cancellationToken));
         })
             .WithName("ListCheckups")
             .Produces<List<CheckupResponse>>()
@@ -121,10 +120,20 @@ public static class CheckupEndpoints
         return app;
     }
 
-    private static async Task<Dictionary<Guid, int>> ModelVersionsAsync(
-        MomosDbContext db, IEnumerable<Checkup> checkups, CancellationToken cancellationToken)
+    private static async Task<List<CheckupResponse>> ToResponsesAsync(
+        MomosDbContext db, IReadOnlyList<Checkup> checkups, CancellationToken cancellationToken)
     {
-        var ids = checkups.SelectMany(c => c.Exams).Select(e => e.ProjectModelId).OfType<Guid>().Distinct().ToList();
-        return await db.ProjectModels.Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.ModelVersion, cancellationToken);
+        var exams = checkups.SelectMany(c => c.Exams).ToList();
+        var modelIds = exams.Select(e => e.ProjectModelId).OfType<Guid>().Distinct().ToList();
+        var versions = await db.ProjectModels.Where(m => modelIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.ModelVersion, cancellationToken);
+
+        // Any request past Pending counts as started: one that ended after the checkup was read is
+        // shown as running, not as waiting again.
+        var openRequests = exams.Where(e => e.Status == ExamRunStatus.Pending).Select(e => e.RequestId).ToList();
+        var started = await db.InspectionRequests
+            .Where(r => openRequests.Contains(r.Id) && r.Status != InspectionRequestStatus.Pending)
+            .Select(r => r.Id)
+            .ToHashSetAsync(cancellationToken);
+        return checkups.Select(c => CheckupResponse.FromEntity(c, versions, started)).ToList();
     }
 }

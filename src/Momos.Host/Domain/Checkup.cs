@@ -7,13 +7,16 @@ public enum CheckupStatus
 }
 
 /// <summary>How one exam program of a checkup ended. <see cref="Partial"/>: it produced results but
-/// some of its work was cut (a budget ran out); <see cref="NotRun"/>: it produced nothing, with a reason.</summary>
+/// some of its work was cut (a budget ran out); <see cref="NotRun"/>: it produced nothing, with a reason.
+/// <see cref="Running"/> is never stored: an exam run is stored as <see cref="Pending"/> until it ends,
+/// and the API reads from its request whether a Worker has started it.</summary>
 public enum ExamRunStatus
 {
     Pending,
     Completed,
     Partial,
     NotRun,
+    Running,
 }
 
 public static class ExamProgram

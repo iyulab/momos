@@ -21,7 +21,8 @@ public sealed record CheckupResponse(
 {
     /// <param name="checkup">The checkup, with its exams loaded.</param>
     /// <param name="modelVersions">Project model id to its version, for the exams that produced a model.</param>
-    public static CheckupResponse FromEntity(Checkup checkup, IReadOnlyDictionary<Guid, int> modelVersions) => new(
+    /// <param name="startedRequests">The requests a Worker has claimed, among those of the exams that have not ended.</param>
+    public static CheckupResponse FromEntity(Checkup checkup, IReadOnlyDictionary<Guid, int> modelVersions, IReadOnlySet<Guid> startedRequests) => new(
         checkup.Id,
         checkup.ProjectId,
         checkup.Language,
@@ -35,7 +36,7 @@ public sealed record CheckupResponse(
             .Select(e => new ExamRunResponse(
                 e.Program,
                 e.RequestId,
-                e.Status,
+                e.Status == ExamRunStatus.Pending && startedRequests.Contains(e.RequestId) ? ExamRunStatus.Running : e.Status,
                 e.Reason,
                 e.ProjectModelId is { } modelId && modelVersions.TryGetValue(modelId, out var version) ? version : null))
             .ToList());
