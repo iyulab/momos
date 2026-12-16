@@ -64,6 +64,7 @@ public static class ServiceCollectionExtensions
                 $"{GitCredentialOptions.SectionName}:CredentialedRepositories entries must be HTTPS repository or owner URLs without credentials, a query or a fragment")
             .ValidateOnStart();
         services.AddSingleton<IGitCredentialSource, HostGitCredentialSource>();
+        services.AddSingleton<IRepositoryCheckout, SandboxCloneCheckout>();
         services
             .AddOptions<WebRuntimeOptions>()
             .Bind(configuration.GetSection(WebRuntimeOptions.SectionName))

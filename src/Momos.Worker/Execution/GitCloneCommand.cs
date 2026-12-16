@@ -53,6 +53,18 @@ public static class GitCloneCommand
             : $"The Worker account's git credential for {credential.Host} was refused or cannot read this repository.";
     }
 
+    /// <summary>For a log line: whose credential a clone goes with, never its value.</summary>
+    internal static string DescribeUse(GitCredential? credential) =>
+        credential is null ? "anonymously" : $"with the Worker's credential for {credential.Host}";
+
+    internal static RunFailedException Failure(string repositoryUrl, string? gitError, GitCredential? credential)
+    {
+        var hint = DescribeAccessFailure(gitError, credential);
+        return new RunFailedException(
+            $"Failed to check out {repositoryUrl}: {gitError}{(hint is null ? "" : $" — {hint}")}",
+            FailureCauses.OfClone(gitError, credential));
+    }
+
     public static ExecutionCommand Create(string repositoryUrl, GitCredential? credential)
     {
         // "--" pins the following token as a positional argument so a RepositoryUrl value

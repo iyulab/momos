@@ -16,7 +16,7 @@ namespace Momos.Worker.Tests.Execution;
 public sealed class PullExecutionBackgroundServiceTests
 {
     /// <summary>Captures each formatted log message so a test can assert on what did (or did not) reach the log.</summary>
-    private sealed class RecordingLogger : ILogger<PullExecutionBackgroundService>
+    private sealed class RecordingLogger : ILogger<PullExecutionBackgroundService>, ILogger<SandboxCloneCheckout>
     {
         public List<(LogLevel Level, string Message)> Messages { get; } = [];
 
@@ -26,6 +26,10 @@ public sealed class PullExecutionBackgroundServiceTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Messages.Add((logLevel, formatter(state, exception)));
     }
+
+    private static SandboxCloneCheckout CloneWith(
+        IExecutionRuntimeProvider runtime, IGitCredentialSource credentials, ILogger<SandboxCloneCheckout>? logger = null) =>
+        new(runtime, credentials, logger ?? NullLogger<SandboxCloneCheckout>.Instance);
 
     private static (ISessionAwareAgentLoopFactory Factory, FakeExecutionRuntimeProvider ExecutionProvider) BuildFakeAgentLoopFactory(string reply) =>
         BuildFakeAgentLoopFactory(new FakeChatClientProvider(reply));
@@ -63,7 +67,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20), HeartbeatInterval = heartbeatInterval }),
@@ -126,7 +130,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -157,7 +161,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -188,7 +192,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -220,7 +224,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -245,7 +249,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -275,7 +279,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            credentials,
+            CloneWith(executionProvider, credentials, logger),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -310,7 +314,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -341,7 +345,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -370,7 +374,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -396,7 +400,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -424,7 +428,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -468,7 +472,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -508,7 +512,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -546,7 +550,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -583,7 +587,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -608,7 +612,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(5), ConsecutiveFailureLogThreshold = 3 }),
@@ -647,7 +651,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -672,7 +676,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             selfUpdater,
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -704,7 +708,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             selfUpdater,
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -738,7 +742,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(throwsForFirstNCalls: 5),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(5), ConsecutiveFailureLogThreshold = 3 }),
@@ -783,7 +787,7 @@ public sealed class PullExecutionBackgroundServiceTests
         };
         var service = new PullExecutionBackgroundService(
             hostClient, agentLoopFactory, executionProvider, DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(), new FakeWebRuntimeProvider(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -816,7 +820,7 @@ public sealed class PullExecutionBackgroundServiceTests
             : new(true, "", null, 1);
         var service = new PullExecutionBackgroundService(
             hostClient, agentLoopFactory, executionProvider, DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(), new FakeWebRuntimeProvider(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -846,7 +850,7 @@ public sealed class PullExecutionBackgroundServiceTests
             agentLoopFactory,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
-            new FakeGitCredentialSource(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()),
             webRuntime,
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),

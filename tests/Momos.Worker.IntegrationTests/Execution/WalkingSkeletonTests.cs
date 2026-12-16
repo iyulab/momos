@@ -111,7 +111,7 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
             new AnalysisMustNotRunTheAgent(),
             _runtime,
             DeterministicAnalyzer(_runtime),
-            new NoGitCredentials(),
+            new SandboxCloneCheckout(_runtime, new NoGitCredentials(), NullLogger<SandboxCloneCheckout>.Instance),
             new NoBrowser(),
             new NoSelfUpdate(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),

@@ -22,7 +22,7 @@ public sealed class PullExecutionBackgroundService(
     ISessionAwareAgentLoopFactory agentLoopFactory,
     IExecutionRuntimeProvider executionRuntimeProvider,
     IProjectAnalyzer analyzer,
-    IGitCredentialSource gitCredentials,
+    IRepositoryCheckout repositoryCheckout,
     IWebRuntimeProvider webRuntime,
     IWorkerSelfUpdater selfUpdater,
     IOptions<PullExecutionOptions> options,
@@ -212,42 +212,7 @@ public sealed class PullExecutionBackgroundService(
 
             if (!string.IsNullOrEmpty(project.RepositoryUrl))
             {
-                // The clone runs in the sandbox, which holds no credentials of its own; a
-                // private repository is read with the Worker machine's credential for its
-                // host, handed to this one command (see GitCloneCommand).
-                var credential = await gitCredentials.GetAsync(project.RepositoryUrl, cancellationToken);
-                logger.LogInformation(
-                    "Cloning {RepositoryUrl} for request {RequestId} {CredentialUse}",
-                    project.RepositoryUrl, request.Id, credential is null ? "anonymously" : $"with the Worker's credential for {credential.Host}");
-                var clone = await executionRuntimeProvider.ExecuteAsync(
-                    session, GitCloneCommand.Create(project.RepositoryUrl, credential), cancellationToken);
-                if (!clone.Success)
-                {
-                    var hint = GitCloneCommand.DescribeAccessFailure(clone.Error, credential);
-                    throw new RunFailedException(
-                        $"Failed to check out {project.RepositoryUrl}: {clone.Error}{(hint is null ? "" : $" — {hint}")}",
-                        FailureCauses.OfClone(clone.Error, credential));
-                }
-
-                if (!string.IsNullOrEmpty(request.CommitRef))
-                {
-                    // "--detach" (not "--") pins the following token as the ref to switch HEAD
-                    // to — checkout's own "--" instead means "the rest are pathspecs", which
-                    // would restore a path named after the ref rather than move HEAD.
-                    // Reject a leading "-" up front so a CommitRef value cannot be smuggled in
-                    // as a git flag (same defensive posture as the clone call above).
-                    if (request.CommitRef.StartsWith('-'))
-                    {
-                        throw new RunFailedException($"Invalid commit ref: {request.CommitRef}", FailureCause.TargetRepository);
-                    }
-
-                    var checkout = await executionRuntimeProvider.ExecuteAsync(
-                        session, new ExecutionCommand("git", ["checkout", "--detach", request.CommitRef]), cancellationToken);
-                    if (!checkout.Success)
-                    {
-                        throw new RunFailedException($"Failed to check out commit {request.CommitRef}: {checkout.Error}", FailureCause.TargetRepository);
-                    }
-                }
+                await repositoryCheckout.CheckOutAsync(session, project.RepositoryUrl, request.CommitRef, cancellationToken);
             }
             // No RepositoryUrl declared — an honest "nothing to check out" case, not a
             // failure: momos never assumes a repo it wasn't told about.
