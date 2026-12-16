@@ -17,6 +17,12 @@ public static class ProjectModelQueries
             .OrderByDescending(m => m.ModelVersion)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public static Task<ProjectModel?> VersionAsync(MomosDbContext db, Guid projectId, int version, CancellationToken cancellationToken) =>
+        db.ProjectModels
+            .AsNoTracking()
+            .Include(m => m.Claims)
+            .SingleOrDefaultAsync(m => m.ProjectId == projectId && m.ModelVersion == version, cancellationToken);
+
     public static Task<ProjectModel?> ByIdAsync(MomosDbContext db, Guid modelId, CancellationToken cancellationToken) =>
         db.ProjectModels
             .AsNoTracking()
@@ -49,16 +55,50 @@ public static class ProjectModelEndpoints
             }
 
             var model = await ProjectModelQueries.LatestAsync(db, projectId, cancellationToken);
-            return model is null
-                ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "This project has no model yet.")
-                : Results.Ok(new ProjectModelReportResponse(
-                    model.ModelVersion,
-                    model.BaseCommit,
-                    DeepReportRenderer.Render(project.Name, model).Select(d => new ReportDocumentDto(d.Path, d.Content)).ToList()));
+            if (model is null)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "This project has no model yet.");
+            }
+
+            var previous = await ProjectModelQueries.VersionAsync(db, projectId, model.ModelVersion - 1, cancellationToken);
+            return Results.Ok(new ProjectModelReportResponse(
+                model.ModelVersion,
+                model.BaseCommit,
+                DeepReportRenderer.Render(project.Name, model, previous).Select(d => new ReportDocumentDto(d.Path, d.Content)).ToList()));
         })
             .WithName("GetProjectModelReport")
             .RequireProjectAccess()
             .Produces<ProjectModelReportResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        app.MapGet("/projects/{projectId:guid}/model/diff", async (Guid projectId, int? from, int? to, MomosDbContext db, CancellationToken cancellationToken) =>
+        {
+            var later = to is { } version
+                ? await ProjectModelQueries.VersionAsync(db, projectId, version, cancellationToken)
+                : await ProjectModelQueries.LatestAsync(db, projectId, cancellationToken);
+            if (later is null)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound,
+                    title: to is null ? "This project has no model yet." : $"This project has no model version {to}.");
+            }
+
+            if (from >= later.ModelVersion)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
+                    title: $"from must be an earlier version than {later.ModelVersion}.");
+            }
+
+            var earlierVersion = from ?? later.ModelVersion - 1;
+            var earlier = await ProjectModelQueries.VersionAsync(db, projectId, earlierVersion, cancellationToken);
+            return earlier is null
+                ? Results.Problem(statusCode: StatusCodes.Status404NotFound,
+                    title: from is null ? "There is no earlier version to compare with." : $"This project has no model version {from}.")
+                : Results.Ok(ModelDiffResponse.FromDomain(ModelDiffer.Compare(earlier, later)));
+        })
+            .WithName("GetProjectModelDiff")
+            .RequireProjectAccess()
+            .Produces<ModelDiffResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // The claim key is matched ordinally against the latest model only: a verdict on an older

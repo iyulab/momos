@@ -50,6 +50,7 @@
 | `GET` | `/projects/{projectId}/checkups` | 프로젝트의 검진 목록을 최신순으로 조회한다. |
 | `GET` | `/projects/{id}/model` | 프로젝트의 최신 모델(구성 요소·관계·패턴·결정·의도·흐름·불변식·목차·분석 범위·진술)을 조회한다. |
 | `GET` | `/projects/{id}/model/report` | 최신 모델의 딥 리포트를 마크다운 문서 트리로 조회한다. |
+| `GET` | `/projects/{id}/model/diff` | 두 모델 버전 사이에 달라진 것을 조회한다. |
 | `POST` | `/projects/{id}/model/claims/{claimKey}/corrections` | 최신 모델의 한 진술에 개발자 판정을 기록한다. |
 | `POST` | `/projects/{id}/knowledge/documents` | 프로젝트 지식에 문서(요구사항·설계 메모 등)를 등록한다. 검사 에이전트가 조회하는 맥락이 된다. |
 | `POST` | `/projects/{id}/knowledge/query` | 프로젝트 지식을 의미 검색한다. |
@@ -141,7 +142,7 @@ sha다. 인용한 제목은 커밋 자신의 문장일 뿐 변경 이유에 대�
 - **딥 리포트** — `GET /projects/{id}/model/report`는 `{modelVersion, baseCommit, documents: [{path, content}]}`를
   돌려준다. `documents`는 마크다운 문서 트리다 — `index.md`가 요약이고(미지 항목 수와 개발자가 판정한 진술 수 — 검증된 지표가
   아니다 — 를 싣는다), `unknowns.md`는 항상 있다(분석하지 않은 영역, 이유가 기록되지 않은 결정과 아직 판정되지 않은
-  낮은 신뢰도 해석을 질문으로 — 답하는 길과 함께 —, 반박된 진술, 근거 없는 장, 분석 중 폐기한 것). 모델에 목차가
+  낮은 신뢰도 해석을 질문으로 — 답하는 길과 함께 —, 반박된 진술, 근거 없는 장, 분석 중 폐기한 것 — 개발자가 판정했는데 문장이 다시 쓰인 진술도 여기서 다시 묻는다). `changes/index.md`도 항상 있고, 바로 앞 모델 버전과 무엇이 달라졌는지 담는다(첫 버전이면 비교할 것이 없다고 쓴다). 모델에 목차가
   있으면 장마다 루트에 한 페이지(`<path>`)가 생기고 `index.md`는 장 목록이 된다. 목차가 없으면 `index.md`가 구조 도식·
   구성 요소 목록 등을 담는다. `components/*.md`와 `claims/*.md`가 구성 요소·진술 하나씩을 담으며, 문서 사이의 링크는
   모두 상대 경로다. 줄 끝은
@@ -150,6 +151,15 @@ sha다. 인용한 제목은 커밋 자신의 문장일 뿐 변경 이유에 대�
   모델이 없으면 `404`다. 리포트 본문은 영어로 렌더링된다. 진술 페이지의 제목은 진술 문장이다(80자가 넘으면 줄여 쓰고
   본문에는 전문). 진술·교정문 같은 자유 텍스트는 마크다운으로 넣되 raw HTML은 문자 그대로 보인다 — 코드 스팬 밖의
   `&`·`<`·`>`는 이스케이프된다.
+- **버전 비교** — `GET /projects/{id}/model/diff`는 두 모델 버전의 차이를 돌려준다(쿼리 `from`·`to`). `to`를 생략하면 최신, `from`을
+  생략하면 `to` 바로 앞 버전이다. 없는 버전이거나 앞 버전이 없으면 `404`, `from`이 `to`보다 이르지 않으면 `400`이다. 비교는 분석이
+  결정적으로 매기는 식별자(요소 id, 진술 `key`, 관계의 양 끝과 종류, 장의 `path`)로만 하고, 식별자가 달라진 것을 추측으로 짝짓지 않는다.
+  응답은 `fromVersion`·`fromCommit`·`toVersion`·`toCommit`과 다음 목록이다 — 요소의 `addedElements`·`removedElements`
+  (`{kind, id, label}`)·`changedElements`(`{kind, id, label, fields: [{field, before, after}]}`), 진술의 `addedClaims`·`removedClaims`
+  (`{key, tier, statement}`)·`restatedClaims`(`key`는 같고 문장이 바뀐 것, `{key, before, after, earlierStatus}` — 이전 판정은 새
+  문장으로 이어지지 않는다)·`regradedClaims`(문장은 같고 등급이나 신뢰도가 바뀐 것), 새 결정 중 이유가 기록되지 않은
+  `newUnrecordedDecisions`와 이유가 새로 기록된 `rationalesRecorded`, 분석하지 않은 영역의 `gapsOpened`·`gapsClosed`(어느 한쪽이 분석 범위를
+  기록하지 않았으면 `null`), 장의 `sectionsAdded`·`sectionsRemoved`.
 - **교정** — `POST /projects/{id}/model/claims/{claimKey}/corrections`의 본문은 `{status, correction}`이다. `status`는
   `Confirmed`·`Disputed`·`Corrected` 중 하나이고, `Proposed`면 `400`, `Corrected`인데 `correction`이 비어 있으면
   `400`이다. `claimKey`가 최신 모델에 없으면 `404`이며, 성공하면 갱신된 진술을 돌려준다. 원래 진술은 고쳐지거나

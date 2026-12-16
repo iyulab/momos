@@ -34,7 +34,7 @@ public static partial class DeepReportRenderer
             ? $"This chapter was not analyzed: {Inline((PartialReason(reason) ?? reason).TrimEnd('.'))}."
             : NoEvidence;
 
-    private static string OutlineIndex(string projectName, ProjectModel model, Tree tree)
+    private static string OutlineIndex(string projectName, ProjectModel model, Tree tree, ProjectModel? previous, ModelDiff? diff)
     {
         var md = new StringBuilder()
             .Line($"# {Inline(projectName)} — design report")
@@ -43,7 +43,8 @@ public static partial class DeepReportRenderer
             .Line("Every statement in this report is a graded claim with evidence, on a page of its own. A developer verdict never replaces the original claim — both are shown.")
             .Line("Origin says how a claim was produced: Deterministic claims are read mechanically from the repository; Synthesized claims are a language model's reading of the same evidence.")
             .Line()
-            .Line($"What this report does not know: {UnknownsLink(model, tree)}.")
+            .Line($"What this report does not know: {UnknownsLink(model, tree, diff)}.")
+            .Line($"What changed: {ChangesLink(previous)}.")
             .Line();
         Understanding(md, model, tree);
 

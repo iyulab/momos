@@ -27,18 +27,22 @@ public sealed record ReportDocument(string Path, string Content);
 /// </remarks>
 public static partial class DeepReportRenderer
 {
-    public static IReadOnlyList<ReportDocument> Render(string projectName, ProjectModel model)
+    /// <param name="previous">The model version before <paramref name="model"/>, which the report
+    /// compares it with; null for the first version.</param>
+    public static IReadOnlyList<ReportDocument> Render(string projectName, ProjectModel model, ProjectModel? previous = null)
     {
         var tree = new Tree(model);
+        var diff = previous is null ? null : ModelDiffer.Compare(previous, model);
 
         // A model that brings an outline decides its chapters; one that doesn't (every
         // deterministic analysis, every version before outlines) gets the fixed layout.
         var documents = new List<ReportDocument>
         {
-            new("index.md", model.Outline.Count > 0 ? OutlineIndex(projectName, model, tree) : Index(projectName, model, tree)),
-            UnknownsDocument(model, UnknownsPage, "", ""),
+            new("index.md", model.Outline.Count > 0 ? OutlineIndex(projectName, model, tree, previous, diff) : Index(projectName, model, tree, previous, diff)),
+            UnknownsDocument(model, UnknownsPage, "", "", diff: diff),
         };
         documents.AddRange(AppendixPages(model, "", ""));
+        documents.Add(ChangesDocument(model, tree, diff));
         return documents;
     }
 
@@ -130,7 +134,7 @@ public static partial class DeepReportRenderer
         return up + down + (folder && down.Length > 0 ? "/" : "");
     }
 
-    private static string Index(string projectName, ProjectModel model, Tree tree)
+    private static string Index(string projectName, ProjectModel model, Tree tree, ProjectModel? previous, ModelDiff? diff)
     {
         var md = new StringBuilder()
             .Line($"# {Inline(projectName)} — design report")
@@ -139,7 +143,8 @@ public static partial class DeepReportRenderer
             .Line("Every statement in this report is a graded claim with evidence, on a page of its own. A developer verdict never replaces the original claim — both are shown.")
             .Line("Origin says how a claim was produced: Deterministic claims are read mechanically from the repository; Synthesized claims are a language model's reading of the same evidence.")
             .Line()
-            .Line($"What this report does not know: {UnknownsLink(model, tree)}.")
+            .Line($"What this report does not know: {UnknownsLink(model, tree, diff)}.")
+            .Line($"What changed: {ChangesLink(previous)}.")
             .Line();
         Understanding(md, model, tree);
         Structure(md, model, tree);

@@ -484,4 +484,35 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Outline['sec.a'].Blocks[1].Kind", await response.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task Diff_ComparesTheTwoLatestVersionsByDefault_OrTheOnesNamed()
+    {
+        var (projectId, first) = await StartAnalysisAsync(_client);
+        await SubmitAsync(_client, first, ModelFixtures.ValidSubmission("one"));
+        var only = await _client.GetAsync($"/projects/{projectId}/model/diff");
+        foreach (var (commit, statement) in new[] { ("two", "App is a web service"), ("three", "App is a web service") })
+        {
+            var (_, next) = await StartAnalysisAsync(_client, projectId);
+            await SubmitAsync(_client, next, ModelFixtures.ValidSubmission(commit, statement));
+        }
+
+        var latest = await _client.GetFromJsonAsync<ModelDiffResponse>($"/projects/{projectId}/model/diff", TestJsonOptions.Value);
+        var named = await _client.GetFromJsonAsync<ModelDiffResponse>($"/projects/{projectId}/model/diff?from=1&to=3", TestJsonOptions.Value);
+
+        Assert.Equal(HttpStatusCode.NotFound, only.StatusCode);
+        Assert.Equal((2, "two", 3, "three"), (latest!.FromVersion, latest.FromCommit, latest.ToVersion, latest.ToCommit));
+        Assert.Empty(latest.RestatedClaims);
+        Assert.Equal((1, 3), (named!.FromVersion, named.ToVersion));
+        Assert.Equal(new ClaimRestatementDto("clm.app", "App is a .NET project", "App is a web service", ClaimStatus.Proposed), Assert.Single(named.RestatedClaims));
+
+        foreach (var (query, status) in new[]
+        {
+            ("from=3", HttpStatusCode.BadRequest), ("from=2&to=2", HttpStatusCode.BadRequest), ("from=2&to=1", HttpStatusCode.BadRequest),
+            ("to=1", HttpStatusCode.NotFound), ("from=0&to=2", HttpStatusCode.NotFound), ("to=9", HttpStatusCode.NotFound),
+        })
+        {
+            Assert.Equal((query, status), (query, (await _client.GetAsync($"/projects/{projectId}/model/diff?{query}")).StatusCode));
+        }
+    }
 }

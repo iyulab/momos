@@ -7,8 +7,18 @@ public static partial class DeepReportRenderer
 {
     private const string UnknownsPage = "unknowns.md";
 
-    private static IEnumerable<ModelClaim> ReadingsToCheck(Tree tree) =>
-        tree.Claims.Where(c => c.Confidence == ClaimConfidence.Low && c.Status == ClaimStatus.Proposed);
+    /// <summary>Claims a developer had judged whose wording changed since: the verdict does not carry
+    /// over, so they need a second look until the new wording is judged too.</summary>
+    private static IEnumerable<(ModelClaim Claim, ClaimRestatement Change)> ToJudgeAgain(Tree tree, ModelDiff? diff) =>
+        (diff?.RestatedClaims ?? [])
+            .Where(r => r.EarlierStatus != ClaimStatus.Proposed)
+            .Select(r => (Claim: tree.Claim(r.Key), Change: r))
+            .Where(x => x.Claim?.Status == ClaimStatus.Proposed)
+            .Select(x => (x.Claim!, x.Change));
+
+    private static IEnumerable<ModelClaim> ReadingsToCheck(Tree tree, ModelDiff? diff) =>
+        tree.Claims.Where(c => c.Confidence == ClaimConfidence.Low && c.Status == ClaimStatus.Proposed)
+            .Except(ToJudgeAgain(tree, diff).Select(x => x.Claim));
 
     private static IEnumerable<ModelClaim> Disputed(Tree tree) =>
         tree.Claims.Where(c => c.Status == ClaimStatus.Disputed);
@@ -64,18 +74,19 @@ public static partial class DeepReportRenderer
         _ => [],
     };
 
-    private static int UnknownCount(ProjectModel model, Tree tree) =>
+    private static int UnknownCount(ProjectModel model, Tree tree, ModelDiff? diff) =>
         (model.Coverage?.NotAnalyzed.Count ?? 1)
         + Unrecorded(model).Count()
-        + ReadingsToCheck(tree).Count()
+        + ToJudgeAgain(tree, diff).Count()
+        + ReadingsToCheck(tree, diff).Count()
         + Disputed(tree).Count()
         + EmptySections(model).Count()
         + UnplacedClaims(model, tree).Count();
 
     /// <summary>The summary's link to the unknowns page, e.g. "[3 open questions](unknowns.md)".</summary>
-    private static string UnknownsLink(ProjectModel model, Tree tree)
+    private static string UnknownsLink(ProjectModel model, Tree tree, ModelDiff? diff)
     {
-        var count = UnknownCount(model, tree);
+        var count = UnknownCount(model, tree, diff);
         return $"[{count} open question{(count == 1 ? "" : "s")}]({UnknownsPage})";
     }
 
@@ -83,13 +94,13 @@ public static partial class DeepReportRenderer
     /// <paramref name="chapterPrefix"/> and component and claim pages under <paramref name="evidencePrefix"/>
     /// (the same prefixes as <see cref="AppendixPages"/>), linking back to <paramref name="summaryPage"/>.</summary>
     internal static ReportDocument UnknownsDocument(
-        ProjectModel model, string page, string chapterPrefix, string evidencePrefix, string summaryPage = "index.md")
+        ProjectModel model, string page, string chapterPrefix, string evidencePrefix, string summaryPage = "index.md", ModelDiff? diff = null)
     {
         var dir = DirOf(page);
-        return new(page, Unknowns(model, new Tree(model), Links.From(dir, evidencePrefix, summaryPage, page), s => Relative(dir, $"{chapterPrefix}{s.Path}")));
+        return new(page, Unknowns(model, new Tree(model), Links.From(dir, evidencePrefix, summaryPage, page), s => Relative(dir, $"{chapterPrefix}{s.Path}"), diff));
     }
 
-    private static string Unknowns(ProjectModel model, Tree tree, Links l, Func<OutlineSection, string> chapter)
+    private static string Unknowns(ProjectModel model, Tree tree, Links l, Func<OutlineSection, string> chapter, ModelDiff? diff)
     {
         var md = new StringBuilder()
             .Line("# What this report does not know")
@@ -131,7 +142,21 @@ public static partial class DeepReportRenderer
             md.Line();
         }
 
-        var readings = ReadingsToCheck(tree).ToList();
+        var again = ToJudgeAgain(tree, diff).ToList();
+        if (again.Count > 0)
+        {
+            md.Line("## Is this still right?").Line()
+              .Line($"A developer judged these claims, and the latest analysis worded them differently, so the verdict no longer applies. Answer again through `POST /projects/{model.ProjectId}/model/claims/{{claimKey}}/corrections`.")
+              .Line();
+            foreach (var (c, change) in again)
+            {
+                md.Line($"- {Inline(c.Statement)} — {change.EarlierStatus} as “{Inline(change.Before)}” ({tree.ClaimLink(c.Key, l.Claims)})");
+            }
+
+            md.Line();
+        }
+
+        var readings = ReadingsToCheck(tree, diff).ToList();
         if (readings.Count > 0)
         {
             md.Line("## Is this reading right?").Line()

@@ -63,7 +63,7 @@ public sealed partial class DeepReportRendererTests
     [GeneratedRegex(@"\]\(([^)#\s]+\.md)(#[^)]*)?\)")]
     private static partial Regex MarkdownLink();
 
-    [GeneratedRegex(@"^(index|unknowns|[a-z0-9][a-z0-9-]{0,63}|components/[a-z0-9][a-z0-9._-]*|claims/[a-z0-9][a-z0-9._-]*)\.md$")]
+    [GeneratedRegex(@"^(index|unknowns|changes/index|[a-z0-9][a-z0-9-]{0,63}|components/[a-z0-9][a-z0-9._-]*|claims/[a-z0-9][a-z0-9._-]*)\.md$")]
     private static partial Regex SafePath();
 
     /// <summary>The path <paramref name="href"/> points at from a page in <paramref name="dir"/>.</summary>
@@ -149,7 +149,7 @@ public sealed partial class DeepReportRendererTests
     {
         var tree = DeepReportRenderer.Render("acme", Model());
 
-        string[] expected = ["claims/clm.app.md", "claims/clm.lib.md", "claims/clm.ref.md", "components/cmp.app.md", "components/cmp.lib.md", "index.md", "unknowns.md"];
+        string[] expected = ["changes/index.md", "claims/clm.app.md", "claims/clm.lib.md", "claims/clm.ref.md", "components/cmp.app.md", "components/cmp.lib.md", "index.md", "unknowns.md"];
         Assert.Equal(expected, tree.Select(d => d.Path).Order(StringComparer.Ordinal).ToArray());
     }
 
@@ -337,8 +337,8 @@ public sealed partial class DeepReportRendererTests
         var index = Doc(tree, "index.md");
         Assert.DoesNotContain("```mermaid", index);
         Assert.Contains("No components were extracted", index);
-        // Even an empty model keeps the spine: the unknowns page is never dropped.
-        Assert.Equal(["index.md", "unknowns.md"], tree.Select(d => d.Path));
+        // Even an empty model keeps the spine: these pages are never dropped.
+        Assert.Equal(["index.md", "unknowns.md", "changes/index.md"], tree.Select(d => d.Path));
         Assert.Contains("[1 open question](unknowns.md)", index);
     }
 
@@ -851,6 +851,74 @@ public sealed partial class DeepReportRendererTests
         Assert.Contains("components/cmp.app.md", paths);
         Assert.Contains("claims/clm.app.md", paths);
         Assert.Equal(paths.Length, paths.Distinct().Count());
+    }
+
+    /// <summary><see cref="Outlined"/> one version earlier, with one claim judged and one worded differently.</summary>
+    private static ProjectModel Earlier(ClaimStatus status = ClaimStatus.Confirmed)
+    {
+        var model = new ProjectModel { ProjectId = Guid.NewGuid(), ModelVersion = 1, BaseCommit = "earlier1", AnalysisRequestId = Guid.NewGuid() };
+        model.Components.Add(new ModelComponent("cmp.app", "App", "executable", null, ["clm.app"]));
+        model.Components.Add(new ModelComponent("cmp.old", "Old <b>", "library", null, []));
+        model.Claims.Add(Fact(model, "clm.app", "App is a .NET project"));
+        var judged = Fact(model, "clm.lib", "Lib is [a](b) <library>");
+        judged.Status = status;
+        model.Claims.Add(judged);
+        return model;
+    }
+
+    [Fact]
+    public void Changes_ForTheFirstVersion_SaysThereIsNothingToCompare()
+    {
+        var tree = DeepReportRenderer.Render("acme", Outlined());
+
+        Assert.Contains("first version", Doc(tree, "changes/index.md"));
+        Assert.Contains("[First version of the model](changes/index.md)", Doc(tree, "index.md"));
+        AssertEveryRelativeLinkResolves(tree);
+    }
+
+    [Fact]
+    public void Changes_ComparesWithThePreviousVersion()
+    {
+        var tree = DeepReportRenderer.Render("acme", Outlined(), Earlier());
+
+        var changes = Doc(tree, "changes/index.md");
+        Assert.Contains("From version 1 at commit `earlier1` to version 2 at commit `abc123`", changes);
+        Assert.Contains("## New decisions without a recorded reason\n\n- App depends on Lib, never the reverse\n", changes);
+        Assert.Contains("- component [Lib](../components/cmp.lib.md)\n", changes);
+        Assert.Contains("- component **Old &lt;b&gt;**\n", changes);
+        Assert.Contains("](../claims/clm.lib.md): “Lib is [a](b) &lt;library&gt;” is now “Lib is a .NET project” (the earlier wording was Confirmed)", changes);
+        Assert.Contains("## Reasons now recorded\n\nNone.\n", changes);
+        Assert.Contains("- [System map](../system-map.md)\n", changes);
+        Assert.Contains("recorded no coverage", changes);
+        Assert.Contains("[Changes since version 1](changes/index.md)", Doc(tree, "index.md"));
+        AssertEveryDocumentIsReachableFrom(tree, "index.md");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Changes_WarnsThatSynthesizedClaimsMayBeReworded_OnlyWhenThereAreSome(bool synthesized)
+    {
+        var tree = DeepReportRenderer.Render("acme", synthesized ? Outlined() : Model(), Earlier());
+
+        Assert.Equal(synthesized, Doc(tree, "changes/index.md").Contains("may be worded differently", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Unknowns_AsksAgainAboutAJudgedClaimThatWasReworded_UntilTheNewWordingIsJudged()
+    {
+        var asked = DeepReportRenderer.Render("acme", Outlined(), Earlier());
+        var answered = DeepReportRenderer.Render("acme", Outlined(m => m.Claims.Single(c => c.Key == "clm.lib").Status = ClaimStatus.Confirmed), Earlier());
+        var neverJudged = DeepReportRenderer.Render("acme", Outlined(), Earlier(ClaimStatus.Proposed));
+
+        Assert.Contains("## Is this still right?", Doc(asked, "unknowns.md"));
+        Assert.Contains("- Lib is a .NET project — Confirmed as “Lib is", Doc(asked, "unknowns.md"));
+        Assert.DoesNotContain("## Is this still right?", Doc(answered, "unknowns.md"));
+        Assert.DoesNotContain("## Is this still right?", Doc(neverJudged, "unknowns.md"));
+        Assert.Equal(OpenQuestions(neverJudged) + 1, OpenQuestions(asked));
+
+        static int OpenQuestions(IReadOnlyList<ReportDocument> tree) =>
+            int.Parse(Regex.Match(Doc(tree, "index.md"), @"\[(\d+) open question").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     [Fact]
