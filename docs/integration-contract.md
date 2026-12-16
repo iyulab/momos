@@ -11,11 +11,33 @@
 - 검사는 신청서 제출로 트리거되며, 결과는 검사 결과서로 돌아온다.
 - 후속 조치가 필요한 지적은 Momos 내부에서 추적되지 않는다 — 호출하는 쪽이 docket 또는 GitHub Issues 등 자신의 이슈 관리 도구로 가져가야 한다.
 
+## 인증
+
+`GET /health`를 뺀 모든 호출은 `Authorization: Bearer <키>`가 필요하다. 호출자는 셋이다.
+
+| 호출자 | 키 | 할 수 있는 일 |
+|---|---|---|
+| 운영자 | Host 설정 `Momos:Host:OperatorAuth:ApiKey` | 프로젝트와 통합 클라이언트를 등록하고, 모든 프로젝트를 다룬다. Worker 전용 호출은 하지 못한다 |
+| 통합 클라이언트(CI·대시보드·에이전트 등) | 운영자가 발급한 토큰(`mtk_…`) | **허용된 프로젝트**의 요청·결과·모델·교정·지식. 프로젝트 하나만 허용할 수도, 여럿을 허용할 수도 있다 |
+| Worker | Host 설정 `Momos:Host:WorkerAuth:ApiKey` | 아래 「Worker 계약」의 호출, `GET /projects/{id}`, `POST /projects/{id}/knowledge/query` |
+
+- 키가 없거나 틀리면 `401`, 키는 맞지만 허용되지 않은 호출이면 `403`이다. 둘 다 본문을 검증하기 전에 정해진다.
+- 통합 클라이언트에게 허용되지 않은 프로젝트와 존재하지 않는 id는 똑같이 `403`이다 — 거절로 무엇이 존재하는지 알 수 없다. 아래에서
+  「없으면 `404`」라고 적은 것은 운영자와 Worker가 받는 응답이다.
+
+통합 클라이언트는 운영자가 관리한다.
+
+- **등록** — `POST /integration-clients`: `name`(필수), `projectIds`(선택). `201 Created`와 `{client, token}`. **토큰은 이 응답에서 한 번만
+  보인다** — Host는 해시만 저장한다. 없는 프로젝트가 들어 있으면 `400`.
+- **허용 프로젝트 바꾸기** — `PUT /integration-clients/{id}/projects`: `projectIds`(필수)로 목록 전체를 바꾼다. 빈 목록은 모두 거둔다.
+- **토큰 재발급** — `POST /integration-clients/{id}/token`: 새 토큰을 돌려주고 이전 토큰은 바로 무효가 된다.
+
 ## 엔드포인트
 
 | Method | Path | 설명 |
 |---|---|---|
 | `POST` | `/projects` | 프로젝트를 등록한다(이름·목적·비전·범위 등 선언 정보 포함). |
+| `GET` | `/projects` | 호출자가 다룰 수 있는 프로젝트를 등록 순으로 조회한다(운영자는 전부, 통합 클라이언트는 허용된 것만). |
 | `GET` | `/projects/{id}` | 등록된 프로젝트를 조회한다. |
 | `POST` | `/projects/{id}/inspection-requests` | 해당 프로젝트에 대한 검사를 신청한다. |
 | `GET` | `/inspection-requests/{id}` | 검사 신청서와 그 현재 상태(대기/실행 중/완료/실패)를 조회한다. |
@@ -31,6 +53,11 @@
 | `POST` | `/projects/{id}/model/claims/{claimKey}/corrections` | 최신 모델의 한 진술에 개발자 판정을 기록한다. |
 | `POST` | `/projects/{id}/knowledge/documents` | 프로젝트 지식에 문서(요구사항·설계 메모 등)를 등록한다. 검사 에이전트가 조회하는 맥락이 된다. |
 | `POST` | `/projects/{id}/knowledge/query` | 프로젝트 지식을 의미 검색한다. |
+| `POST` | `/integration-clients` | 통합 클라이언트를 등록하고 토큰을 발급한다(운영자). |
+| `GET` | `/integration-clients` | 통합 클라이언트 목록을 조회한다(운영자, 토큰은 포함하지 않는다). |
+| `PUT` | `/integration-clients/{id}/projects` | 클라이언트에 허용할 프로젝트를 정한다(운영자). |
+| `POST` | `/integration-clients/{id}/token` | 토큰을 재발급한다(운영자). |
+| `DELETE` | `/integration-clients/{id}` | 클라이언트와 그 토큰을 없앤다(운영자). |
 | `GET` | `/health` | Host 프로세스가 요청을 받는지 확인한다(`{"status":"ok"}`). |
 
 Development 환경에서만 OpenAPI 문서(`/openapi/v1.json`)가 노출된다 — 계약의 일부가 아니며, 이 문서가 정본이다.

@@ -14,6 +14,8 @@ public sealed class MomosDbContext(DbContextOptions<MomosDbContext> options) : D
     public DbSet<ModelClaim> ModelClaims => Set<ModelClaim>();
     public DbSet<Checkup> Checkups => Set<Checkup>();
     public DbSet<ExamRun> ExamRuns => Set<ExamRun>();
+    public DbSet<IntegrationClient> IntegrationClients => Set<IntegrationClient>();
+    public DbSet<IntegrationClientProject> IntegrationClientProjects => Set<IntegrationClientProject>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -102,5 +104,13 @@ public sealed class MomosDbContext(DbContextOptions<MomosDbContext> options) : D
         exam.HasIndex(e => e.RequestId).IsUnique();
         exam.HasOne<InspectionRequest>().WithMany().HasForeignKey(e => e.RequestId).OnDelete(DeleteBehavior.Restrict);
         exam.HasOne<ProjectModel>().WithMany().HasForeignKey(e => e.ProjectModelId).OnDelete(DeleteBehavior.Restrict);
+
+        // Access, not history: removing either side simply withdraws the grant.
+        modelBuilder.Entity<IntegrationClient>().HasIndex(c => c.TokenHash).IsUnique();
+        modelBuilder.Entity<IntegrationClient>()
+            .HasMany(c => c.Projects).WithOne().HasForeignKey(g => g.IntegrationClientId).OnDelete(DeleteBehavior.Cascade);
+        var grant = modelBuilder.Entity<IntegrationClientProject>();
+        grant.HasKey(g => new { g.IntegrationClientId, g.ProjectId });
+        grant.HasOne<Project>().WithMany().HasForeignKey(g => g.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 }

@@ -174,8 +174,7 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
 
     private static HttpClient Authorized(WebApplicationFactory<Program> f)
     {
-        var c = f.CreateClient();
-        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MomosHostFactory.WorkerApiKey);
+        var c = f.CreateDefaultClient(new RoleKeyHandler());
         return c;
     }
 

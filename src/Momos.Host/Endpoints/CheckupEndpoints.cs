@@ -4,6 +4,7 @@ using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
 using Momos.Host.Reporting;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -52,6 +53,7 @@ public static class CheckupEndpoints
             return Results.Created($"/checkups/{checkup.Id}", CheckupResponse.FromEntity(checkup, new Dictionary<Guid, int>(), new HashSet<Guid>()));
         })
             .WithName("CreateCheckup")
+            .RequireProjectAccess()
             .Produces<CheckupResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -65,6 +67,7 @@ public static class CheckupEndpoints
                 : Results.Ok((await ToResponsesAsync(db, [checkup], cancellationToken)).Single());
         })
             .WithName("GetCheckup")
+            .RequireProjectAccess(ProjectResource.Checkup)
             .Produces<CheckupResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -82,6 +85,7 @@ public static class CheckupEndpoints
             return Results.Ok(await ToResponsesAsync(db, checkups, cancellationToken));
         })
             .WithName("ListCheckups")
+            .RequireProjectAccess()
             .Produces<List<CheckupResponse>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -113,6 +117,7 @@ public static class CheckupEndpoints
                 CheckupReportRenderer.Render(projectName, checkup, model).Select(d => new ReportDocumentDto(d.Path, d.Content)).ToList()));
         })
             .WithName("GetCheckupReport")
+            .RequireProjectAccess(ProjectResource.Checkup)
             .Produces<CheckupReportResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

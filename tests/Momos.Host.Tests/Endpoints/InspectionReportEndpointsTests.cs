@@ -290,8 +290,7 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     {
         using var factory = _factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services => services.AddSingleton<IKnowledgeIndex>(new ThrowingKnowledgeIndex())));
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MomosHostFactory.WorkerApiKey);
+        var client = factory.CreateDefaultClient(new RoleKeyHandler());
 
         var project = await (await client.PostAsJsonAsync(
                 "/projects", new CreateProjectRequest("acme-indexing-failure-test", null, null, "purpose", "vision", "scope")))

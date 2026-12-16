@@ -15,9 +15,6 @@ namespace Momos.Host.Tests;
 /// </summary>
 public sealed class MomosHostFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    /// <summary>Matches the worker-auth key this factory configures the Host with.</summary>
-    public const string WorkerApiKey = "test-worker-key";
-
     private readonly PostgreSqlContainer _dbContainer = new PostgreSqlBuilder("postgres:16-alpine")
         .WithDatabase("momos")
         .Build();
@@ -66,18 +63,18 @@ public sealed class MomosHostFactory : WebApplicationFactory<Program>, IAsyncLif
             .UseSetting("ConnectionStrings:MomosDb", _dbContainer.GetConnectionString())
             .UseSetting("Momos:Host:Knowledge:ConnectionString", _knowledgeContainer.GetConnectionString())
             .UseSetting("Momos:Host:InspectionClaim:ReclaimTimeout", InspectionClaimReclaimTimeout.ToString())
-            .UseSetting("Momos:Host:WorkerAuth:ApiKey", WorkerApiKey)
+            .UseSetting("Momos:Host:WorkerAuth:ApiKey", RoleKeyHandler.WorkerKey)
+            .UseSetting("Momos:Host:OperatorAuth:ApiKey", RoleKeyHandler.OperatorKey)
             .ConfigureServices(services => services.AddSingleton(TimeProvider));
 
-    /// <summary>
-    /// A client carrying the configured worker key — what every test in this project wants
-    /// except <c>WorkerAuthTests</c>, which uses <c>CreateDefaultClient()</c> deliberately to
-    /// prove the *unauthenticated* path is rejected.
-    /// </summary>
-    public HttpClient CreateAuthorizedClient()
+    /// <summary>A client that presents the right key for each route — see <see cref="RoleKeyHandler"/>.</summary>
+    public HttpClient CreateAuthorizedClient() => CreateDefaultClient(new RoleKeyHandler());
+
+    /// <summary>A client presenting one fixed key, for tests about who is let in.</summary>
+    public HttpClient CreateClientWithKey(string key)
     {
-        var client = CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", WorkerApiKey);
+        var client = CreateDefaultClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
         return client;
     }
 

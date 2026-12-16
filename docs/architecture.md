@@ -12,7 +12,9 @@
 
 ## 연결 방향
 
-Worker가 Host에 접속한다(pull). Host가 Worker에 직접 접속하지 않는다. 이 방향 덕분에 방화벽 뒤 사내망에 있는 실행 환경도 문제없이 연결된다. Worker 전용 엔드포인트(claim/report/fail, 프로젝트 모델 제출)는 공유 키 기반 인증으로 보호된다 — 설정은 [README](../README.md) 참고.
+Worker가 Host에 접속한다(pull). Host가 Worker에 직접 접속하지 않는다. 이 방향 덕분에 방화벽 뒤 사내망에 있는 실행 환경도 문제없이 연결된다.
+
+Host의 API는 호출자를 셋으로 가른다 — 운영자(등록), 통합 클라이언트(허용된 프로젝트만), Worker(실행 계약). 모든 라우트는 누가 부를 수 있는지 스스로 선언하며, 선언하지 않은 라우트는 거부된다. 자세한 내용은 [통합 계약](integration-contract.md#인증), 설정은 [README](../README.md) 참고.
 
 ## 데이터 소유권
 

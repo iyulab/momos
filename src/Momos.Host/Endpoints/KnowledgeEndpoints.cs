@@ -1,6 +1,7 @@
 using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Knowledge;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -35,6 +36,7 @@ public static class KnowledgeEndpoints
             return Results.Created((string?)null, new RegisterKnowledgeDocumentResponse(documentId));
         })
             .WithName("RegisterKnowledgeDocument")
+            .RequireProjectAccess()
             .Produces<RegisterKnowledgeDocumentResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -58,6 +60,7 @@ public static class KnowledgeEndpoints
                 hits.Select(h => new KnowledgeSnippet(h.Content, h.Score)).ToList()));
         })
             .WithName("QueryProjectKnowledge")
+            .RequireProjectAccess(allowWorker: true)
             .Produces<QueryKnowledgeResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 

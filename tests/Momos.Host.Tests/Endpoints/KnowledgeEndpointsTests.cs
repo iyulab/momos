@@ -10,7 +10,7 @@ public sealed class KnowledgeEndpointsTests : IClassFixture<MomosHostFactory>
 
     public KnowledgeEndpointsTests(MomosHostFactory factory)
     {
-        _client = factory.CreateClient();
+        _client = factory.CreateAuthorizedClient();
     }
 
     [Fact]

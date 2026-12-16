@@ -1,6 +1,9 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -63,8 +66,24 @@ public static class ProjectEndpoints
             return Results.Created($"/projects/{project.Id}", response);
         })
             .WithName("CreateProject")
+            .RequireOperator()
             .Produces<ProjectResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem();
+
+        app.MapGet("/projects", async (ClaimsPrincipal caller, MomosDbContext db, CancellationToken cancellationToken) =>
+        {
+            var projects = db.Projects.AsNoTracking();
+            if (caller.IsInRole(CallerRoles.IntegrationClient))
+            {
+                var clientId = Guid.Parse(caller.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                projects = projects.Where(p => db.IntegrationClientProjects.Any(g => g.IntegrationClientId == clientId && g.ProjectId == p.Id));
+            }
+
+            return Results.Ok((await projects.OrderBy(p => p.CreatedAt).ToListAsync(cancellationToken)).Select(ProjectResponse.FromEntity));
+        })
+            .WithName("ListProjects")
+            .RequireIntegrationCaller()
+            .Produces<IReadOnlyList<ProjectResponse>>();
 
         app.MapGet("/projects/{id:guid}", async (Guid id, MomosDbContext db, CancellationToken cancellationToken) =>
         {
@@ -74,6 +93,7 @@ public static class ProjectEndpoints
                 : Results.Ok(ProjectResponse.FromEntity(project));
         })
             .WithName("GetProject")
+            .RequireProjectAccess(allowWorker: true)
             .Produces<ProjectResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 

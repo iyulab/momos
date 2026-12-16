@@ -3,6 +3,7 @@ using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
 using Momos.Host.Knowledge;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -32,6 +33,7 @@ public static class InspectionReportEndpoints
             return Results.Ok(InspectionReportResponse.FromEntity(report, toolCalls));
         })
             .WithName("GetInspectionReport")
+            .RequireProjectAccess(ProjectResource.Request)
             .Produces<InspectionReportResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -134,7 +136,7 @@ public static class InspectionReportEndpoints
             return Results.Created($"/inspection-requests/{id}/report", InspectionReportResponse.FromEntity(report, toolCalls));
         })
             .WithName("SubmitInspectionReport")
-            .AddEndpointFilter<WorkerApiKeyFilter>()
+            .RequireWorker()
             .Produces<InspectionReportResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

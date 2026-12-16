@@ -91,8 +91,7 @@ public sealed class ProjectModelKnowledgeTests(MomosHostFactory factory) : IClas
     {
         using var throwingFactory = factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services => services.AddSingleton<IKnowledgeIndex>(new ThrowingKnowledgeIndex())));
-        var client = throwingFactory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", MomosHostFactory.WorkerApiKey);
+        var client = throwingFactory.CreateDefaultClient(new RoleKeyHandler());
         var (projectId, requestId) = await ProjectModelEndpointsTests.StartAnalysisAsync(client);
 
         var response = await ProjectModelEndpointsTests.SubmitAsync(client, requestId, ModelFixtures.ValidSubmission());

@@ -1,11 +1,13 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Momos.Host.Data;
 using Momos.Host.Domain;
 using Momos.Host.Endpoints;
 using Momos.Host.Knowledge;
 using Momos.Host.Reporting;
+using Momos.Host.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -32,6 +34,15 @@ builder.Services
     .ValidateDataAnnotations()
     .ValidateOnStart();
 builder.Services
+    .AddOptions<OperatorAuthOptions>()
+    .Bind(builder.Configuration.GetSection(OperatorAuthOptions.SectionName))
+    .ValidateDataAnnotations()
+    .Validate<IOptions<WorkerAuthOptions>>(
+        (auth, worker) => auth.ApiKey != worker.Value.ApiKey,
+        $"{OperatorAuthOptions.SectionName}:ApiKey must differ from {WorkerAuthOptions.SectionName}:ApiKey — a Worker's key would otherwise carry the operator's access.")
+    .ValidateOnStart();
+builder.Services.AddHostAccess();
+builder.Services
     .AddOptions<WorkerCompatibilityOptions>()
     .Bind(builder.Configuration.GetSection(WorkerCompatibilityOptions.SectionName));
 builder.Services
@@ -53,7 +64,7 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions
@@ -67,8 +78,13 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
     KnownProxies = { },
 });
 app.UseHttpsRedirection();
+// Refusals carry no body of their own; this gives them the problem document every other error has.
+app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
+app.MapIntegrationClientEndpoints();
 app.MapProjectEndpoints();
 app.MapInspectionRequestEndpoints();
 app.MapInspectionReportEndpoints();

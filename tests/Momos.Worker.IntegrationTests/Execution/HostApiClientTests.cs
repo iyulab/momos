@@ -18,7 +18,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     public HostApiClientTests(TestMomosHostFactory factory)
     {
         _factory = factory;
-        _client = new HostApiClient(factory.CreateAuthorizedClient());
+        _client = new HostApiClient(factory.CreateWorkerClient());
     }
 
     private async Task<Guid> CreateProjectAsync()

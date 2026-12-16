@@ -4,6 +4,7 @@ using Momos.Host.Data;
 using Momos.Host.Domain;
 using Momos.Host.Knowledge;
 using Momos.Host.Reporting;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -35,6 +36,7 @@ public static class ProjectModelEndpoints
                 : Results.Ok(ProjectModelResponse.FromEntity(model));
         })
             .WithName("GetProjectModel")
+            .RequireProjectAccess()
             .Produces<ProjectModelResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -55,6 +57,7 @@ public static class ProjectModelEndpoints
                     DeepReportRenderer.Render(project.Name, model).Select(d => new ReportDocumentDto(d.Path, d.Content)).ToList()));
         })
             .WithName("GetProjectModelReport")
+            .RequireProjectAccess()
             .Produces<ProjectModelReportResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -102,6 +105,7 @@ public static class ProjectModelEndpoints
             return Results.Ok(ClaimResponse.FromEntity(claim));
         })
             .WithName("CorrectProjectModelClaim")
+            .RequireProjectAccess()
             .Produces<ClaimResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);

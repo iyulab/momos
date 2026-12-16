@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Momos.Host.Tests;
 using Testcontainers.PostgreSql;
 
 namespace Momos.Worker.IntegrationTests.Execution;
@@ -14,8 +15,6 @@ namespace Momos.Worker.IntegrationTests.Execution;
 /// </summary>
 public sealed class TestMomosHostFactory : WebApplicationFactory<global::Program>, IAsyncLifetime
 {
-    public const string WorkerApiKey = "test-worker-key";
-
     private readonly PostgreSqlContainer _dbContainer = new PostgreSqlBuilder("postgres:16-alpine")
         .Build();
 
@@ -39,12 +38,17 @@ public sealed class TestMomosHostFactory : WebApplicationFactory<global::Program
         builder
             .UseSetting("ConnectionStrings:MomosDb", _dbContainer.GetConnectionString())
             .UseSetting("Momos:Host:Knowledge:ConnectionString", _knowledgeContainer.GetConnectionString())
-            .UseSetting("Momos:Host:WorkerAuth:ApiKey", WorkerApiKey);
+            .UseSetting("Momos:Host:WorkerAuth:ApiKey", RoleKeyHandler.WorkerKey)
+            .UseSetting("Momos:Host:OperatorAuth:ApiKey", RoleKeyHandler.OperatorKey);
 
-    public HttpClient CreateAuthorizedClient()
+    /// <summary>A client for arranging and reading back — the right key for each route.</summary>
+    public HttpClient CreateAuthorizedClient() => CreateDefaultClient(new RoleKeyHandler());
+
+    /// <summary>What a real Worker holds: its own key and nothing else.</summary>
+    public HttpClient CreateWorkerClient()
     {
-        var client = CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", WorkerApiKey);
+        var client = CreateDefaultClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", RoleKeyHandler.WorkerKey);
         return client;
     }
 

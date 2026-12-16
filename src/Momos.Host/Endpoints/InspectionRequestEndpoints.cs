@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -43,6 +44,7 @@ public static class InspectionRequestEndpoints
             return Results.Created($"/inspection-requests/{inspectionRequest.Id}", response);
         })
             .WithName("CreateInspectionRequest")
+            .RequireProjectAccess()
             .Produces<InspectionRequestResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -55,6 +57,7 @@ public static class InspectionRequestEndpoints
                 : Results.Ok(InspectionRequestResponse.FromEntity(inspectionRequest));
         })
             .WithName("GetInspectionRequest")
+            .RequireProjectAccess(ProjectResource.Request)
             .Produces<InspectionRequestResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -156,7 +159,7 @@ public static class InspectionRequestEndpoints
             }
         })
             .WithName("ClaimNextInspectionRequest")
-            .AddEndpointFilter<WorkerApiKeyFilter>()
+            .RequireWorker()
             .Produces<ClaimNextResponse>()
             .Produces(StatusCodes.Status401Unauthorized);
 
@@ -179,7 +182,7 @@ public static class InspectionRequestEndpoints
                 : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Inspection request not found.");
         })
             .WithName("HeartbeatInspectionRequest")
-            .AddEndpointFilter<WorkerApiKeyFilter>()
+            .RequireWorker()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
@@ -230,7 +233,7 @@ public static class InspectionRequestEndpoints
             return Results.Ok(InspectionRequestResponse.FromEntity(inspectionRequest));
         })
             .WithName("FailInspectionRequest")
-            .AddEndpointFilter<WorkerApiKeyFilter>()
+            .RequireWorker()
             .Produces<InspectionRequestResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)

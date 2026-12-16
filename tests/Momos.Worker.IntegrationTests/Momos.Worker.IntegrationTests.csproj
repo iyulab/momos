@@ -27,4 +27,7 @@
     <ProjectReference Include="..\..\src\Momos.Host\Momos.Host.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Momos.Host.Tests/RoleKeyHandler.cs" Link="Execution/RoleKeyHandler.cs" />
+  </ItemGroup>
 </Project>

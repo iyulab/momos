@@ -2,6 +2,7 @@ using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
 using Momos.Host.Knowledge;
+using Momos.Host.Security;
 
 namespace Momos.Host.Endpoints;
 
@@ -39,6 +40,7 @@ public static class AnalysisRequestEndpoints
             return Results.Created($"/analysis-requests/{analysisRequest.Id}", InspectionRequestResponse.FromEntity(analysisRequest));
         })
             .WithName("CreateAnalysisRequest")
+            .RequireProjectAccess()
             .Produces<InspectionRequestResponse>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status400BadRequest);
@@ -51,6 +53,7 @@ public static class AnalysisRequestEndpoints
                 : Results.Ok(InspectionRequestResponse.FromEntity(analysisRequest));
         })
             .WithName("GetAnalysisRequest")
+            .RequireProjectAccess(ProjectResource.Request)
             .Produces<InspectionRequestResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -152,7 +155,7 @@ public static class AnalysisRequestEndpoints
             return Results.Created($"/projects/{model.ProjectId}/model", ProjectModelResponse.FromEntity(model));
         })
             .WithName("SubmitProjectModel")
-            .AddEndpointFilter<WorkerApiKeyFilter>()
+            .RequireWorker()
             .Produces<ProjectModelResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
