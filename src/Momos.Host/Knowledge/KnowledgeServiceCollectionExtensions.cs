@@ -57,6 +57,10 @@ public static class KnowledgeServiceCollectionExtensions
 
             builder.Options.GraphStore.AutoMigrate = false;
             builder.Options.SemanticCache.AutoMigrate = false;
+            // TODO(upstream: FluxIndex runs CREATE EXTENSION even when pgvector is installed): where
+            // the server refuses that statement, switching its migration off is the only way in. The
+            // keyword tables follow the same switch.
+            builder.Options.VectorStore.EnableAutoMigration = options.ProvisionSchema;
 
             return builder.AddPostgreSQLStorage().Build();
         });

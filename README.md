@@ -49,6 +49,8 @@ Host는 결과지 언어의 기본값을 `Momos:Host:Reporting:DefaultLanguage`(
 
 Host는 프로젝트 지식 레이어(등록 문서·과거 지적사항·프로젝트 모델 진술을 색인해 Worker의 에이전트 루프가 검색하는 RAG)도 갖고 있다. `Momos:Host:Knowledge:ConnectionString`(PostgreSQL, pgvector 확장 필요)이 필수이며, Host는 기동할 때 이 저장소를 초기화한다 — DB에 닿지 않거나, pgvector가 없거나, 테이블이 다른 임베딩 크기로 만들어져 있으면 그 이유와 설정 이름을 담아 **기동이 실패한다**. 임베딩은 `Momos:Host:Knowledge:EmbeddingEndpoint`/`EmbeddingApiKey`/`EmbeddingModel`(기본 `qwen3-embedding-0.6b`)/`EmbeddingDimension`(기본 `1024`)을 GPUStack 값으로 채우면 실제 의미 기반 검색이 동작한다. `EmbeddingEndpoint`는 Development 밖에서 필수다 — 비워 두면 의미 없는 벡터를 반환하는 인메모리 임베더가 쓰이므로, Development에서는 경고만 남기고 그 밖의 환경에서는 기동이 실패한다. `EmbeddingApiKey`만 있고 엔드포인트가 없는 설정도 기동 시 거부된다.
 
+Host의 DB 롤이 `CREATE EXTENSION`을 실행할 수 없는 관리형 PostgreSQL에서는(일부 서비스는 pgvector가 이미 설치돼 있어도 이 문장을 거부한다) 관리자가 pgvector를 설치한 뒤, Host가 쓰는 롤로 [`scripts/knowledge-schema.sql`](scripts/knowledge-schema.sql)을 한 번 적용하고 `Momos:Host:Knowledge:ProvisionSchema`를 `false`로 둔다. 이때 Host는 테이블을 만들지 않고, 테이블이 있는지와 임베딩 크기가 맞는지만 기동 시 확인한다.
+
 ### 로컬 데이터베이스
 
 `Momos.Host`는 PostgreSQL을 사용한다 — 로컬 개발 시 다음처럼 컨테이너 하나로 기동할 수 있다:

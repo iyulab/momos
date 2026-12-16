@@ -34,6 +34,14 @@ public sealed class KnowledgeOptions
     public int EmbeddingDimension { get; set; } = 1024;
 
     /// <summary>
+    /// Whether the Host creates the knowledge tables itself. Set to <see langword="false"/> where
+    /// the database role may not run <c>CREATE EXTENSION</c> — some managed PostgreSQL services
+    /// refuse the statement even when pgvector is already installed. The tables must then exist
+    /// before the Host starts (<c>scripts/knowledge-schema.sql</c>); startup checks that they do.
+    /// </summary>
+    public bool ProvisionSchema { get; set; } = true;
+
+    /// <summary>
     /// How long the model projection service waits before trying again after the index refused
     /// part of a model. Long enough that an index outage is not logged on every submit.
     /// </summary>
