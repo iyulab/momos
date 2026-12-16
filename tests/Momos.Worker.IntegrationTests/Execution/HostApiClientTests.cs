@@ -118,12 +118,13 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         var result = await _client.ClaimNextAsync(CancellationToken.None);
         Assert.NotNull(result.Request);
 
-        await _client.SubmitFailureAsync(result.Request!.Id, "agent loop crashed", [], CancellationToken.None);
+        await _client.SubmitFailureAsync(result.Request!.Id, "agent loop crashed", FailureCause.SandboxPolicy, [], CancellationToken.None);
 
         var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}");
         var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
         Assert.Equal(Momos.Host.Domain.InspectionRequestStatus.Failed, after!.Status);
         Assert.Equal("agent loop crashed", after.FailureReason);
+        Assert.Equal(Momos.Host.Domain.FailureCause.SandboxPolicy, after.FailureCause);
     }
 
     [Fact]
@@ -138,6 +139,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         await _client.SubmitFailureAsync(
             result.Request!.Id,
             "agent loop crashed",
+            FailureCause.Unclassified,
             [new ToolCallPayload("RunCommand", "dotnet test", Success: true, DurationMs: 1200)],
             CancellationToken.None);
 

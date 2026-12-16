@@ -198,7 +198,15 @@ public sealed class PullExecutionBackgroundService(
             // an isolated runtime doesn't recognize would fail session creation outright,
             // so this can't stay a generic placeholder the way an always-available
             // native-only runtime could afford.
-            session = await executionRuntimeProvider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), cancellationToken);
+            try
+            {
+                session = await executionRuntimeProvider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), cancellationToken);
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or UnisolatedExecutionRuntimeException))
+            {
+                // Nothing of the target has run yet, so whatever this is, it is the sandbox's.
+                throw new RunFailedException($"The sandbox could not be started: {ex.Message}", FailureCause.Environment, ex);
+            }
 
             if (!string.IsNullOrEmpty(project.RepositoryUrl))
             {
@@ -214,8 +222,9 @@ public sealed class PullExecutionBackgroundService(
                 if (!clone.Success)
                 {
                     var hint = GitCloneCommand.DescribeAccessFailure(clone.Error, credential);
-                    throw new InvalidOperationException(
-                        $"Failed to check out {project.RepositoryUrl}: {clone.Error}{(hint is null ? "" : $" — {hint}")}");
+                    throw new RunFailedException(
+                        $"Failed to check out {project.RepositoryUrl}: {clone.Error}{(hint is null ? "" : $" — {hint}")}",
+                        FailureCauses.OfClone(clone.Error, credential));
                 }
 
                 if (!string.IsNullOrEmpty(request.CommitRef))
@@ -227,14 +236,14 @@ public sealed class PullExecutionBackgroundService(
                     // as a git flag (same defensive posture as the clone call above).
                     if (request.CommitRef.StartsWith('-'))
                     {
-                        throw new InvalidOperationException($"Invalid commit ref: {request.CommitRef}");
+                        throw new RunFailedException($"Invalid commit ref: {request.CommitRef}", FailureCause.TargetRepository);
                     }
 
                     var checkout = await executionRuntimeProvider.ExecuteAsync(
                         session, new ExecutionCommand("git", ["checkout", "--detach", request.CommitRef]), cancellationToken);
                     if (!checkout.Success)
                     {
-                        throw new InvalidOperationException($"Failed to check out commit {request.CommitRef}: {checkout.Error}");
+                        throw new RunFailedException($"Failed to check out commit {request.CommitRef}: {checkout.Error}", FailureCause.TargetRepository);
                     }
                 }
             }
@@ -296,7 +305,7 @@ public sealed class PullExecutionBackgroundService(
             {
                 logger.LogError(ex, "{Kind} run failed for request {RequestId}", request.Kind, request.Id);
             }
-            await hostApiClient.SubmitFailureAsync(request.Id, ex.Message, toolCallPayloads, cancellationToken);
+            await hostApiClient.SubmitFailureAsync(request.Id, ex.Message, FailureCauses.Of(ex), toolCallPayloads, cancellationToken);
         }
         finally
         {

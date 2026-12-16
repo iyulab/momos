@@ -110,6 +110,7 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
         var ended = await GetAsync(first.Id);
         Assert.Equal(InspectionRequestStatus.Failed, ended.Status);
         Assert.Equal("Abandoned after 3 attempts: the Worker running it stopped reporting each time.", ended.FailureReason);
+        Assert.Equal(FailureCause.Environment, ended.FailureCause);
     }
 
     [Fact]

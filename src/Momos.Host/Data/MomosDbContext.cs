@@ -27,6 +27,10 @@ public sealed class MomosDbContext(DbContextOptions<MomosDbContext> options) : D
             .Property(r => r.Status)
             .HasConversion<string>();
 
+        modelBuilder.Entity<InspectionRequest>()
+            .Property(r => r.FailureCause)
+            .HasConversion<string>();
+
         modelBuilder.Entity<Finding>()
             .Property(f => f.Category)
             .HasConversion<string>();

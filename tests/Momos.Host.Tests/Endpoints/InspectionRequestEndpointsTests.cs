@@ -198,12 +198,15 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
         var claimed = await ClaimNextAsync();
 
         var response = await _client.PostAsJsonAsync(
-            $"/inspection-requests/{claimed.Request!.Id}/fail", new FailInspectionRequestRequest("agent loop crashed", []));
+            $"/inspection-requests/{claimed.Request!.Id}/fail", new { reason = "agent loop crashed", toolCalls = Array.Empty<object>() });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var failed = await response.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
         Assert.Equal(InspectionRequestStatus.Failed, failed!.Status);
         Assert.Equal("agent loop crashed", failed.FailureReason);
+        // A Worker that does not say the cause: recorded as not known, not as absent.
+        Assert.Null(claimed.Request.FailureCause);
+        Assert.Equal(FailureCause.Unclassified, failed.FailureCause);
     }
 
     [Fact]

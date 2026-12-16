@@ -16,7 +16,8 @@ public sealed record InspectionRequestResponse(
     string? FailureReason,
     DateTimeOffset? ClaimedAt,
     InspectionRequestKind Kind,
-    string? Language = null)
+    string? Language = null,
+    FailureCause? FailureCause = null)
 {
     public static InspectionRequestResponse FromEntity(InspectionRequest request) => new(
         request.Id,
@@ -28,7 +29,8 @@ public sealed record InspectionRequestResponse(
         request.FailureReason,
         request.ClaimedAt,
         request.Kind,
-        request.Language);
+        request.Language,
+        request.FailureCause);
 }
 
 public sealed record FindingResponse(Guid Id, FindingCategory Category, string Description, string Evidence)
@@ -83,8 +85,9 @@ public sealed record SubmitInspectionReportRequest(
 
 /// <summary>A Worker's failed-run report for one <see cref="InspectionRequest"/> — carries
 /// whatever tool calls the agent loop made before it failed (possibly none, if it failed
-/// before the loop ever started), so the trace is not discarded along with the run.</summary>
-public sealed record FailInspectionRequestRequest(string Reason, IReadOnlyList<SubmitToolCallRequest> ToolCalls);
+/// before the loop ever started), so the trace is not discarded along with the run. A Worker that
+/// does not say the cause leaves it <see cref="Domain.FailureCause.Unclassified"/>.</summary>
+public sealed record FailInspectionRequestRequest(string Reason, IReadOnlyList<SubmitToolCallRequest> ToolCalls, FailureCause Cause = FailureCause.Unclassified);
 
 /// <summary>A Worker's claim-next call, carrying the protocol/build versions it speaks so the
 /// Host can refuse work to a too-old Worker before handing out an <see cref="InspectionRequest"/>.</summary>

@@ -98,7 +98,8 @@ public static class InspectionRequestEndpoints
                     .Where(r => r.Id == abandoned.Id && r.Status == InspectionRequestStatus.Running && r.ClaimedAt == abandoned.ClaimedAt)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(r => r.Status, InspectionRequestStatus.Failed)
-                        .SetProperty(r => r.FailureReason, reason), cancellationToken);
+                        .SetProperty(r => r.FailureReason, reason)
+                        .SetProperty(r => r.FailureCause, FailureCause.Environment), cancellationToken);
                 if (failed == 1)
                 {
                     var request = await db.InspectionRequests.FindAsync([abandoned.Id], cancellationToken);
@@ -226,6 +227,7 @@ public static class InspectionRequestEndpoints
 
             inspectionRequest.Status = InspectionRequestStatus.Failed;
             inspectionRequest.FailureReason = request.Reason;
+            inspectionRequest.FailureCause = request.Cause;
             await CheckupProgress.OnRequestFailedAsync(db, inspectionRequest, request.Reason, timeProvider, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

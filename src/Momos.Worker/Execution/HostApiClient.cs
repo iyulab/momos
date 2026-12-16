@@ -46,10 +46,10 @@ public sealed class HostApiClient(HttpClient httpClient) : IHostApiClient
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task SubmitFailureAsync(Guid inspectionRequestId, string reason, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public async Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         var response = await httpClient.PostAsJsonAsync(
-            $"/inspection-requests/{inspectionRequestId}/fail", new SubmitFailureRequest(reason, toolCalls), JsonOptions, cancellationToken);
+            $"/inspection-requests/{inspectionRequestId}/fail", new SubmitFailureRequest(reason, toolCalls, cause), JsonOptions, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
 

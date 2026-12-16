@@ -69,6 +69,12 @@ JSON 필드 이름은 camelCase이고, enum 값은 PascalCase 문자열로 오�
 `"Corrected"`). 검사 신청서와 분석 요청의 응답은 같은 모양이며 `kind` 필드(`Inspection` 또는 `Analysis`)로
 구별된다.
 
+실패한 요청은 이유 문장 `failureReason`과 원인 분류 `failureCause`를 함께 갖는다. `Environment`는 Worker의 머신이나 그것이 기대는
+것(샌드박스 런타임·네트워크·모델 서버)의 문제라 같은 요청이 나중에는 성공할 수 있고, `SandboxPolicy`는 Worker에게 허용되지 않은 것(격리 없는
+실행, 운영자가 자격증명을 주지 않은 리포 — 서버가 «없는 리포»와 «볼 수 없는 리포»를 구별해 주지 않으므로 잘못 적은 주소도 여기에 든다), `TargetRepository`는 요청이
+가리킨 커밋·태그·브랜치가 그 리포에 없는 것이다. Momos가 원인을 알지 못하면 `Unclassified`이며 문장에서 짐작하지 않는다. 실패하지 않은 요청과
+이 분류가 생기기 전에 실패한 요청은 `null`이다.
+
 ## 요청 본문
 
 필드가 전부 선택인 요청은 본문 없이 보내도 된다(모든 필드를 생략한 것과 같다).
@@ -191,6 +197,7 @@ Worker 전용 엔드포인트는 `Authorization: Bearer` 공유 키로 보호된
   `origin`이나 블록의 `kind`를 빠뜨려도 `400`이다. 근거 규칙을 어긴 진술도 `400`이다. 요청이 `Running`이 아니거나 검사 신청서의 id면 `409`,
   성공하면 `201 Created`로 요청이 `Completed`가 된다. 반대로 분석 요청의 id로 검사 결과서를 제출하면 `409`다.
 - 분석이 실패하면 검사와 같은 `POST /inspection-requests/{id}/fail`로 보고한다.
+- 실패 보고의 본문은 `{reason, toolCalls, cause}`이다. `cause`는 위 `failureCause`의 값 중 하나이고, 생략하면 `Unclassified`로 기록된다.
 - 와이어 프로토콜 버전은 **5**다. 프로토콜 4는 모델 제출에 `flows`·`invariants`·`outline`·`coverage`를 필수로
   더했다 — 그것을 보내지 않는 프로토콜 3 Worker는 분석을 다 마친 뒤 제출에서야 거부되므로, 이 Host는 프로토콜 4
   미만 Worker에게 일을 넘기지 않고 업데이트가 필요하다는 신호(`updateRequired: true`)만 돌려준다. (프로토콜 3은

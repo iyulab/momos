@@ -16,7 +16,7 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216045201_IntegrationClients";
+    public override string LastMigrationId => "20261216064050_InspectionRequestFailureCause";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -168,6 +168,9 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("CommitRef")
+                    .HasColumnType("text");
+
+                b.Property<string>("FailureCause")
                     .HasColumnType("text");
 
                 b.Property<string>("FailureReason")

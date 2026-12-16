@@ -347,6 +347,7 @@ public sealed class PullExecutionBackgroundServiceTests
         Assert.Empty(hostClient.SubmittedReports);
         var failure = Assert.Single(hostClient.SubmittedFailures);
         Assert.Contains("Invalid commit ref", failure.Reason);
+        Assert.Equal(FailureCause.TargetRepository, failure.Cause);
     }
 
     [Fact]
@@ -374,6 +375,32 @@ public sealed class PullExecutionBackgroundServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_WhenTheSandboxCannotStart_SubmitsAnEnvironmentFailure()
+    {
+        var hostClient = new FakeHostApiClient(
+            [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)]);
+        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        executionProvider.SessionExceptionToThrow = new InvalidOperationException("no such image");
+        var service = new PullExecutionBackgroundService(
+            hostClient,
+            agentLoopFactory,
+            executionProvider,
+            DeterministicAnalyzer(executionProvider),
+            new FakeGitCredentialSource(),
+            new FakeWorkerSelfUpdater(),
+            Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
+            NullLogger<PullExecutionBackgroundService>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+        await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
+        await service.StopAsync(CancellationToken.None);
+
+        var failure = Assert.Single(hostClient.SubmittedFailures);
+        Assert.Equal(FailureCause.Environment, failure.Cause);
+        Assert.Contains("no such image", failure.Reason);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WhenCloneFails_SubmitsFailureAndNeverRunsTheAgentLoop()
     {
         var hostClient = new FakeHostApiClient(
@@ -398,6 +425,7 @@ public sealed class PullExecutionBackgroundServiceTests
         Assert.Empty(hostClient.SubmittedReports);
         var failure = Assert.Single(hostClient.SubmittedFailures);
         Assert.Contains("Authentication failed", failure.Reason);
+        Assert.Equal(FailureCause.SandboxPolicy, failure.Cause);
         // An access failure on an anonymous clone points the operator at the setting that fixes it.
         Assert.Contains(GitCredentialOptions.SectionName + ":CredentialedRepositories", failure.Reason);
         // The session opened for the clone attempt still closes even though the

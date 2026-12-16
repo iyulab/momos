@@ -226,7 +226,7 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
 
         public Task<bool> HeartbeatAsync(Guid inspectionRequestId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task SubmitFailureAsync(Guid inspectionRequestId, string reason, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
+        public Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

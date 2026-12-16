@@ -11,6 +11,7 @@ public sealed class FakeExecutionRuntimeProvider : IExecutionRuntimeProvider
     public (ExecutionSessionHandle Session, ExecutionCommand Command)? LastExecuted { get; private set; }
     public ExecutionCommandResult NextResult { get; set; } = new(true, "ok", null, 1);
     public Exception? ExceptionToThrow { get; set; }
+    public Exception? SessionExceptionToThrow { get; set; }
 
     /// <summary>Per-command scripted results; when null every command gets <see cref="NextResult"/>.</summary>
     public Func<ExecutionCommand, ExecutionCommandResult>? Respond { get; set; }
@@ -18,6 +19,11 @@ public sealed class FakeExecutionRuntimeProvider : IExecutionRuntimeProvider
     public Task<ExecutionSessionHandle> CreateSessionAsync(
         ExecutionSessionRequest request, CancellationToken cancellationToken = default)
     {
+        if (SessionExceptionToThrow is not null)
+        {
+            return Task.FromException<ExecutionSessionHandle>(SessionExceptionToThrow);
+        }
+
         CreatedSessions.Add(request);
         return Task.FromResult(new ExecutionSessionHandle($"fake-session-{CreatedSessions.Count}"));
     }

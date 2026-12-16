@@ -74,7 +74,16 @@ public sealed record SubmitReportRequest(IReadOnlyList<FindingPayload> Findings,
 
 /// <summary>Mirrors Host's FailInspectionRequestRequest wire shape (Momos.Host.Contracts.FailInspectionRequestRequest) —
 /// see <see cref="ClaimedInspectionRequest"/>'s doc comment for why this is a local copy.</summary>
-public sealed record SubmitFailureRequest(string Reason, IReadOnlyList<ToolCallPayload> ToolCalls);
+/// <summary>Mirrors <c>Momos.Host.Domain.FailureCause</c>'s wire shape, where each value is described.</summary>
+public enum FailureCause
+{
+    Unclassified,
+    Environment,
+    SandboxPolicy,
+    TargetRepository,
+}
+
+public sealed record SubmitFailureRequest(string Reason, IReadOnlyList<ToolCallPayload> ToolCalls, FailureCause Cause);
 
 public sealed record ClaimNextRequest(int ProtocolVersion, string WorkerVersion);
 

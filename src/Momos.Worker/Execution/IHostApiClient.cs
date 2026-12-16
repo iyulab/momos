@@ -15,7 +15,7 @@ public interface IHostApiClient
     /// the analysis counterpart of <see cref="SubmitReportAsync"/>.</summary>
     Task SubmitModelAsync(Guid analysisRequestId, ProjectModelPayload model, CancellationToken cancellationToken);
 
-    Task SubmitFailureAsync(Guid inspectionRequestId, string reason, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
+    Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
 
     /// <summary>Renews the claim on a request this Worker is still running. False when Host no
     /// longer treats the request as running (it was failed, finished or is unknown to this Host), in

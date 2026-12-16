@@ -9,6 +9,26 @@ public enum InspectionRequestStatus
 }
 
 /// <summary>
+/// Who can do something about a failed request, as far as Momos knows it — a fact about the failure,
+/// never a guess from its text: what is not known stays <see cref="Unclassified"/>.
+/// </summary>
+public enum FailureCause
+{
+    Unclassified,
+
+    /// <summary>The Worker's machine or something it depends on: the sandbox runtime, the network,
+    /// the model endpoint, a Worker that stopped. The same request may succeed later.</summary>
+    Environment,
+
+    /// <summary>Something the Worker is not allowed to do: run without isolation, or read a
+    /// repository with credentials its operator has not given it.</summary>
+    SandboxPolicy,
+
+    /// <summary>What the request points at: a commit, tag or branch the repository does not have.</summary>
+    TargetRepository,
+}
+
+/// <summary>
 /// What a claimed request asks a Worker to do. Both kinds share one queue — claim-next's
 /// compare-and-swap, reclaim lease, worker auth and protocol gate don't depend on the kind —
 /// but each kind has its own completion contract (an inspection report vs. a project model).
@@ -45,6 +65,9 @@ public sealed class InspectionRequest
     public DateTimeOffset SubmittedAt { get; init; } = DateTimeOffset.UtcNow;
     public InspectionRequestStatus Status { get; set; } = InspectionRequestStatus.Pending;
     public string? FailureReason { get; set; }
+
+    /// <summary>Null unless the request failed, and on requests that failed before causes were recorded.</summary>
+    public FailureCause? FailureCause { get; set; }
 
     /// <summary>
     /// When claim-next last transitioned this request to <see cref="InspectionRequestStatus.Running"/>.
