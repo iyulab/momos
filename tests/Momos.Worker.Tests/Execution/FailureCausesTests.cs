@@ -1,4 +1,5 @@
 using System.Net;
+using IronHive.Abstractions.Exceptions;
 using Momos.Worker.Execution;
 
 namespace Momos.Worker.Tests.Execution;
@@ -11,6 +12,7 @@ public sealed class FailureCausesTests
         { new HttpRequestException("Connection refused"), FailureCause.Environment },
         { new HttpRequestException("down", null, HttpStatusCode.ServiceUnavailable), FailureCause.Environment },
         { new HttpRequestException("rejected", null, HttpStatusCode.BadRequest), FailureCause.Unclassified },
+        { new RateLimitException("too many requests"), FailureCause.Environment },
         { new TaskCanceledException("one call timed out"), FailureCause.Environment },
         { new InvalidOperationException("model call failed", new HttpRequestException("Connection refused")), FailureCause.Environment },
         { new RunFailedException("no such commit", FailureCause.TargetRepository, new HttpRequestException("x")), FailureCause.TargetRepository },

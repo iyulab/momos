@@ -12,7 +12,7 @@ namespace Momos.Worker.Agent;
 /// <summary>
 /// Momos's implementation of <c>IronHive.Agent</c>'s <see cref="IAgentLoopFactory"/> —
 /// the library registers the surrounding collaborators
-/// (<see cref="IUsageTracker"/>, <see cref="ContextManager"/>,
+/// (<see cref="IUsageTracker"/>,
 /// <see cref="IErrorRecoveryService"/>) via <c>AddIronHiveAgent()</c> but leaves
 /// the top-level factory and chat-client resolution to the consumer.
 ///
@@ -37,7 +37,7 @@ public sealed class MomosAgentLoopFactory(
     MomosChatClientFactory chatClients,
     IUsageTracker usageTracker,
     UsageLimiter usageLimiter,
-    ContextManager contextManager,
+    AgentLoopLimitsOptions limits,
     IErrorRecoveryService errorRecovery,
     IToolRetriever toolRetriever,
     IExecutionRuntimeProvider executionRuntimeProvider,
@@ -66,7 +66,7 @@ public sealed class MomosAgentLoopFactory(
 
     public async Task<IAgentLoop> CreateAnalysisLoopAsync(
         ExecutionSessionHandle session, Guid projectId, IReadOnlyList<AIFunction> proposalTools, string? model, string systemPrompt,
-        AnalysisContextOptions context, AnalysisToolMonitor monitor, CancellationToken cancellationToken)
+        AgentContextOptions context, AnalysisToolMonitor monitor, CancellationToken cancellationToken)
     {
         var toolCalls = new ToolCallTraceSink();
         var tools = new List<AIFunction>
@@ -77,7 +77,7 @@ public sealed class MomosAgentLoopFactory(
                 new KnowledgeQueryTools(hostApiClient, projectId, toolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge),
         };
         tools.AddRange(proposalTools);
-        return await BuildLoopAsync(new AgentLoopFactoryOptions { Model = model, SystemPrompt = systemPrompt }, monitor.Watch(tools), cancellationToken, context);
+        return await BuildLoopAsync(new AgentLoopFactoryOptions { Model = model, SystemPrompt = systemPrompt }, monitor.Watch(tools), context, cancellationToken);
     }
 
     private async Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> BuildAgentLoopAsync(
@@ -85,10 +85,11 @@ public sealed class MomosAgentLoopFactory(
     {
         var toolCalls = new ToolCallTraceSink();
         var findings = new FindingSink();
+        var context = new AgentContextOptions(limits.MaxCommandOutputChars, limits.MaxContextTokens, limits.ProtectedToolTokens);
         var tools = new List<AIFunction>
         {
             AIFunctionFactory.Create(
-                new CodeExecutionTools(executionRuntimeProvider, session, toolCalls, loggerFactory.CreateLogger<CodeExecutionTools>()).RunCommand),
+                new CodeExecutionTools(executionRuntimeProvider, session, toolCalls, loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars).RunCommand),
             AIFunctionFactory.Create(new FindingReportingTools(findings).ReportFinding),
         };
         if (projectId is { } id)
@@ -98,12 +99,11 @@ public sealed class MomosAgentLoopFactory(
         }
 
         tools.AddRange((browserTools ?? []).Select(t => new TracedBrowserTool(t, toolCalls)));
-        return (await BuildLoopAsync(options, tools, cancellationToken), findings, toolCalls);
+        return (await BuildLoopAsync(options, tools, context, cancellationToken), findings, toolCalls);
     }
 
     private async Task<IAgentLoop> BuildLoopAsync(
-        AgentLoopFactoryOptions options, IReadOnlyList<AIFunction> tools, CancellationToken cancellationToken,
-        AnalysisContextOptions? analysisContext = null)
+        AgentLoopFactoryOptions options, IReadOnlyList<AIFunction> tools, AgentContextOptions context, CancellationToken cancellationToken)
     {
         // usageLimiter is a single process-wide instance (see
         // ServiceCollectionExtensions.AddIronHiveAgentEngine) tracked against by
@@ -114,25 +114,22 @@ public sealed class MomosAgentLoopFactory(
         // is a TokenBudget, which this reset does not touch.
         usageLimiter.Reset();
 
-        // An inspection keeps the shared manager and a pipeline without a tool-round reducer. An
-        // analysis pass gets its own manager, per loop rather than the shared one: a manager tracks one
-        // conversation's goal and window, and each pass is its own conversation. The same manager
-        // goes to the loop (once per turn) and to the reducer inside function invocation (every
-        // tool round), since a pass is one turn made of many rounds.
-        var loopContext = contextManager;
-        if (analysisContext is { } ac)
+        // Each loop gets its own manager rather than a shared one: a manager tracks one conversation's
+        // goal and window, and each loop is its own conversation. The same manager goes to the loop
+        // (once per turn) and to the reducer inside function invocation (every tool round), since a run
+        // is one turn made of many rounds. The window is given, not looked up: a self-hosted model is
+        // not in the library's catalog.
+        var loopContext = ContextManager.ForModel(options.Model ?? "default", new CompactionConfig
         {
-            loopContext = ContextManager.ForModel(options.Model ?? "analysis", new CompactionConfig
-            {
-                MaxContextTokens = ac.MaxContextTokens,
-                EnableObservationMasking = true,
-                ObservationMaskingProtectedTokens = ac.ProtectedToolTokens,
-                EnableToolResultCompaction = true,
-                MaxToolResultChars = ac.MaxCommandOutputChars,
-            }, summarizer: null);
-        }
+            MaxContextTokens = context.MaxContextTokens,
+            EnableObservationMasking = true,
+            ObservationMaskingProtectedTokens = context.ProtectedToolTokens,
+            EnableToolResultCompaction = true,
+            // Room for the note a capped output carries — cut at the bare cap, the note itself is what is lost.
+            MaxToolResultChars = context.MaxCommandOutputChars + CodeExecutionTools.TruncationNoteRoom,
+        }, summarizer: null);
 
-        var clients = chatClients.For(analysisContext is null ? null : loopContext);
+        var clients = chatClients.For(loopContext);
         var chatClient = string.IsNullOrEmpty(options.Provider)
             ? await clients.CreateAsync(options.Model, cancellationToken)
             : await clients.CreateAsync(options.Provider, options.Model, cancellationToken);

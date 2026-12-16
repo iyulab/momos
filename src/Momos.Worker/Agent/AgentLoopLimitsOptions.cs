@@ -1,8 +1,8 @@
 namespace Momos.Worker.Agent;
 
 /// <summary>
-/// Safety caps on a single inspection's agent loop — bound how much of the shared LLM
-/// endpoint one runaway session can consume. <see cref="MaxIterationsPerRequest"/> feeds
+/// Limits on a single inspection's agent loop: how much of the shared LLM endpoint one runaway
+/// session can consume, and how much of its conversation it keeps sending. <see cref="MaxIterationsPerRequest"/> feeds
 /// <c>FunctionInvokingChatClient.MaximumIterationsPerRequest</c> (Microsoft.Extensions.AI's
 /// own tool-call loop breaker); <see cref="MaxSessionTokens"/> feeds
 /// <see cref="UsageLimitingChatClient"/>, since IronHive.Agent's own
@@ -30,4 +30,21 @@ public sealed class AgentLoopLimitsOptions
     /// observed.
     /// </summary>
     public int MaxSessionTokens { get; set; } = 1_000_000;
+
+    /// <summary>Characters of one command's output the agent gets back; the middle of a longer one is
+    /// cut with a note telling it to read a narrower part. Without it a single listing of a large
+    /// tree can exceed the model's context window, and the run fails on the next model call.</summary>
+    public int MaxCommandOutputChars { get; set; } = 8_000;
+
+    /// <summary>The model's context window in tokens. Needed because a self-hosted model is not in
+    /// the agent library's catalog; without it compaction works against a guess.</summary>
+    public int MaxContextTokens { get; set; } = 32_000;
+
+    /// <summary>Token room for the most recent tool outputs, which the agent keeps verbatim; older
+    /// outputs are replaced by short placeholders before each model call. About a quarter of
+    /// <see cref="MaxContextTokens"/> is a good default.</summary>
+    public int ProtectedToolTokens { get; set; } = 8_000;
+
+    public static bool IsValid(AgentLoopLimitsOptions o) =>
+        o.MaxIterationsPerRequest > 0 && o.MaxSessionTokens > 0 && o.MaxCommandOutputChars > 0 && o.MaxContextTokens > 0 && o.ProtectedToolTokens > 0;
 }

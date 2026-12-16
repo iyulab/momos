@@ -254,14 +254,15 @@ public class CodeExecutionToolsTests
     }
 
     [Fact]
-    public async Task RunCommand_WithAnOutputCap_CutsLongOutputAndSaysHowToReadTheRest()
+    public async Task RunCommand_WithAnOutputCap_KeepsBothEndsAndSaysHowToReadTheRest()
     {
-        var provider = new FakeExecutionRuntimeProvider { NextResult = new ExecutionCommandResult(true, new string('x', 50), null, 1) };
+        var provider = new FakeExecutionRuntimeProvider { NextResult = new ExecutionCommandResult(true, "start" + new string('x', 40) + "total", null, 1) };
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("s"), new ToolCallTraceSink(), NullLogger<CodeExecutionTools>.Instance, maxOutputChars: 10);
 
         var output = await tools.RunCommand("cat", ["big.txt"]);
 
-        Assert.StartsWith(new string('x', 10) + "\n[Output truncated: 50 characters in all", output);
+        Assert.StartsWith("start\n[Output truncated: 50 characters in all", output);
+        Assert.EndsWith("]\ntotal", output);
     }
 
     [Fact]

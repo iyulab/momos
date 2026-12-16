@@ -34,8 +34,8 @@ public sealed class AnalysisOptions
     /// relation when raising one of them.</summary>
     public long MaxTotalTokens { get; set; } = 4_400_000;
 
-    /// <summary>Characters of one command's output the analysis agent gets back; the rest is cut
-    /// with a note telling it to read a narrower part. The newest
+    /// <summary>Characters of one command's output the analysis agent gets back; the middle of a
+    /// longer one is cut with a note telling it to read a narrower part. The newest
     /// <see cref="ProtectedToolTokens"/> tokens of outputs are re-sent in full on each later model call, so this
     /// bounds how fast a pass spends its tokens.</summary>
     public int MaxCommandOutputChars { get; set; } = 8_000;

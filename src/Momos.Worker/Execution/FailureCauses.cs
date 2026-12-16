@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.Net;
+using IronHive.Abstractions.Exceptions;
 
 namespace Momos.Worker.Execution;
 
@@ -37,7 +38,7 @@ public static class FailureCauses
                 case UnisolatedExecutionRuntimeException:
                     return FailureCause.SandboxPolicy;
                 // A timeout of one call: a shutdown never gets as far as being reported.
-                case TimeoutException or OperationCanceledException:
+                case TimeoutException or OperationCanceledException or RateLimitException or BillingException:
                 case HttpRequestException http when IsServiceFailure(http.StatusCode):
                 case ClientResultException model when IsServiceFailure(model.Status == 0 ? null : (HttpStatusCode)model.Status):
                     return FailureCause.Environment;

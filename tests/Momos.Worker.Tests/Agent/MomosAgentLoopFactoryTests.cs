@@ -270,7 +270,7 @@ public class MomosAgentLoopFactoryTests
             () => agentLoop.RunAsync("look for problems in this repository"));
     }
 
-    private static readonly AnalysisContextOptions DefaultContext =
+    private static readonly AgentContextOptions DefaultContext =
         new(MaxCommandOutputChars: 8_000, MaxContextTokens: 32_000, ProtectedToolTokens: 8_000);
 
     private static IAnalysisAgentLoopFactory AnalysisFactory(FakeChatClientProvider chatClientProvider)
@@ -355,7 +355,7 @@ public class MomosAgentLoopFactoryTests
 
         var loop = await AnalysisFactory(new FakeChatClientProvider([chat])).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [echo], model: null, "system",
-            new AnalysisContextOptions(MaxCommandOutputChars: 8_000, MaxContextTokens: 32_000, ProtectedToolTokens: 2_000), new AnalysisToolMonitor(100), CancellationToken.None);
+            new AgentContextOptions(MaxCommandOutputChars: 8_000, MaxContextTokens: 32_000, ProtectedToolTokens: 2_000), new AnalysisToolMonitor(100), CancellationToken.None);
         await loop.RunAsync("go");
 
         var toolTexts = chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
@@ -365,17 +365,17 @@ public class MomosAgentLoopFactoryTests
         Assert.True(toolTexts.Skip(4).All(t => t.Length == big.Length), "the protected recent rounds were masked");
     }
 
-    /// <summary>An inspection loop keeps sending its tool outputs as they are: only analysis passes
-    /// get a per-round reducer.</summary>
+    /// <summary>
+    /// An inspection reads an unfamiliar repository, so one listing can be larger than the model's
+    /// whole window, and many ordinary outputs add up to it. Neither may reach the model.
+    /// </summary>
     [Fact]
-    public async Task AnInspectionLoop_SendsEveryToolOutputInFull()
+    public async Task AnInspectionLoop_KeepsItsConversationInsideTheModelsWindow()
     {
-        var toolCall = new FunctionCallContent("c0", nameof(CodeExecutionTools.RunCommand),
-            new Dictionary<string, object?> { ["command"] = "dotnet", ["args"] = new[] { "build" } });
-        var output = new string('x', 5_000);
-        var turns = Enumerable.Range(0, 6)
+        const int outputs = 12;
+        var turns = Enumerable.Range(0, outputs)
             .Select(i => new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                [new FunctionCallContent($"c{i}", toolCall.Name, toolCall.Arguments)])))
+                [new FunctionCallContent($"c{i}", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = "find", ["args"] = new[] { "." } })])))
             .ToList();
         var chat = new FakeChatClient(turns, new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
         var services = new ServiceCollection();
@@ -383,18 +383,19 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton<IExecutionRuntimeProvider>(new FakeExecutionRuntimeProvider
         {
-            NextResult = new ExecutionCommandResult(true, output, null, 100),
+            NextResult = new ExecutionCommandResult(true, string.Concat(Enumerable.Repeat("./src/file.cs\n", 100_000)), null, 100),
         });
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
-        services.AddIronHiveAgentEngine();
-        var factory = services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>();
+        services.AddIronHiveAgentEngine(new AgentLoopLimitsOptions { MaxCommandOutputChars = 4_000, ProtectedToolTokens = 2_000 });
 
-        var loop = await factory.CreateAsync();
+        var loop = await services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>().CreateAsync();
         await loop.RunAsync("look for problems in this repository");
 
         var toolTexts = chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => r.Result?.ToString() ?? "").ToList();
-        Assert.Equal(6, toolTexts.Count);
-        Assert.All(toolTexts, t => Assert.Contains(output, t, StringComparison.Ordinal));
+        Assert.Equal(outputs, toolTexts.Count);
+        Assert.Contains("[Output truncated: 1400000 characters in all", toolTexts[^1], StringComparison.Ordinal);
+        Assert.All(toolTexts, t => Assert.True(t.Length < 4_500));
+        Assert.True(toolTexts[0].Length < 1_000, "an old tool output was sent in full");
     }
 }

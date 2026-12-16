@@ -75,6 +75,11 @@ public static class ServiceCollectionExtensions
 
         var agentLoopLimits = configuration.GetSection(AgentLoopLimitsOptions.SectionName).Get<AgentLoopLimitsOptions>()
             ?? new AgentLoopLimitsOptions();
+        if (!AgentLoopLimitsOptions.IsValid(agentLoopLimits))
+        {
+            throw new InvalidOperationException($"{AgentLoopLimitsOptions.SectionName} values must all be greater than zero");
+        }
+
         services.AddIronHiveAgentEngine(agentLoopLimits);
 
         services
@@ -128,6 +133,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddIronHiveAgentEngine(this IServiceCollection services, AgentLoopLimitsOptions? limits = null)
     {
         limits ??= new AgentLoopLimitsOptions();
+        services.AddSingleton(limits);
 
         services.AddIronHiveAgent(o =>
         {
@@ -167,7 +173,6 @@ public static class ServiceCollectionExtensions
             // The tool-round reducer sits between the two for the same reason: inside function
             // invocation it sees every round's request, which re-sends the whole conversation;
             // outside it would run once per turn, before the rounds that grow the conversation.
-            // Only analysis loops pass a manager — an inspection's pipeline is unchanged.
             //
             // ConfigureOptions, outermost, pins reasoning off unless a caller asks for it.
             // Leaving ChatOptions.Reasoning unset no longer means "no thinking": the provider

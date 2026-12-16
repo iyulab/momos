@@ -18,7 +18,7 @@ public interface IAnalysisAgentLoopFactory
         IReadOnlyList<AIFunction> proposalTools,
         string? model,
         string systemPrompt,
-        AnalysisContextOptions context,
+        AgentContextOptions context,
         AnalysisToolMonitor monitor,
         CancellationToken cancellationToken);
 }

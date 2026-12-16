@@ -13,10 +13,10 @@ namespace Momos.Worker.Execution;
 /// (code-beaker is a direct project dependency), so nothing needs to cross a process
 /// boundary to reach it.
 /// <para>
-/// <paramref name="maxOutputChars"/>, when set, caps what one command returns to the agent. An
-/// inspection leaves it unset — a finding quotes the output it saw. An analysis reads far more than
-/// it runs, and every returned output stays in the conversation the model is sent again on each
-/// turn, so there a whole file listing or source file would crowd out the chapter being written.
+/// <paramref name="maxOutputChars"/>, when set, caps what one command returns to the agent: every
+/// returned output stays in the conversation the model is sent again on each turn, so a whole file
+/// listing would crowd out the work, or exceed the model's context window outright. The middle is
+/// what goes — a test or build run names its failures and totals at the end.
 /// </para>
 /// </summary>
 public sealed class CodeExecutionTools(
@@ -26,6 +26,9 @@ public sealed class CodeExecutionTools(
     ILogger<CodeExecutionTools> logger,
     int? maxOutputChars = null)
 {
+    /// <summary>More characters than the note in a capped output takes.</summary>
+    public const int TruncationNoteRoom = 400;
+
     // The command runs as a program with an argument list, not as a shell line — said plainly,
     // because an agent otherwise puts a whole line, pipes included, into command and it fails.
     [Description("Run one program inside the sandboxed workspace and return its output. No shell reads the call: put the program in " +
@@ -73,10 +76,17 @@ public sealed class CodeExecutionTools(
         }
     }
 
-    private string Cap(string output) =>
-        maxOutputChars is { } max && output.Length > max
-            ? $"{output[..max]}\n[Output truncated: {output.Length} characters in all, the first {max} shown. Read a narrower part — a line range (command \"sed\", args [\"-n\", \"120,180p\", \"<file>\"]), grep for what you need, or head/tail.]"
-            : output;
+    private string Cap(string output)
+    {
+        if (maxOutputChars is not { } max || output.Length <= max)
+        {
+            return output;
+        }
+
+        var head = max / 2;
+        var tail = max - head;
+        return $"{output[..head]}\n[Output truncated: {output.Length} characters in all, the first {head} and the last {tail} shown. Read a narrower part — a line range (command \"sed\", args [\"-n\", \"120,180p\", \"<file>\"]), grep for what you need, or head/tail.]\n{output[^tail..]}";
+    }
 
     /// <summary>
     /// A failed command's stdout is kept alongside its error: tools such as test runners
