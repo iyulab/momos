@@ -99,11 +99,12 @@ public sealed class MomosAgentLoopFactory(
         }
 
         tools.AddRange((browserTools ?? []).Select(t => new TracedBrowserTool(t, toolCalls)));
-        return (await BuildLoopAsync(options, tools, context, cancellationToken), findings, toolCalls);
+        return (await BuildLoopAsync(options, tools, context, cancellationToken, toolCalls), findings, toolCalls);
     }
 
     private async Task<IAgentLoop> BuildLoopAsync(
-        AgentLoopFactoryOptions options, IReadOnlyList<AIFunction> tools, AgentContextOptions context, CancellationToken cancellationToken)
+        AgentLoopFactoryOptions options, IReadOnlyList<AIFunction> tools, AgentContextOptions context, CancellationToken cancellationToken,
+        ToolCallTraceSink? roundLimitTrace = null)
     {
         // usageLimiter is a single process-wide instance (see
         // ServiceCollectionExtensions.AddIronHiveAgentEngine) tracked against by
@@ -133,6 +134,11 @@ public sealed class MomosAgentLoopFactory(
         var chatClient = string.IsNullOrEmpty(options.Provider)
             ? await clients.CreateAsync(options.Model, cancellationToken)
             : await clients.CreateAsync(options.Provider, options.Model, cancellationToken);
+
+        if (roundLimitTrace is not null)
+        {
+            chatClient = new RoundLimitNotingChatClient(chatClient, limits.MaxIterationsPerRequest, roundLimitTrace);
+        }
 
         var agentOptions = new AgentOptions
         {

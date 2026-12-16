@@ -398,4 +398,32 @@ public class MomosAgentLoopFactoryTests
         Assert.All(toolTexts, t => Assert.True(t.Length < 4_500));
         Assert.True(toolTexts[0].Length < 1_000, "an old tool output was sent in full");
     }
+
+    /// <summary>A run cut at its round limit ends like a finished one; the trace must tell them apart.</summary>
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(10, false)]
+    public async Task AnInspectionLoop_LeavesATraceEntry_WhenItUsedAllItsRounds(int maxRounds, bool expected)
+    {
+        var turns = Enumerable.Range(0, 2)
+            .Select(i => new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"c{i}", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = "ls" })])))
+            .ToList();
+        var chat = new FakeChatClient(turns, new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+        var services = new ServiceCollection();
+        services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider([chat]));
+        services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton<IExecutionRuntimeProvider>(new FakeExecutionRuntimeProvider
+        {
+            NextResult = new ExecutionCommandResult(true, "src", null, 1),
+        });
+        services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
+        services.AddIronHiveAgentEngine(new AgentLoopLimitsOptions { MaxIterationsPerRequest = maxRounds });
+
+        var (loop, _, toolCalls) = await services.BuildServiceProvider().GetRequiredService<ISessionAwareAgentLoopFactory>()
+            .CreateAsync(new AgentLoopFactoryOptions(), new ExecutionSessionHandle("s"));
+        await loop.RunAsync("look for problems in this repository");
+
+        Assert.Equal(expected, toolCalls.Calls.Any(c => c.Tool == "RoundLimit" && !c.Success));
+    }
 }
