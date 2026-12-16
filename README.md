@@ -126,9 +126,40 @@ iwr https://raw.githubusercontent.com/iyulab/momos/main/scripts/install-worker.p
 - **Windows** — 기본으로 등록한다(끄려면 `MOMOS_WORKER_SKIP_SERVICE_INSTALL=1`). 관리자 권한 PowerShell에서만 등록되며, 권한이 없으면 등록을 건너뛰고 설치는 계속된다. 서비스 이름은 `MomosWorker`, 실행 계정은 LocalSystem, 시작 유형은 자동이고, 비정상 종료 시 5초·5초·30초 간격으로 재시작한다. 설정 파일은 설치한 사용자 전용 권한으로 기록되므로 스크립트가 LocalSystem에 읽기 권한을 따로 부여한다 — 서비스 계정을 다른 계정으로 바꾸면 그 계정에도 같은 권한을 줘야 한다.
 - **Linux** — 기본으로는 등록하지 않는다(`MOMOS_WORKER_INSTALL_SERVICE=1`로 옵트인). `curl | bash` 같은 무인 설치에서 `sudo` 프롬프트가 설치를 멈추게 하지 않기 위해서다. 옵트인하면 root 또는 `sudo`로 `/etc/systemd/system/momos-worker.service`(`Restart=always`, 설치한 사용자로 실행)를 만들고 활성화·시작한다.
 
+### 샌드박스를 다른 곳에서 빌리기
+
+기본으로 Worker는 검사 명령을 자기 머신의 Docker 컨테이너에서 돌린다. 검사하는 코드를 Worker 머신에 두지 않으려면
+[Y-Enclave](https://www.nuget.org/packages/YEnclave.Client) 설치본을 가리킨다 — 요청마다 엔클레이브 하나를 빌려 그 안에서
+명령을 돌리고, 끝나면 지운다:
+
+```json
+{
+  "Momos": {
+    "Worker": {
+      "Enclave": {
+        "BaseUrl": "https://enclave.example.com/v0/",
+        "Preset": "checkup"
+      }
+    }
+  }
+}
+```
+
+`BaseUrl`이 있으면 켜진다. 그때는 `Preset`과 `ApiKey`도 필수다(키는 환경 변수 `Momos__Worker__Enclave__ApiKey`로 주입한다).
+대체 경로는 없다 — 설치본에 닿지 못하거나 프리셋이 요구한 격리보다 약한 격리를 받으면 로컬 컨테이너로 넘어가지 않고 요청이 실패한다.
+
+- **프리셋의 이미지**에는 git과 `sh`, 검사할 프로젝트의 빌드 도구가 있어야 한다. 프리셋이 바깥 통신을 막으면 패키지 복원처럼
+  네트워크가 필요한 명령은 실패한다.
+- **리포**는 Worker가 자기 머신에서 받아 묶음 하나로 넣는다(파일로 풀거나 실행하지 않는다). 그래서 엔클레이브가 리포 호스트에
+  닿지 않아도 되고, 리포 자격증명은 엔클레이브에 들어가지 않는다. Worker 머신에 git이 필요하다.
+- **한도**: `CommandTimeout`(명령 하나, 기본 `00:05:00` — 설치본의 상한이 더 짧으면 그것을 따른다), `StartTimeout`(기본 `00:02:00`),
+  `Lifetime`(기본 `02:00:00` — Worker가 지우지 못하고 멈췄을 때 엔클레이브가 스스로 끝나는 시간이므로 가장 긴 요청보다 길게 둔다).
+
+배포된 앱을 여는 브라우저는 이 설정과 무관하게 Worker 머신의 Docker에서 돈다.
+
 ### 비공개 리포
 
-Worker는 자격증명을 따로 저장하지 않는다. 대상 리포는 샌드박스 안에서 clone되는데, 운영자가 허용한 리포면 Worker가
+Worker는 자격증명을 따로 저장하지 않는다. 대상 리포는 샌드박스 안에서 clone되는데(샌드박스를 빌려 쓸 때는 Worker 머신에서), 운영자가 허용한 리포면 Worker가
 **자기가 실행되는 계정의 git 설정**(`git credential fill` — 그 계정에 구성된 credential helper)에 그 호스트의 자격증명을
 묻고, 답이 있으면 clone 명령 하나에만 환경변수로 넘긴다. 허용 목록은 기본으로 비어 있다 — 리포 URL은 프로젝트를 등록한
 쪽이 정하므로, 목록 없이 자격증명을 넘기면 프로젝트를 등록할 수 있는 누구든 Worker 계정이 읽을 수 있는 리포를 읽게 만들 수

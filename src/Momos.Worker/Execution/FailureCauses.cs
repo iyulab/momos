@@ -1,6 +1,7 @@
 using System.ClientModel;
 using System.Net;
 using IronHive.Abstractions.Exceptions;
+using YEnclave;
 
 namespace Momos.Worker.Execution;
 
@@ -39,6 +40,7 @@ public static class FailureCauses
                     return FailureCause.SandboxPolicy;
                 // A timeout of one call: a shutdown never gets as far as being reported.
                 case TimeoutException or OperationCanceledException or RateLimitException or BillingException:
+                case EnclaveException enclave when IsServiceFailure((HttpStatusCode)enclave.Status):
                 case HttpRequestException http when IsServiceFailure(http.StatusCode):
                 case ClientResultException model when IsServiceFailure(model.Status == 0 ? null : (HttpStatusCode)model.Status):
                     return FailureCause.Environment;

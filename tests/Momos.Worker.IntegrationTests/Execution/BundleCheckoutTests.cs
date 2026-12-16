@@ -1,0 +1,136 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.IntegrationTests.Execution;
+
+/// <summary>Real git on both sides: the Worker fetches a repository from a directory, and a session that is
+/// never told that directory unpacks the bundle.</summary>
+public sealed class BundleCheckoutTests : IAsyncLifetime
+{
+    private sealed class Credentials(GitCredential? credential = null) : IGitCredentialSource
+    {
+        public Task<GitCredential?> GetAsync(string repositoryUrl, CancellationToken cancellationToken = default) => Task.FromResult(credential);
+    }
+
+    /// <summary>Local processes, with the bundle's path kept to a file of this test's own.</summary>
+    private sealed class Sandbox(LocalProcessExecutionRuntimeProvider inner, string directory) : IExecutionRuntimeProvider, ISessionFileUpload
+    {
+        public List<ExecutionCommand> Commands { get; } = [];
+        private string _uploadedTo = "";
+
+        private string Local => Path.Combine(directory, "uploaded.bundle");
+
+        public Task<ExecutionSessionHandle> CreateSessionAsync(ExecutionSessionRequest request, CancellationToken cancellationToken = default) =>
+            inner.CreateSessionAsync(request, cancellationToken);
+
+        public Task<ExecutionCommandResult> ExecuteAsync(ExecutionSessionHandle session, ExecutionCommand command, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command);
+            return inner.ExecuteAsync(session, command with { Args = [.. command.Args.Select(a => a == _uploadedTo ? Local : a)] }, cancellationToken);
+        }
+
+        public Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default) =>
+            inner.CloseSessionAsync(session, cancellationToken);
+
+        public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default)
+        {
+            _uploadedTo = path;
+            await using var file = File.Create(Local);
+            await content.CopyToAsync(file, cancellationToken);
+        }
+    }
+
+    private readonly string _directory = Directory.CreateTempSubdirectory("momos-bundle-").FullName;
+    private readonly LocalProcessExecutionRuntimeProvider _processes = new();
+    private Sandbox _sandbox = null!;
+    private ExecutionSessionHandle _session = null!;
+
+    private string Repository => Path.Combine(_directory, "source");
+
+    public async Task InitializeAsync()
+    {
+        _sandbox = new Sandbox(_processes, _directory);
+        _session = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
+        Directory.CreateDirectory(Repository);
+        await SourceGit("init", "-q", "-b", "main");
+        await CommitAsync("first");
+        await CommitAsync("second");
+        await SourceGit("branch", "side", "HEAD~1");
+    }
+
+    public Task DisposeAsync()
+    {
+        _processes.Dispose();
+        foreach (var file in new DirectoryInfo(_directory).EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            file.IsReadOnly = false;
+        }
+
+        Directory.Delete(_directory, recursive: true);
+        return Task.CompletedTask;
+    }
+
+    private async Task CommitAsync(string text)
+    {
+        await File.WriteAllTextAsync(Path.Combine(Repository, "file.txt"), text);
+        await SourceGit("add", ".");
+        await SourceGit("commit", "-q", "-m", text);
+    }
+
+    private async Task<string> SourceGit(params string[] args)
+    {
+        var result = await LocalProcessExecutionRuntimeProvider.RunAsync(Repository, new ExecutionCommand("git", args));
+        Assert.True(result.Success, result.Error);
+        return result.Output!.Trim();
+    }
+
+    private async Task<string> SessionGit(params string[] args) =>
+        (await _processes.ExecuteAsync(_session, new ExecutionCommand("git", args))).Output!.Trim();
+
+    private BundleCheckout Checkout(string allowedProtocols = "file", GitCredential? credential = null) =>
+        new(_sandbox, _sandbox, new Credentials(credential), NullLogger<BundleCheckout>.Instance) { AllowedProtocols = allowedProtocols };
+
+    [Fact]
+    public async Task TheCheckout_IsWhatACloneWouldLeave()
+    {
+        await Checkout().CheckOutAsync(_session, Repository, null);
+
+        Assert.Equal(await SourceGit("rev-parse", "main"), await SessionGit("rev-parse", "HEAD"));
+        Assert.Equal("main", await SessionGit("branch", "--show-current"));
+        Assert.Equal(Repository, await SessionGit("remote", "get-url", "origin"));
+        Assert.Equal(await SourceGit("rev-parse", "side"), await SessionGit("rev-parse", "origin/side"));
+        Assert.Equal("", await SessionGit("status", "--porcelain"));
+    }
+
+    [Fact]
+    public async Task ACommit_IsCheckedOut_AndOneThatDoesNotExistIsTheRepositorysFailure()
+    {
+        var first = await SourceGit("rev-parse", "main~1");
+        await Checkout().CheckOutAsync(_session, Repository, first);
+        Assert.Equal(first, await SessionGit("rev-parse", "HEAD"));
+
+        var other = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
+        var missing = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "no-such-ref"));
+        Assert.Equal(FailureCause.TargetRepository, missing.Cause);
+    }
+
+    [Fact]
+    public async Task TheCredential_NeverEntersTheSandbox()
+    {
+        await Checkout(credential: new GitCredential("example.com", "worker", "s3cret")).CheckOutAsync(_session, Repository, null);
+
+        Assert.All(_sandbox.Commands, c => Assert.Null(c.Environment));
+        Assert.DoesNotContain(_sandbox.Commands, c => c.Args.Any(a => a.Contains("s3cret", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task ARepositoryUrl_CannotNameAPathOnTheWorkersMachine()
+    {
+        var url = new Uri(Repository).AbsoluteUri;
+
+        var refused = await Assert.ThrowsAsync<RunFailedException>(() => Checkout(allowedProtocols: "https:http").CheckOutAsync(_session, url, null));
+
+        Assert.Contains("not allowed", refused.Message);
+        Assert.Empty(_sandbox.Commands);
+    }
+}

@@ -65,24 +65,26 @@ public static class GitCloneCommand
             FailureCauses.OfClone(gitError, credential));
     }
 
-    public static ExecutionCommand Create(string repositoryUrl, GitCredential? credential)
-    {
-        // "--" pins the following token as a positional argument so a RepositoryUrl value
-        // that happens to start with "-" (e.g. "--upload-pack=...") cannot be smuggled in as
-        // a git flag.
-        if (credential is null)
-        {
-            return new ExecutionCommand("git", ["clone", "--", repositoryUrl, "."]);
-        }
+    public static ExecutionCommand Create(string repositoryUrl, GitCredential? credential) =>
+        Create(credential, ["clone", "--", repositoryUrl, "."]);
 
-        return new ExecutionCommand(
-            "git",
-            ["-c", "credential.helper=", "-c", $"credential.helper={Helper}", "clone", "--", repositoryUrl, "."],
-            Environment: new Dictionary<string, string>
-            {
-                [HostVariable] = credential.Host,
-                [UsernameVariable] = credential.Username,
-                [PasswordVariable] = credential.Password,
-            });
-    }
+    /// <summary>A clone without a working tree, into <paramref name="directory"/>.</summary>
+    internal static ExecutionCommand CreateBare(string repositoryUrl, GitCredential? credential, string directory) =>
+        Create(credential, ["clone", "--quiet", "--bare", "--", repositoryUrl, directory]);
+
+    // "--" in the clone pins the following token as a positional argument so a RepositoryUrl value
+    // that happens to start with "-" (e.g. "--upload-pack=...") cannot be smuggled in as
+    // a git flag.
+    private static ExecutionCommand Create(GitCredential? credential, string[] clone) =>
+        credential is null
+            ? new ExecutionCommand("git", clone)
+            : new ExecutionCommand(
+                "git",
+                ["-c", "credential.helper=", "-c", $"credential.helper={Helper}", .. clone],
+                Environment: new Dictionary<string, string>
+                {
+                    [HostVariable] = credential.Host,
+                    [UsernameVariable] = credential.Username,
+                    [PasswordVariable] = credential.Password,
+                });
 }

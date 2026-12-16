@@ -3,6 +3,7 @@ using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Momos.Worker.Analysis;
 using Momos.Worker.Execution;
 
@@ -45,6 +46,56 @@ public class ServiceCollectionExtensionsTests
         {
             await sessionManager.CloseSessionAsync(session.SessionId);
         }
+    }
+
+    [Fact]
+    public async Task WithoutAnEnclave_SessionsOpenOnThisMachine()
+    {
+        await using var provider = Build([]);
+
+        Assert.IsType<CodeBeakerExecutionRuntimeProvider>(provider.GetRequiredService<IExecutionRuntimeProvider>());
+        Assert.IsType<SandboxCloneCheckout>(provider.GetRequiredService<IRepositoryCheckout>());
+    }
+
+    [Fact]
+    public async Task WithAnEnclave_EverySessionIsLeased()
+    {
+        await using var provider = Build(EnclaveSettings());
+
+        Assert.IsType<EnclaveExecutionRuntimeProvider>(provider.GetRequiredService<IExecutionRuntimeProvider>());
+        Assert.IsType<BundleCheckout>(provider.GetRequiredService<IRepositoryCheckout>());
+    }
+
+    [Theory]
+    [InlineData("BaseUrl", "enclave.example.com")]
+    [InlineData("BaseUrl", "https://user:secret@enclave.example.com/v0/")]
+    [InlineData("ApiKey", "")]
+    [InlineData("Preset", "")]
+    [InlineData("Lifetime", "00:00:00")]
+    [InlineData("StartTimeout", "00:00:00")]
+    [InlineData("CommandTimeout", "00:00:00")]
+    public async Task AnEnclaveThatIsNotFullyConfigured_IsRefused(string name, string value)
+    {
+        var settings = EnclaveSettings();
+        settings[$"{EnclaveOptions.SectionName}:{name}"] = value;
+        await using var provider = Build(settings);
+
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<EnclaveOptions>>().Value);
+    }
+
+    private static Dictionary<string, string?> EnclaveSettings() => new()
+    {
+        [$"{EnclaveOptions.SectionName}:BaseUrl"] = "https://enclave.example.com/v0",
+        [$"{EnclaveOptions.SectionName}:ApiKey"] = "key",
+        [$"{EnclaveOptions.SectionName}:Preset"] = "checkup",
+    };
+
+    private static ServiceProvider Build(Dictionary<string, string?> settings)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMomosWorker(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+        return services.BuildServiceProvider();
     }
 
     /// <summary>

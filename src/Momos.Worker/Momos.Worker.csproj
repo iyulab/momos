@@ -21,6 +21,7 @@
     <PackageReference Include="CodeBeaker.Commands" />
     <PackageReference Include="CodeBeaker.Core" />
     <PackageReference Include="CodeBeaker.Runtimes" />
+    <PackageReference Include="YEnclave.Client" />
   </ItemGroup>
 
   <ItemGroup>

@@ -20,6 +20,8 @@ using Momos.Worker.Analysis;
 using Momos.Worker.Analysis.Synthesis;
 using Momos.Worker.Execution;
 using Momos.Worker.SelfUpdate;
+using YEnclave;
+using YEnclave.Client;
 
 namespace Momos.Worker;
 
@@ -46,7 +48,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IExecutionRuntime, NativeProcessRuntime>();
         services.AddSingleton<IExecutionRuntime, DockerRuntime>();
         services.AddSingleton<ISessionManager, SessionManager>();
-        services.AddSingleton<IExecutionRuntimeProvider, CodeBeakerExecutionRuntimeProvider>();
         services.AddSingleton<IProjectModelExtractor, ProjectModelExtractor>();
         services
             .AddOptions<AnalysisOptions>()
@@ -64,7 +65,7 @@ public static class ServiceCollectionExtensions
                 $"{GitCredentialOptions.SectionName}:CredentialedRepositories entries must be HTTPS repository or owner URLs without credentials, a query or a fragment")
             .ValidateOnStart();
         services.AddSingleton<IGitCredentialSource, HostGitCredentialSource>();
-        services.AddSingleton<IRepositoryCheckout, SandboxCloneCheckout>();
+        services.AddExecutionSandbox(configuration);
         services
             .AddOptions<WebRuntimeOptions>()
             .Bind(configuration.GetSection(WebRuntimeOptions.SectionName))
@@ -122,6 +123,44 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<PullExecutionBackgroundService>();
 
         return services;
+    }
+
+    // Where a session's sandbox is opened, and with it how a repository gets there: an enclave's preset
+    // need not let it reach the repository's host, so the Worker fetches the repository and uploads it.
+    private static void AddExecutionSandbox(this IServiceCollection services, IConfiguration configuration)
+    {
+        services
+            .AddOptions<EnclaveOptions>()
+            .Bind(configuration.GetSection(EnclaveOptions.SectionName))
+            .Validate(
+                EnclaveOptions.IsValid,
+                $"{EnclaveOptions.SectionName} needs an http(s) BaseUrl without credentials, an ApiKey and a Preset, and limits greater than zero")
+            .ValidateOnStart();
+
+        var enclave = configuration.GetSection(EnclaveOptions.SectionName).Get<EnclaveOptions>() ?? new EnclaveOptions();
+        if (!enclave.IsEnabled)
+        {
+            services.AddSingleton<IExecutionRuntimeProvider, CodeBeakerExecutionRuntimeProvider>();
+            services.AddSingleton<IRepositoryCheckout, SandboxCloneCheckout>();
+            return;
+        }
+
+        // A command answers when it ends, so a call may take as long as a command may; past that, nobody is answering.
+        services.AddHttpClient(
+            nameof(EnclaveExecutionRuntimeProvider),
+            client => client.Timeout = enclave.CommandTimeout + TimeSpan.FromMinutes(1));
+        services.AddSingleton<IEnclaveControl>(sp =>
+        {
+            var settings = sp.GetRequiredService<IOptions<EnclaveOptions>>().Value;
+            return new EnclaveControlClient(
+                sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(EnclaveExecutionRuntimeProvider)),
+                new Uri(settings.BaseUrl!.TrimEnd('/') + "/"),
+                settings.ApiKey!);
+        });
+        services.AddSingleton<EnclaveExecutionRuntimeProvider>();
+        services.AddSingleton<IExecutionRuntimeProvider>(sp => sp.GetRequiredService<EnclaveExecutionRuntimeProvider>());
+        services.AddSingleton<ISessionFileUpload>(sp => sp.GetRequiredService<EnclaveExecutionRuntimeProvider>());
+        services.AddSingleton<IRepositoryCheckout, BundleCheckout>();
     }
 
     /// <summary>
