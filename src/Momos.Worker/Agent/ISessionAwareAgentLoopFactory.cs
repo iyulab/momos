@@ -1,4 +1,5 @@
 using IronHive.Agent.Loop;
+using Microsoft.Extensions.AI;
 using Momos.Worker.Execution;
 
 namespace Momos.Worker.Agent;
@@ -27,9 +28,12 @@ public interface ISessionAwareAgentLoopFactory : IAgentLoopFactory
     /// own type, not Momos's, so this travels as a separate parameter on Momos's own interface
     /// method rather than as a new property on that type.
     /// </param>
+    /// <param name="browserTools">A browser's tools, when this run has one (see
+    /// <see cref="IWebRuntimeProvider"/>); their calls go to the same trace.</param>
     Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> CreateAsync(
         AgentLoopFactoryOptions options,
         ExecutionSessionHandle session,
         Guid? projectId = null,
+        IReadOnlyList<AIFunction>? browserTools = null,
         CancellationToken cancellationToken = default);
 }

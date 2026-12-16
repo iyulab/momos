@@ -64,6 +64,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20), HeartbeatInterval = heartbeatInterval }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -126,6 +127,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -156,6 +158,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -186,6 +189,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -217,6 +221,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -241,6 +246,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -270,6 +276,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             credentials,
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             logger);
@@ -304,6 +311,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -334,6 +342,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -362,6 +371,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -387,6 +397,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -414,6 +425,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -457,6 +469,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -496,6 +509,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -533,6 +547,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -569,6 +584,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -593,6 +609,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(5), ConsecutiveFailureLogThreshold = 3 }),
             logger);
@@ -631,6 +648,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -655,6 +673,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             selfUpdater,
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -686,6 +705,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             selfUpdater,
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -719,6 +739,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeGitCredentialSource(),
+            new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(throwsForFirstNCalls: 5),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(5), ConsecutiveFailureLogThreshold = 3 }),
             logger);
@@ -762,7 +783,7 @@ public sealed class PullExecutionBackgroundServiceTests
         };
         var service = new PullExecutionBackgroundService(
             hostClient, agentLoopFactory, executionProvider, DeterministicAnalyzer(executionProvider),
- new FakeGitCredentialSource(),
+            new FakeGitCredentialSource(), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -795,7 +816,7 @@ public sealed class PullExecutionBackgroundServiceTests
             : new(true, "", null, 1);
         var service = new PullExecutionBackgroundService(
             hostClient, agentLoopFactory, executionProvider, DeterministicAnalyzer(executionProvider),
- new FakeGitCredentialSource(),
+            new FakeGitCredentialSource(), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -809,6 +830,102 @@ public sealed class PullExecutionBackgroundServiceTests
         Assert.Equal(requestId, failure.Id);
         Assert.Contains("not a git repository", failure.Reason);
         Assert.Single(executionProvider.ClosedSessions);
+    }
+
+    private static async Task<(FakeHostApiClient Host, FakeChatClientProvider Chat)> RunWithBrowserAsync(
+        FakeWebRuntimeProvider webRuntime, string? deploymentUrl, FakeChatClientProvider chat)
+    {
+        var hostClient = new FakeHostApiClient(
+            [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)])
+        {
+            DeploymentUrl = deploymentUrl,
+        };
+        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chat);
+        var service = new PullExecutionBackgroundService(
+            hostClient,
+            agentLoopFactory,
+            executionProvider,
+            DeterministicAnalyzer(executionProvider),
+            new FakeGitCredentialSource(),
+            webRuntime,
+            new FakeWorkerSelfUpdater(),
+            Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
+            NullLogger<PullExecutionBackgroundService>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+        await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
+        await service.StopAsync(CancellationToken.None);
+        return (hostClient, chat);
+    }
+
+    private static AIFunction TypeTool() =>
+        AIFunctionFactory.Create((string element, string text) => $"typed into {element}", "browser_type");
+
+    [Fact]
+    public async Task ExecuteAsync_WithADeploymentTheWorkerMayOpen_GivesTheAgentTheBrowserAndClosesIt()
+    {
+        var call = new FunctionCallContent("call-1", "browser_type", new Dictionary<string, object?> { ["element"] = "Name field", ["text"] = "Ada Lovelace" });
+        var client = new FakeChatClient(
+            [new ChatResponse(new ChatMessage(ChatRole.Assistant, [call]))], new ChatResponse(new ChatMessage(ChatRole.Assistant, "nothing found")));
+        var webRuntime = new FakeWebRuntimeProvider([TypeTool()]);
+
+        var (host, _) = await RunWithBrowserAsync(webRuntime, "https://dev.example.com/app", new FakeChatClientProvider([client]));
+
+        Assert.Equal(["https://dev.example.com/app"], webRuntime.Opened);
+        Assert.Equal(1, webRuntime.Closed);
+        var toolCall = Assert.Single(Assert.Single(host.SubmittedReports).ToolCalls);
+        Assert.Equal("browser_type", toolCall.Tool);
+        Assert.True(toolCall.Success);
+
+        // Where it typed is in the trace; what it typed is not.
+        Assert.Equal("Name field", toolCall.Summary);
+        var prompt = string.Join('\n', client.LastMessages!.Select(m => m.Text));
+        Assert.Contains("https://dev.example.com/app", prompt);
+        Assert.Contains("SIGN_IN_PASSWORD", prompt);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithADeploymentTheWorkerMayNotOpen_InspectsTheRepositoryAndSaysSoInTheTrace()
+    {
+        var (host, _) = await RunWithBrowserAsync(new FakeWebRuntimeProvider(), "https://dev.example.com", new FakeChatClientProvider("nothing found"));
+
+        var toolCall = Assert.Single(Assert.Single(host.SubmittedReports).ToolCalls);
+        Assert.Equal("OpenBrowser", toolCall.Tool);
+        Assert.False(toolCall.Success);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithoutADeployment_DoesNotAskForABrowser()
+    {
+        var webRuntime = new FakeWebRuntimeProvider([TypeTool()]);
+
+        var (host, _) = await RunWithBrowserAsync(webRuntime, deploymentUrl: null, new FakeChatClientProvider("nothing found"));
+
+        Assert.Empty(webRuntime.Opened);
+        Assert.Empty(Assert.Single(host.SubmittedReports).ToolCalls);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenAnAllowedBrowserCannotStart_FailsTheRequestAsAnEnvironmentFailure()
+    {
+        var webRuntime = new FakeWebRuntimeProvider(failure: new RunFailedException("no browser", FailureCause.Environment));
+
+        var (host, _) = await RunWithBrowserAsync(webRuntime, "https://dev.example.com", new FakeChatClientProvider("unused"));
+
+        Assert.Empty(host.SubmittedReports);
+        Assert.Equal(FailureCause.Environment, Assert.Single(host.SubmittedFailures).Cause);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenTheAgentFails_StillClosesTheBrowser()
+    {
+        var webRuntime = new FakeWebRuntimeProvider([TypeTool()]);
+
+        var (host, _) = await RunWithBrowserAsync(
+            webRuntime, "https://dev.example.com", new FakeChatClientProvider(responsesBeforeFinal: [], finalException: new InvalidOperationException("provider down")));
+
+        Assert.Single(host.SubmittedFailures);
+        Assert.Equal(1, webRuntime.Closed);
     }
 
     /// <summary>The analysis path with the language-model passes switched off — these tests cover the pull loop, not the passes.</summary>

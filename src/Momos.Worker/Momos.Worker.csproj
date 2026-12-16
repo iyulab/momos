@@ -32,6 +32,7 @@
     <!-- WorkerSelfUpdater.StageUpdateAsync is internal — a test-only hook to verify the
          staging steps without exercising Environment.Exit. -->
     <InternalsVisibleTo Include="Momos.Worker.Tests" />
+    <InternalsVisibleTo Include="Momos.Worker.IntegrationTests" />
   </ItemGroup>
 
 </Project>

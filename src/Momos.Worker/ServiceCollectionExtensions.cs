@@ -64,6 +64,14 @@ public static class ServiceCollectionExtensions
                 $"{GitCredentialOptions.SectionName}:CredentialedRepositories entries must be HTTPS repository or owner URLs without credentials, a query or a fragment")
             .ValidateOnStart();
         services.AddSingleton<IGitCredentialSource, HostGitCredentialSource>();
+        services
+            .AddOptions<WebRuntimeOptions>()
+            .Bind(configuration.GetSection(WebRuntimeOptions.SectionName))
+            .Validate(
+                WebRuntimeOptions.IsValid,
+                $"{WebRuntimeOptions.SectionName}:Targets entries need an Origin (and AlsoAllowed origins) of scheme, host and port only, and Secrets named in upper case, digits and underscores whose values use only letters, digits and . _ ~ @ -")
+            .ValidateOnStart();
+        services.AddSingleton<IWebRuntimeProvider, PlaywrightWebRuntimeProvider>();
 
         var agentLoopLimits = configuration.GetSection(AgentLoopLimitsOptions.SectionName).Get<AgentLoopLimitsOptions>()
             ?? new AgentLoopLimitsOptions();

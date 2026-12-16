@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using IronHive.Agent.Loop;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Momos.Host.Contracts;
@@ -111,6 +112,7 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
             _runtime,
             DeterministicAnalyzer(_runtime),
             new NoGitCredentials(),
+            new NoBrowser(),
             new NoSelfUpdate(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -219,13 +221,19 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
             throw new InvalidOperationException("An analysis request reached the agent loop.");
 
         public Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> CreateAsync(
-            AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId = null, CancellationToken cancellationToken = default) =>
+            AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId = null, IReadOnlyList<AIFunction>? browserTools = null, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("An analysis request reached the agent loop.");
     }
 
     private sealed class NoSelfUpdate : IWorkerSelfUpdater
     {
         public Task UpdateAsync(string? targetVersion, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class NoBrowser : IWebRuntimeProvider
+    {
+        public Task<IWebRuntimeSession?> OpenAsync(string deploymentUrl, CancellationToken cancellationToken) =>
+            Task.FromResult<IWebRuntimeSession?>(null);
     }
 
     private sealed class NoGitCredentials : IGitCredentialSource

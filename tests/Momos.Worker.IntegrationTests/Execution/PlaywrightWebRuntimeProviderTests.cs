@@ -1,0 +1,104 @@
+using System.Diagnostics;
+using System.Text;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Networks;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.IntegrationTests.Execution;
+
+/// <summary>Drives the real browser container against a page served on a network of the test's own.</summary>
+public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
+{
+    private const string Page = """
+        <!doctype html><title>Order desk</title>
+        <form onsubmit="event.preventDefault(); document.getElementById('said').textContent = 'length ' + document.getElementById('p').value.length">
+        <label>Password <input id="p" type="password"></label><button>Sign in</button></form><p id="said"></p>
+        """;
+
+    private readonly INetwork _network = new NetworkBuilder().Build();
+    private IContainer _site = null!;
+
+    public async Task InitializeAsync()
+    {
+        _site = new ContainerBuilder("nginx:1.29-alpine")
+            .WithNetwork(_network)
+            .WithNetworkAliases("orders", "elsewhere")
+            .WithResourceMapping(Encoding.UTF8.GetBytes(Page), FilePath.Of("/usr/share/nginx/html/index.html"))
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"))
+            .Build();
+        await _site.StartAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _site.DisposeAsync();
+        await _network.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ABrowserReadsTheTarget_FillsInASecretItDoesNotShow_AndIsGoneAfterwards()
+    {
+        const string secret = "Qa-1.x_y~z";
+        var provider = Provider(new WebTarget { Origin = "http://orders", Secrets = { ["SIGN_IN_PASSWORD"] = secret } });
+
+        string container;
+        await using (var session = await provider.OpenAsync("http://orders/", CancellationToken.None))
+        {
+            Assert.NotNull(session);
+            Assert.Equal(["SIGN_IN_PASSWORD"], session.SecretNames);
+            Assert.DoesNotContain(session.Tools, t => t.Name is "browser_run_code_unsafe" or "browser_take_screenshot");
+            container = Assert.Single(await ContainersAsync());
+
+            var opened = await CallAsync(session, "browser_navigate", new() { ["url"] = "http://orders/" });
+            Assert.Contains("Order desk", opened);
+
+            var page = await CallAsync(session, "browser_snapshot", []);
+            var field = System.Text.RegularExpressions.Regex.Match(page, @"textbox ""?Password.*?\[ref=(\w+)\]").Groups[1].Value;
+            Assert.NotEmpty(field);
+            var typed = await CallAsync(session, "browser_type",
+                new() { ["element"] = "Password", ["target"] = field, ["text"] = "SIGN_IN_PASSWORD", ["submit"] = true });
+            var after = await CallAsync(session, "browser_snapshot", []);
+            Assert.Contains($"length {secret.Length}", after);
+            Assert.DoesNotContain(secret, typed + after);
+
+            // Same server, an origin nobody listed.
+            var elsewhere = await CallAsync(session, "browser_navigate", new() { ["url"] = "http://elsewhere/" });
+            Assert.DoesNotContain("Order desk", elsewhere);
+        }
+
+        Assert.DoesNotContain(container, await ContainersAsync());
+    }
+
+    [Fact]
+    public async Task ABrowserThatCannotStart_IsAnEnvironmentFailure_AndLeavesNothingBehind()
+    {
+        var provider = Provider(new WebTarget { Origin = "http://orders" }, network: "no-such-network-" + Guid.NewGuid().ToString("N"));
+
+        var failure = await Assert.ThrowsAsync<RunFailedException>(() => provider.OpenAsync("http://orders/", CancellationToken.None));
+
+        Assert.Equal(FailureCause.Environment, FailureCauses.Of(failure));
+        Assert.Empty(await ContainersAsync());
+    }
+
+    private PlaywrightWebRuntimeProvider Provider(WebTarget target, string? network = null) =>
+        new(Options.Create(new WebRuntimeOptions { Targets = [target], Network = network ?? _network.Name }), NullLoggerFactory.Instance);
+
+    private static async Task<string> CallAsync(IWebRuntimeSession session, string tool, Dictionary<string, object?> arguments) =>
+        System.Text.RegularExpressions.Regex.Unescape(
+            (await session.Tools.Single(t => t.Name == tool).InvokeAsync(new AIFunctionArguments(arguments)))?.ToString() ?? string.Empty);
+
+    /// <summary>The browser containers there are, running or not. The tests of this class run one at a time.</summary>
+    private static async Task<string[]> ContainersAsync()
+    {
+        using var docker = Process.Start(new ProcessStartInfo(
+            "docker", ["ps", "--all", "--filter", "name=" + PlaywrightWebRuntimeProvider.ContainerPrefix, "--format", "{{.Names}}"])
+        { RedirectStandardOutput = true })!;
+        var names = await docker.StandardOutput.ReadToEndAsync();
+        await docker.WaitForExitAsync();
+        return names.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+}

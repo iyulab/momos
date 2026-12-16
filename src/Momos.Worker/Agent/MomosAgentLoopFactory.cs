@@ -56,13 +56,13 @@ public sealed class MomosAgentLoopFactory(
         // ISessionAwareAgentLoopFactory) — this factory owns this session's lifetime.
         var session = await executionRuntimeProvider.CreateSessionAsync(
             new ExecutionSessionRequest("native"), cancellationToken);
-        var (agentLoop, _, _) = await BuildAgentLoopAsync(options, session, projectId: null, cancellationToken);
+        var (agentLoop, _, _) = await BuildAgentLoopAsync(options, session, projectId: null, browserTools: null, cancellationToken);
         return new SessionScopedAgentLoop(agentLoop, executionRuntimeProvider, session);
     }
 
     public Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> CreateAsync(
-        AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId = null, CancellationToken cancellationToken = default) =>
-        BuildAgentLoopAsync(options, session, projectId, cancellationToken);
+        AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId = null, IReadOnlyList<AIFunction>? browserTools = null, CancellationToken cancellationToken = default) =>
+        BuildAgentLoopAsync(options, session, projectId, browserTools, cancellationToken);
 
     public async Task<IAgentLoop> CreateAnalysisLoopAsync(
         ExecutionSessionHandle session, Guid projectId, IReadOnlyList<AIFunction> proposalTools, string? model, string systemPrompt,
@@ -81,7 +81,7 @@ public sealed class MomosAgentLoopFactory(
     }
 
     private async Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> BuildAgentLoopAsync(
-        AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId, CancellationToken cancellationToken)
+        AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId, IReadOnlyList<AIFunction>? browserTools, CancellationToken cancellationToken)
     {
         var toolCalls = new ToolCallTraceSink();
         var findings = new FindingSink();
@@ -97,6 +97,7 @@ public sealed class MomosAgentLoopFactory(
                 new KnowledgeQueryTools(hostApiClient, id, toolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge));
         }
 
+        tools.AddRange((browserTools ?? []).Select(t => new TracedBrowserTool(t, toolCalls)));
         return (await BuildLoopAsync(options, tools, cancellationToken), findings, toolCalls);
     }
 

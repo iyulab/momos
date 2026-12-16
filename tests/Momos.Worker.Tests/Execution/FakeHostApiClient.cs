@@ -19,6 +19,8 @@ internal sealed class FakeHostApiClient(
     private int _claimCallCount;
     private readonly TaskCompletionSource _outcomeReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    public string? DeploymentUrl { get; init; }
+
     public List<SubmitReportRequest> SubmittedReports { get; } = [];
     public List<(Guid Id, string Reason, FailureCause Cause, IReadOnlyList<ToolCallPayload> ToolCalls)> SubmittedFailures { get; } = [];
     public List<(Guid Id, ProjectModelPayload Model)> SubmittedModels { get; } = [];
@@ -54,7 +56,7 @@ internal sealed class FakeHostApiClient(
     public Task<ProjectInfo> GetProjectAsync(Guid projectId, CancellationToken cancellationToken) =>
         getProjectThrows
             ? throw new InvalidOperationException("boom")
-            : Task.FromResult(new ProjectInfo(projectId, "acme", repositoryUrl, null, "purpose", "vision", "scope"));
+            : Task.FromResult(new ProjectInfo(projectId, "acme", repositoryUrl, DeploymentUrl, "purpose", "vision", "scope"));
 
     public Task SubmitReportAsync(Guid inspectionRequestId, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
