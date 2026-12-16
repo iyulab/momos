@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -128,6 +127,18 @@ public sealed class KnowledgeSchemaFileTests(MomosHostFactory factory) : IClassF
         await command.ExecuteNonQueryAsync();
     }
 
-    private static string SchemaFile([CallerFilePath] string thisFile = "") =>
-        Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "..", "scripts", "knowledge-schema.sql");
+    // Found from the build output and not from the source path: a CI build maps source paths to /_/.
+    private static string SchemaFile()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "scripts", "knowledge-schema.sql");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException($"No ancestor of '{AppContext.BaseDirectory}' contains 'scripts/knowledge-schema.sql'.");
+    }
 }
