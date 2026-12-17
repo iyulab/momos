@@ -9,6 +9,7 @@ using Momos.Worker.Agent;
 using Momos.Worker.Analysis;
 using Momos.Worker.Analysis.Synthesis;
 using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
 using HostClaimStatus = Momos.Host.Domain.ClaimStatus;
 using HostRequestStatus = Momos.Host.Domain.InspectionRequestStatus;
 
@@ -212,17 +213,11 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
     }
 
     /// <summary>An analysis never runs the agent loop; reaching it means the pull loop branched wrong.</summary>
-    private sealed class AnalysisMustNotRunTheAgent : ISessionAwareAgentLoopFactory
+    private sealed class AnalysisMustNotRunTheAgent : IInspector
     {
-        public Task<IAgentLoop> CreateAsync(CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("An analysis request reached the agent loop.");
-
-        public Task<IAgentLoop> CreateAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("An analysis request reached the agent loop.");
-
-        public Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> CreateAsync(
-            AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId = null, IReadOnlyList<AIFunction>? browserTools = null, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("An analysis request reached the agent loop.");
+        public Task InspectAsync(
+            ExecutionSessionHandle session, ProjectInfo project, string? focus, IWebRuntimeSession? browser, InspectionRecord record, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An analysis request reached the inspection.");
     }
 
     private sealed class NoSelfUpdate : IWorkerSelfUpdater

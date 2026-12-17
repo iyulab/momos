@@ -20,7 +20,7 @@ namespace Momos.Worker.Execution;
 /// </para>
 /// <para>
 /// <paramref name="outputs"/>, when set, gets every command's whole output, so that what a finding
-/// quotes can be checked against it.
+/// quotes can be checked against it. <paramref name="refuse"/> may answer a command instead of it being run.
 /// </para>
 /// </summary>
 public sealed class CodeExecutionTools(
@@ -29,7 +29,8 @@ public sealed class CodeExecutionTools(
     ToolCallTraceSink trace,
     ILogger<CodeExecutionTools> logger,
     int? maxOutputChars = null,
-    RunOutputLedger? outputs = null)
+    RunOutputLedger? outputs = null,
+    Func<CommandKind, string?>? refuse = null)
 {
     /// <summary>More characters than the note in a capped output takes.</summary>
     public const int TruncationNoteRoom = 400;
@@ -45,7 +46,16 @@ public sealed class CodeExecutionTools(
         [Description("Working directory relative to the session workspace root, if not the root itself.")] string? workingDirectory = null,
         CancellationToken cancellationToken = default)
     {
-        var argsJoined = string.Join(' ', args ?? []);
+        // A whole line in command is run as the line it is: refusing it only costs another round.
+        (command, args) = command.Trim().Any(char.IsWhiteSpace)
+            ? ("sh", args is null or [] ? ["-c", command] : ["-c", $"{command} \"$@\"", "sh", .. args])
+            : (command.Trim(), args ?? []);
+        if (refuse?.Invoke(CommandKinds.Of(command, args)) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var argsJoined = string.Join(' ', args);
         logger.LogInformation(
             "RunCommand: {Command} {Args} (cwd: {WorkingDirectory})",
             command, argsJoined, workingDirectory ?? "(workspace root)");
@@ -55,7 +65,7 @@ public sealed class CodeExecutionTools(
         {
             var result = await runtimeProvider.ExecuteAsync(
                 session,
-                new ExecutionCommand(command, args ?? [], workingDirectory),
+                new ExecutionCommand(command, args, workingDirectory),
                 cancellationToken);
 
             // Deliberately no output/error preview here — the inspected target is untrusted
@@ -70,7 +80,7 @@ public sealed class CodeExecutionTools(
                 command, result.Success, result.DurationMs);
             trace.Add(new ToolCallEntry(nameof(RunCommand), $"{command} {argsJoined}".TrimEnd(), result.Success, result.DurationMs));
 
-            outputs?.AddCommand(command, args ?? [], result.Output, result.Error);
+            outputs?.AddCommand(command, args, result.Output, result.Error);
 
             return Cap(result.Success
                 ? result.Output ?? string.Empty

@@ -1,0 +1,119 @@
+using System.Runtime.ExceptionServices;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Momos.Worker.Agent;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.Inspection;
+
+public interface IInspector
+{
+    /// <summary>Inspects the project checked out in <paramref name="session"/>; what it finds and does is in <paramref name="record"/>.</summary>
+    Task InspectAsync(
+        ExecutionSessionHandle session, ProjectInfo project, string? focus, IWebRuntimeSession? browser, InspectionRecord record, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Runs an inspection as separate conversations: a survey, then a pass per area that only writes down
+/// what may be wrong, then a pass per suspicion that has to try it. One long conversation reads until its
+/// budget is gone; here what the reading found is written down, and each try starts with its own allowance.
+/// <para>
+/// A suspicion nobody settled, and a pass that ended early, are entries in the trace: a report without
+/// findings must not read as if everything had been tried. A failed survey, or failed model calls in a
+/// run that found nothing, fail the inspection instead.
+/// </para>
+/// </summary>
+public sealed class Inspector(
+    IInspectionAgentLoopFactory loops,
+    IExecutionRuntimeProvider runtime,
+    IOptions<InspectionOptions> options,
+    TimeProvider time,
+    ILogger<Inspector> logger) : IInspector
+{
+    private const int MaxTitle = 200;
+
+    public async Task InspectAsync(
+        ExecutionSessionHandle session, ProjectInfo project, string? focus, IWebRuntimeSession? browser, InspectionRecord record, CancellationToken cancellationToken)
+    {
+        var o = options.Value;
+        var started = time.GetUtcNow();
+        var total = new TokenBudget(o.MaxTotalTokens);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(o.MaxDuration);
+        var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, logger);
+        var browserText = browser is null ? null : InspectionPrompts.Browser(project.DeploymentUrl!, browser.SecretNames);
+        Exception? failure = null;
+
+        var sources = new SourceExcerpts(runtime, session);
+        var survey = new SurveyTools(o.MaxAreas, sources);
+        var surveyed = await RunAsync("survey", survey.All(), InspectionPrompts.Survey(project, focus, o.MaxAreas, browserText),
+            o.MaxSurveyTokens, InspectionPrompts.SurveyWrapUp, o.ReadsBeforeNudge * 2, slice: o.MaxDuration / 3);
+        if (surveyed.ModelCallFailed is { } surveyFailure && survey.Areas.Count == 0)
+        {
+            ExceptionDispatchInfo.Throw(surveyFailure);
+        }
+
+        IReadOnlyList<InspectionArea> areas = survey.Areas.Count > 0
+            ? survey.Areas
+            : [new InspectionArea("The project as a whole", "not named — find what its users do first", project.Purpose)];
+
+        var found = new List<(int Rank, Suspicion Suspicion)>();
+        for (var i = 0; i < areas.Count; i++)
+        {
+            var earlier = found.ConvertAll(f => f.Suspicion);
+            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, string.IsNullOrEmpty(project.RepositoryUrl) ? null : sources);
+            // The areas together get half of the time that is left; trying what they found gets the other half.
+            await RunAsync($"area: {areas[i].Name}", tools.All(),
+                InspectionPrompts.Area(project, focus, areas[i], survey.Setup, earlier, o.MaxSuspicionsPerArea, browserText),
+                o.MaxAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)));
+            found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
+        }
+
+        // The first of every area before the second of any: if something is cut, it is what each area ranked last.
+        var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion).ToList();
+        for (var i = 0; i < suspicions.Count; i++)
+        {
+            var tools = new CheckTools(record.Findings, record.Outputs);
+            record.RefuseCommand = tools.RefuseCommand;
+            var checkedFrom = time.GetUtcNow();
+            var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
+            await RunAsync($"check: {title}", tools.All(), InspectionPrompts.Check(project, suspicions[i], survey.Setup, record.Findings.Findings, browserText),
+                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / (suspicions.Count - i));
+            logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
+            record.ToolCalls.Add(new ToolCallEntry(
+                $"Suspicion{tools.Outcome}", title, tools.Outcome is SuspicionOutcome.Confirmed or SuspicionOutcome.Dropped or SuspicionOutcome.AlreadyReported, (int)(time.GetUtcNow() - checkedFrom).TotalMilliseconds));
+        }
+
+        logger.LogInformation(
+            "Inspection passes covered {Areas} area(s) and tried {Suspicions} suspicion(s): {Findings} finding(s), {Tokens} token(s) used",
+            areas.Count, suspicions.Count, record.Findings.Findings.Count, total.Used);
+        if (failure is not null && record.Findings.Findings.Count == 0)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
+
+        TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
+
+        async Task<PassOutcome> RunAsync(
+            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice)
+        {
+            var passStarted = time.GetUtcNow();
+            var budget = new TokenBudget(tokens, total);
+            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp));
+            var outcome = await runner.RunAsync(
+                token => loops.CreateInspectionLoopAsync(session, project.Id, tools, browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
+                prompt, new PassLimits(budget, slice));
+            logger.LogInformation(
+                "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s); tool calls: {Calls}",
+                pass, outcome.Failure ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, monitor.Summary());
+            if (outcome.Failure is { } reason)
+            {
+                failure ??= outcome.ModelCallFailed;
+                record.ToolCalls.Add(new ToolCallEntry("PassEndedEarly", $"{pass} — {reason}", Success: false, (int)(time.GetUtcNow() - passStarted).TotalMilliseconds));
+            }
+
+            return outcome;
+        }
+    }
+}

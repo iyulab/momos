@@ -22,27 +22,34 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     private const int MaxKeptChars = 1_000_000;
     private const int MaxSource = 2_000;
 
-    private static readonly HashSet<string> Readers = new(StringComparer.Ordinal)
-    {
-        "awk", "basename", "cat", "cd", "cut", "diff", "dirname", "du", "echo", "egrep", "fgrep", "file", "find", "git", "grep", "head",
-        "less", "ls", "more", "nl", "printf", "pwd", "rg", "sed", "sort", "stat", "tail", "tr", "tree", "true", "uniq", "wc", "which", "xargs",
-    };
-
     private readonly List<Entry> _entries = [];
     private readonly List<string> _typed = [];
 
     private sealed record Entry(string Source, string Output, bool IsCommand, bool OnlyReads);
 
+    /// <summary>Calls so far that may have run the project: commands other than reading, writing files and building, and browser calls.</summary>
+    public int Runs { get; private set; }
+
+    /// <summary>Commands that only read since the last one that did anything else.</summary>
+    public int ReadsInARow { get; private set; }
+
     public void AddCommand(string command, IReadOnlyList<string> args, string? output, string? error)
     {
         var line = args.Count == 0 ? command : $"{command} {string.Join(' ', args)}";
         _typed.Add(Normalize(line));
-        _entries.Add(new Entry(Clip(line), Normalize(Keep($"{error}\n{output}")), IsCommand: true, OnlyReads(command, args)));
+        var kind = CommandKinds.Of(command, args);
+        Runs += kind == CommandKind.Runs ? 1 : 0;
+        ReadsInARow = kind == CommandKind.Reads ? ReadsInARow + 1 : 0;
+        _entries.Add(new Entry(Clip(line), Normalize(Keep($"{error}\n{output}")), IsCommand: true, kind <= CommandKind.Writes));
     }
 
     /// <summary>Records what a browser showed. A page's text may well be in the repository too; that it was on the screen is what counts.</summary>
-    public void AddBrowserCall(string tool, string summary, string output) =>
+    public void AddBrowserCall(string tool, string summary, string output)
+    {
+        Runs++;
+        ReadsInARow = 0;
         _entries.Add(new Entry(Clip($"{tool} {summary}".TrimEnd()), Normalize(Keep(output)), IsCommand: false, OnlyReads: false));
+    }
 
     /// <summary>The call that returned <paramref name="quote"/>, or why the quote does not support a finding.</summary>
     public async Task<(QuotedOutput? Found, string? Problem)> FindAsync(string quote, CancellationToken cancellationToken = default)
@@ -113,23 +120,6 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         return parts;
     }
 
-    private static bool OnlyReads(string command, IReadOnlyList<string> args)
-    {
-        var program = Program(command);
-        if (program is not ("sh" or "bash"))
-        {
-            return Readers.Contains(program);
-        }
-
-        var script = args.Count > 1 && args[0].StartsWith('-') && args[0].EndsWith('c') ? args[1] : null;
-        return script is not null && Separators().Split(script)
-            .Select(s => Assignments().Replace(s.Trim(), string.Empty).Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries))
-            .Where(words => words.Length > 0)
-            .All(words => Readers.Contains(Program(words[0])));
-    }
-
-    private static string Program(string path) => path[(path.LastIndexOf('/') + 1)..];
-
     private static string Normalize(string text) => Whitespace().Replace(text, " ").Trim();
 
     private static string Keep(string output) => output.Length <= MaxKeptChars ? output : output[^MaxKeptChars..];
@@ -138,12 +128,6 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
-
-    [GeneratedRegex(@"\|\||&&|[;|\n]")]
-    private static partial Regex Separators();
-
-    [GeneratedRegex(@"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+")]
-    private static partial Regex Assignments();
 
     [GeneratedRegex(@"^Command failed after \d+ms: ")]
     private static partial Regex FailurePrefix();

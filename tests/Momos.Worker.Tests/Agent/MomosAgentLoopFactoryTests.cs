@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Momos.Worker.Agent;
 using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
 using Momos.Worker.Tests.Execution;
 
 namespace Momos.Worker.Tests.Agent;
@@ -112,14 +113,13 @@ public class MomosAgentLoopFactoryTests
     /// </summary>
     /// <summary>
     /// Mirrors <see cref="RunAsync_TheChatClientActuallyReceivesTheCodeExecutionTool"/> for the
-    /// knowledge-query tool: proves that passing a non-null <c>projectId</c> to the
-    /// session-aware <c>CreateAsync</c> overload actually gets <c>KnowledgeQueryTools</c> onto
+    /// knowledge-query tool: proves that an inspection loop actually gets <c>KnowledgeQueryTools</c> onto
     /// the chat client's tool list, not just into <c>AgentOptions.Tools</c> where a keyword-based
     /// retriever could silently drop it (see <c>ToolRetrievalOptions.AlwaysInclude</c> in
     /// <see cref="MomosAgentLoopFactory"/>).
     /// </summary>
     [Fact]
-    public async Task CreateAsync_WithProjectId_GivesTheChatClientTheKnowledgeQueryTool()
+    public async Task AnInspectionLoop_GivesTheChatClientTheKnowledgeQueryTool()
     {
         var services = new ServiceCollection();
         var chatClientProvider = new FakeChatClientProvider("hi");
@@ -129,10 +129,11 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine();
         var provider = services.BuildServiceProvider();
-        var factory = provider.GetRequiredService<ISessionAwareAgentLoopFactory>();
+        var factory = provider.GetRequiredService<IInspectionAgentLoopFactory>();
         var session = new ExecutionSessionHandle("test-session");
 
-        var (agentLoop, _, _) = await factory.CreateAsync(new AgentLoopFactoryOptions(), session, projectId: Guid.NewGuid());
+        var agentLoop = await factory.CreateInspectionLoopAsync(session, Guid.NewGuid(), [], [], "Test it.", new PassToolMonitor(6),
+            new InspectionRecord(new FakeExecutionRuntimeProvider(), session), CancellationToken.None);
         await agentLoop.RunAsync("look for problems in this repository");
 
         var tools = chatClientProvider.LastClient?.LastOptions?.Tools;
@@ -420,10 +421,12 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine(new AgentLoopLimitsOptions { MaxIterationsPerRequest = maxRounds });
 
-        var (loop, _, toolCalls) = await services.BuildServiceProvider().GetRequiredService<ISessionAwareAgentLoopFactory>()
-            .CreateAsync(new AgentLoopFactoryOptions(), new ExecutionSessionHandle("s"));
+        var session = new ExecutionSessionHandle("s");
+        var record = new InspectionRecord(new FakeExecutionRuntimeProvider(), session);
+        var loop = await services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>()
+            .CreateInspectionLoopAsync(session, Guid.NewGuid(), [], [], "Test it.", new PassToolMonitor(6), record, CancellationToken.None);
         await loop.RunAsync("look for problems in this repository");
 
-        Assert.Equal(expected, toolCalls.Calls.Any(c => c.Tool == "RoundLimit" && !c.Success));
+        Assert.Equal(expected, record.ToolCalls.Calls.Any(c => c.Tool == "RoundLimit" && !c.Success));
     }
 }

@@ -1,0 +1,50 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.Inspection;
+
+/// <summary>Reads what one pass points the next one at, so that the next one starts with it instead of looking for it again.</summary>
+public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session)
+{
+    private const int LinesAround = 15;
+    private const int MaxLines = 120;
+    private const int MaxChars = 6_000;
+
+    /// <summary>A file of the checked-out commit, the cited lines with some around them; null when there is no such file.</summary>
+    public async Task<string?> ReadAsync(string file, string? lines, CancellationToken cancellationToken)
+    {
+        if (await ContentAsync("git", ["show", $"HEAD:{Relative(file)}"], cancellationToken) is not { } content)
+        {
+            return null;
+        }
+
+        var all = content.Split('\n');
+        var (first, last) = Range(lines) is { } range && range.First <= all.Length ? range : (1, 1);
+        var from = Math.Max(1, first - LinesAround);
+        var to = Math.Min(Math.Min(all.Length, Math.Max(last, first) + LinesAround), from + MaxLines - 1);
+        return Cap(string.Join('\n', all[(from - 1)..to].Select((l, i) => string.Create(CultureInfo.InvariantCulture, $"{from + i}: {l}"))));
+    }
+
+    /// <summary>A file as it is in the sandbox now — one a tester wrote; null when there is none.</summary>
+    public async Task<string?> ReadWrittenAsync(string file, CancellationToken cancellationToken) =>
+        await ContentAsync("cat", ["--", Relative(file)], cancellationToken) is { } content ? Cap(content) : null;
+
+    private async Task<string?> ContentAsync(string command, string[] args, CancellationToken cancellationToken)
+    {
+        var result = await runtime.ExecuteAsync(session, new ExecutionCommand(command, args), cancellationToken);
+        return result.Success ? result.Output : null;
+    }
+
+    private static string Relative(string file) => file.Trim().StartsWith("./", StringComparison.Ordinal) ? file.Trim()[2..] : file.Trim();
+
+    private static string Cap(string text) => text.Length <= MaxChars ? text : text[..MaxChars] + "\n[cut here]";
+
+    private static (int First, int Last)? Range(string? lines) =>
+        lines is not null && LineRange().Match(lines) is { Success: true } m && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var first)
+            ? (first, int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var last) ? last : first)
+            : null;
+
+    [GeneratedRegex(@"(\d+)(?:\s*-\s*L?(\d+))?")]
+    private static partial Regex LineRange();
+}

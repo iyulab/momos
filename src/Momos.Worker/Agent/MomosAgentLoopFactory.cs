@@ -6,6 +6,7 @@ using IronHive.Agent.Tracking;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
 
 namespace Momos.Worker.Agent;
 
@@ -16,22 +17,12 @@ namespace Momos.Worker.Agent;
 /// <see cref="IErrorRecoveryService"/>) via <c>AddIronHiveAgent()</c> but leaves
 /// the top-level factory and chat-client resolution to the consumer.
 ///
-/// Also composes the code-execution and finding-reporting tools — every loop this
-/// factory builds gets two native
-/// <see cref="AIFunctionFactory.Create(System.Delegate)"/>-wrapped tools: one bound to a
-/// code-beaker session (one per inspection request), one accumulating
-/// into a <see cref="FindingSink"/> the caller reads back after the run. Actual tool
-/// invocation depends on the chat client resolved by <c>chatClients</c> being wrapped
-/// with <c>UseFunctionInvocation()</c> (see
-/// <see cref="Momos.Worker.ServiceCollectionExtensions.AddIronHiveAgentEngine"/>) —
-/// <c>IAgentLoop.RunAsync</c> itself never invokes a requested tool call.
-/// <see cref="PullExecutionBackgroundService"/> needs the session to exist before the
-/// loop does (to check out the target repo into its workspace first), so it creates and
-/// owns that session itself and calls the <see cref="ISessionAwareAgentLoopFactory"/>
-/// overload; <see cref="CreateAsync(AgentLoopFactoryOptions,CancellationToken)"/> stays
-/// available for callers with no repo to check out, opening and owning its own session.
-/// Analysis passes get their loop from <see cref="CreateAnalysisLoopAsync"/>: the same command
-/// and knowledge tools, the caller's proposal tools, and no finding tool.
+/// Every loop it builds gets a command tool bound to an execution session. The inspection and analysis
+/// passes run against a session their caller owns (the repository is checked out into it before the first
+/// pass) and add their own tools; <see cref="CreateAsync(AgentLoopFactoryOptions,CancellationToken)"/>
+/// opens and owns one for a caller with no repository. A requested tool call is only ever invoked by the
+/// chat client's <c>UseFunctionInvocation()</c> (see
+/// <see cref="Momos.Worker.ServiceCollectionExtensions.AddIronHiveAgentEngine"/>).
 /// </summary>
 public sealed class MomosAgentLoopFactory(
     MomosChatClientFactory chatClients,
@@ -42,7 +33,7 @@ public sealed class MomosAgentLoopFactory(
     IToolRetriever toolRetriever,
     IExecutionRuntimeProvider executionRuntimeProvider,
     IHostApiClient hostApiClient,
-    ILoggerFactory loggerFactory) : ISessionAwareAgentLoopFactory, IAnalysisAgentLoopFactory
+    ILoggerFactory loggerFactory) : IAgentLoopFactory, IInspectionAgentLoopFactory, IAnalysisAgentLoopFactory
 {
     public Task<IAgentLoop> CreateAsync(CancellationToken cancellationToken = default) =>
         CreateAsync(new AgentLoopFactoryOptions(), cancellationToken);
@@ -53,16 +44,18 @@ public sealed class MomosAgentLoopFactory(
         // NativeProcessRuntime's catch-all environment covers it without inventing a
         // result we can't observe.
         // Only reached by a caller with no repo to check out first (see
-        // ISessionAwareAgentLoopFactory) — this factory owns this session's lifetime.
+        // IInspectionAgentLoopFactory) — this factory owns this session's lifetime.
         var session = await executionRuntimeProvider.CreateSessionAsync(
             new ExecutionSessionRequest("native"), cancellationToken);
-        var (agentLoop, _, _) = await BuildAgentLoopAsync(options, session, projectId: null, browserTools: null, cancellationToken);
+        var context = InspectionContext();
+        var agentLoop = await BuildLoopAsync(
+            options,
+            [AIFunctionFactory.Create(new CodeExecutionTools(
+                executionRuntimeProvider, session, new ToolCallTraceSink(), loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars).RunCommand)],
+            context,
+            cancellationToken);
         return new SessionScopedAgentLoop(agentLoop, executionRuntimeProvider, session);
     }
-
-    public Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> CreateAsync(
-        AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId = null, IReadOnlyList<AIFunction>? browserTools = null, CancellationToken cancellationToken = default) =>
-        BuildAgentLoopAsync(options, session, projectId, browserTools, cancellationToken);
 
     public async Task<IAgentLoop> CreateAnalysisLoopAsync(
         ExecutionSessionHandle session, Guid projectId, IReadOnlyList<AIFunction> proposalTools, string? model, string systemPrompt,
@@ -80,28 +73,25 @@ public sealed class MomosAgentLoopFactory(
         return await BuildLoopAsync(new AgentLoopFactoryOptions { Model = model, SystemPrompt = systemPrompt }, monitor.Watch(tools), context, cancellationToken);
     }
 
-    private async Task<(IAgentLoop Loop, FindingSink Findings, ToolCallTraceSink ToolCalls)> BuildAgentLoopAsync(
-        AgentLoopFactoryOptions options, ExecutionSessionHandle session, Guid? projectId, IReadOnlyList<AIFunction>? browserTools, CancellationToken cancellationToken)
+    public async Task<IAgentLoop> CreateInspectionLoopAsync(
+        ExecutionSessionHandle session, Guid projectId, IReadOnlyList<AIFunction> passTools, IReadOnlyList<AIFunction> browserTools, string systemPrompt,
+        PassToolMonitor monitor, InspectionRecord record, CancellationToken cancellationToken)
     {
-        var toolCalls = new ToolCallTraceSink();
-        var findings = new FindingSink();
-        var outputs = new RunOutputLedger(executionRuntimeProvider, session);
-        var context = new AgentContextOptions(limits.MaxCommandOutputChars, limits.MaxContextTokens, limits.ProtectedToolTokens);
+        var context = InspectionContext();
         var tools = new List<AIFunction>
         {
             AIFunctionFactory.Create(
-                new CodeExecutionTools(executionRuntimeProvider, session, toolCalls, loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars, outputs).RunCommand),
-            AIFunctionFactory.Create(new FindingReportingTools(findings, outputs).ReportFinding),
+                new CodeExecutionTools(executionRuntimeProvider, session, record.ToolCalls, loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars, record.Outputs,
+                    kind => record.RefuseCommand?.Invoke(kind)).RunCommand),
+            AIFunctionFactory.Create(
+                new KnowledgeQueryTools(hostApiClient, projectId, record.ToolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge),
         };
-        if (projectId is { } id)
-        {
-            tools.Add(AIFunctionFactory.Create(
-                new KnowledgeQueryTools(hostApiClient, id, toolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge));
-        }
-
-        tools.AddRange((browserTools ?? []).Select(t => new TracedBrowserTool(t, toolCalls, outputs)));
-        return (await BuildLoopAsync(options, tools, context, cancellationToken, toolCalls), findings, toolCalls);
+        tools.AddRange(passTools);
+        tools.AddRange(browserTools.Select(t => new TracedBrowserTool(t, record.ToolCalls, record.Outputs)));
+        return await BuildLoopAsync(new AgentLoopFactoryOptions { SystemPrompt = systemPrompt }, monitor.Watch(tools), context, cancellationToken, record.ToolCalls);
     }
+
+    private AgentContextOptions InspectionContext() => new(limits.MaxCommandOutputChars, limits.MaxContextTokens, limits.ProtectedToolTokens);
 
     private async Task<IAgentLoop> BuildLoopAsync(
         AgentLoopFactoryOptions options, IReadOnlyList<AIFunction> tools, AgentContextOptions context, CancellationToken cancellationToken,

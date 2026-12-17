@@ -19,6 +19,7 @@ using Momos.Worker.Agent;
 using Momos.Worker.Analysis;
 using Momos.Worker.Analysis.Synthesis;
 using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
 using Momos.Worker.SelfUpdate;
 using YEnclave;
 using YEnclave.Client;
@@ -83,6 +84,13 @@ public static class ServiceCollectionExtensions
         }
 
         services.AddIronHiveAgentEngine(agentLoopLimits);
+
+        services
+            .AddOptions<InspectionOptions>()
+            .Bind(configuration.GetSection(InspectionOptions.SectionName))
+            .Validate(InspectionOptions.IsValid, $"{InspectionOptions.SectionName} values must all be greater than zero")
+            .ValidateOnStart();
+        services.AddSingleton<IInspector, Inspector>();
 
         services
             .AddOptions<HostClientOptions>()
@@ -238,7 +246,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => sp.GetRequiredService<MomosChatClientFactory>().For(toolRoundContext: null));
         services.AddSingleton<MomosAgentLoopFactory>();
         services.AddSingleton<IAgentLoopFactory>(sp => sp.GetRequiredService<MomosAgentLoopFactory>());
-        services.AddSingleton<ISessionAwareAgentLoopFactory>(sp => sp.GetRequiredService<MomosAgentLoopFactory>());
+        services.AddSingleton<IInspectionAgentLoopFactory>(sp => sp.GetRequiredService<MomosAgentLoopFactory>());
         services.AddSingleton<IAnalysisAgentLoopFactory>(sp => sp.GetRequiredService<MomosAgentLoopFactory>());
 
         return services;

@@ -1,0 +1,273 @@
+using IronHive.Agent.Providers;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Momos.Worker.Agent;
+using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
+using Momos.Worker.Tests.Agent;
+using Momos.Worker.Tests.Execution;
+
+namespace Momos.Worker.Tests.Inspection;
+
+public sealed class InspectorTests
+{
+    private static readonly ProjectInfo Project = new(Guid.NewGuid(), "acme", "https://example.invalid/acme.git", null, "Take orders.", "Reliable.", "The shop.");
+
+    private readonly FakeExecutionRuntimeProvider _runtime = new()
+    {
+        // "dotnet test" fails with an outcome; git grep finds nothing in the repository.
+        Respond = c => c is { Name: "git", Args: ["show", ..] } || c.Name == "cat"
+            ? new ExecutionCommandResult(true, "class Order\n{\n    Submit();\n}", null, 1)
+            : c.Name == "git"
+            ? new ExecutionCommandResult(false, null, "exit code 1", 1)
+            : new ExecutionCommandResult(false, "Expected: 400\nActual: 200", "exit code 1", 1),
+    };
+
+    private static ChatResponse Call(string tool, Dictionary<string, object?> args, long tokens = 10) =>
+        new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent(Guid.NewGuid().ToString("N"), tool, args)]))
+        {
+            Usage = new UsageDetails { TotalTokenCount = tokens },
+        };
+
+    private static ChatResponse Done() => new(new ChatMessage(ChatRole.Assistant, "done"));
+
+    private static FakeChatClient Pass(params ChatResponse[] turns) => new(turns, Done());
+
+    private static ChatResponse Setup(string notes) => Call("RecordSetup", new() { ["notes"] = notes, ["exampleTest"] = "tests/ExampleTest.cs" });
+
+    private static ChatResponse Area(string name) =>
+        Call("ProposeArea", new() { ["name"] = name, ["files"] = $"{name}.cs", ["expectedBehavior"] = "it works" });
+
+    private static ChatResponse Suspect(string title) =>
+        Call("ProposeSuspicion", new() { ["title"] = title, ["file"] = "Order.cs", ["lines"] = "3", ["trigger"] = "no items", ["expected"] = "400" });
+
+    private static ChatResponse Try() => Call("RunCommand", new() { ["command"] = "dotnet", ["args"] = new[] { "test" } });
+
+    private static ChatResponse Report(string output = "Expected: 400\nActual: 200") => Call("ReportFinding", new()
+    {
+        ["category"] = FindingCategory.FunctionalDefect,
+        ["description"] = "An empty order is accepted",
+        ["steps"] = "Send one",
+        ["output"] = output,
+    });
+
+    private static ChatResponse Read() => Call("RunCommand", new() { ["command"] = "cat", ["args"] = new[] { "Order.cs" } });
+
+    private static ChatResponse Drop() => Call("DropSuspicion", new() { ["reason"] = "It answered 400." });
+
+    private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
+        services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddSingleton<IExecutionRuntimeProvider>(_runtime);
+        services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
+        services.AddIronHiveAgentEngine();
+        var inspector = new Inspector(
+            services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>(), _runtime,
+            Options.Create(options ?? new InspectionOptions()), TimeProvider.System, NullLogger<Inspector>.Instance);
+        var session = new ExecutionSessionHandle("s");
+        var record = new InspectionRecord(_runtime, session);
+        await inspector.InspectAsync(session, Project, "orders first", browser: null, record, CancellationToken.None);
+        return record;
+    }
+
+    private static string Prompt(FakeChatClient pass) => string.Join('\n', pass.LastMessages!.Where(m => m.Role == ChatRole.User).Select(m => m.Text));
+
+    private static string[] Outcomes(InspectionRecord record) =>
+        [.. record.ToolCalls.Calls.Where(c => c.Tool.StartsWith("Suspicion", StringComparison.Ordinal)).Select(c => $"{c.Tool} {c.Summary} {c.Success}")];
+
+    [Fact]
+    public async Task EachSuspicion_IsTriedInItsOwnPass_WithWhatTheEarlierOnesLearned()
+    {
+        var survey = Pass(Setup("dotnet test --filter X"), Area("ordering"));
+        var area = Pass(Suspect("empty order"), Suspect("late order"));
+        var first = Pass(Try(), Report());
+        var second = Pass(Try(), Drop());
+
+        var record = await InspectAsync(null, survey, area, first, second);
+
+        Assert.Equal("An empty order is accepted", Assert.Single(record.Findings.Findings).Description);
+        Assert.Equal(["SuspicionConfirmed empty order True", "SuspicionDropped late order True"], Outcomes(record));
+        Assert.Contains("orders first", Prompt(survey));
+        Assert.Contains("ordering.cs", Prompt(area));
+        Assert.Contains("dotnet test --filter X", Prompt(first));
+        Assert.Contains("tests/ExampleTest.cs\nclass Order", Prompt(first));
+        Assert.Contains("3:     Submit();", Prompt(first));
+        Assert.Contains("Suspected: empty order", Prompt(first));
+        Assert.DoesNotContain("Suspected: empty order", Prompt(second));
+    }
+
+    [Fact]
+    public async Task OnlyThePassThatTriesSomething_CanReport()
+    {
+        var survey = Pass(Area("ordering"));
+        var area = Pass(Suspect("empty order"));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, survey, area, check);
+
+        Assert.DoesNotContain(survey.LastOptions!.Tools!, t => t.Name == "ReportFinding");
+        Assert.DoesNotContain(area.LastOptions!.Tools!, t => t.Name == "ReportFinding");
+        Assert.Contains(check.LastOptions!.Tools!, t => t.Name == "ReportFinding");
+        Assert.DoesNotContain(check.LastOptions!.Tools!, t => t.Name == "ProposeSuspicion");
+    }
+
+    [Fact]
+    public async Task ASuspicionNobodySettled_IsInTheTrace()
+    {
+        var record = await InspectAsync(null, Pass(Area("ordering")), Pass(Suspect("empty order")), Pass(Try(), Report("Code inspection reveals it is accepted")));
+
+        Assert.Empty(record.Findings.Findings);
+        Assert.Equal(["SuspicionUnsettled empty order False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASuspicionThatWasOnlyReadAbout_IsNotDropped()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Read(), Drop()));
+
+        Assert.Equal(["SuspicionUnsettled a1 False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASuspicionThatCannotBeRun_IsNotSettled()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")),
+            Pass(Try(), Call("DropSuspicion", new() { ["reason"] = "Needs a phone.", ["cannotBeRun"] = true })));
+
+        Assert.Equal(["SuspicionNotRunnable a1 False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASuspicionNobodyTried_CannotBeCalledUnrunnable()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")),
+            Pass(Read(), Call("DropSuspicion", new() { ["reason"] = "Needs a database.", ["cannotBeRun"] = true })));
+
+        Assert.Equal(["SuspicionUnsettled a1 False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task TheSameOutput_IsNotReportedTwice()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Report()), Pass(Report()));
+
+        Assert.Single(record.Findings.Findings);
+        Assert.Equal(["SuspicionConfirmed a1 True", "SuspicionUnsettled a2 False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASuspicionThatIsAlreadyAFinding_IsNotTriedAgain()
+    {
+        var second = Pass(Call("DropSuspicion", new() { ["reason"] = "Same as the first.", ["sameAsFinding"] = 1 }));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Report()), second);
+
+        Assert.Contains("1. An empty order is accepted", Prompt(second));
+        Assert.Equal(["SuspicionConfirmed a1 True", "SuspicionAlreadyReported a2 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task WithNothingReported_ASuspicionCannotBeAlreadyReported()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")),
+            Pass(Call("DropSuspicion", new() { ["reason"] = "Known.", ["sameAsFinding"] = 1 })));
+
+        Assert.Equal(["SuspicionUnsettled a1 False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASuspicionCanOnlyBeTheSameAsAFindingOfThisInspection()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Report()),
+            Pass(Call("DropSuspicion", new() { ["reason"] = "In the knowledge from last week.", ["sameAsFinding"] = 2 })));
+
+        Assert.Equal(["SuspicionConfirmed a1 True", "SuspicionUnsettled a2 False"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ATesterWhoOnlyReads_IsStoppedReading_UntilSomethingRuns()
+    {
+        var check = Pass([.. Enumerable.Range(0, 12).Select(_ => Read()), Try(), Read(), Drop()]);
+
+        await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), check);
+
+        Assert.Equal(11, _runtime.ExecutedCommands.Count(c => c.Command is { Name: "cat", Args: ["Order.cs"] }));
+    }
+
+    [Fact]
+    public async Task ASuspicionAboutAFileThatIsNotThere_IsNotWrittenDown()
+    {
+        _runtime.Respond = _ => new ExecutionCommandResult(false, null, "exit code 128", 1);
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Try(), Drop()));
+
+        Assert.Empty(Outcomes(record));
+    }
+
+    [Fact]
+    public async Task WhatEachAreaRankedFirst_IsTriedFirst()
+    {
+        var record = await InspectAsync(null,
+            Pass(Area("a"), Area("b")), Pass(Suspect("a1"), Suspect("a2")), Pass(Suspect("b1")), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped a1 True", "SuspicionDropped b1 True", "SuspicionDropped a2 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASurveyThatNamesNothing_LeavesTheWholeProjectAsTheArea()
+    {
+        var area = Pass(Suspect("empty order"));
+
+        var record = await InspectAsync(null, Pass(), area, Pass(Try(), Drop()));
+
+        Assert.Contains("The project as a whole", Prompt(area));
+        Assert.Single(Outcomes(record));
+    }
+
+    [Fact]
+    public async Task LimitsOnAreasAndSuspicions_AreKept()
+    {
+        var record = await InspectAsync(new InspectionOptions { MaxAreas = 1, MaxSuspicionsPerArea = 1 },
+            Pass(Area("a"), Area("b")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task APassCutByItsBudget_KeepsWhatItWroteDown_AndSaysItWasCut()
+    {
+        var record = await InspectAsync(new InspectionOptions { MaxAreaTokens = 100 },
+            Pass(Area("a")), Pass(Call("ProposeSuspicion", new() { ["title"] = "a1", ["file"] = "Order.cs", ["lines"] = "1", ["trigger"] = "y", ["expected"] = "z" }, tokens: 500), Suspect("a2")),
+            Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
+        var cut = Assert.Single(record.ToolCalls.Calls, c => c.Tool == "PassEndedEarly");
+        Assert.Equal("area: a — token budget reached", cut.Summary);
+        Assert.False(cut.Success);
+    }
+
+    [Fact]
+    public async Task FailedModelCalls_FailARunThatFoundNothing()
+    {
+        var down = new HttpRequestException("endpoint down");
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => InspectAsync(null, new FakeChatClient([], down)));
+        await Assert.ThrowsAsync<HttpRequestException>(() => InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), new FakeChatClient([], down)));
+    }
+
+    [Fact]
+    public async Task FailedModelCalls_DoNotCostWhatWasAlreadyFound()
+    {
+        var record = await InspectAsync(null,
+            Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Report()), new FakeChatClient([], new HttpRequestException("endpoint down")));
+
+        Assert.Single(record.Findings.Findings);
+        Assert.Contains(record.ToolCalls.Calls, c => c.Tool == "PassEndedEarly" && !c.Success);
+        Assert.Contains("SuspicionUnsettled a2 False", Outcomes(record));
+    }
+}

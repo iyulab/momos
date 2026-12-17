@@ -11,6 +11,9 @@ namespace Momos.Worker.Execution;
 /// </summary>
 public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outputs)
 {
+    /// <summary>How many calls were answered with a rejection.</summary>
+    public int Refused { get; private set; }
+
     [Description(
         "Report one concrete finding (a functional defect or a UX inconsistency) you reproduced " +
         "in this run with RunCommand or the browser tools. The quoted output is checked: it must be " +
@@ -25,16 +28,25 @@ public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outp
     {
         if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(steps))
         {
+            Refused++;
             return "Rejected: Description and Steps must not be empty.";
         }
 
         var (found, problem) = await outputs.FindAsync(output ?? string.Empty, cancellationToken);
         if (found is null)
         {
+            Refused++;
             return $"Rejected: {problem}";
         }
 
-        sink.Add(new FindingPayload(category, description.Trim(), $"{steps.Trim()}\n\n$ {found.Source}\n{found.Quote}"));
+        var shown = $"\n\n$ {found.Source}\n{found.Quote}";
+        if (sink.Findings.Any(f => f.Evidence.EndsWith(shown, StringComparison.Ordinal)))
+        {
+            Refused++;
+            return "Rejected: a finding with this same output is already reported. If it is the same defect, it needs no second finding.";
+        }
+
+        sink.Add(new FindingPayload(category, description.Trim(), $"{steps.Trim()}{shown}"));
         return "Recorded.";
     }
 }

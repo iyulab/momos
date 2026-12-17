@@ -9,6 +9,7 @@ using Momos.Worker.Agent;
 using Momos.Worker.Analysis;
 using Momos.Worker.Analysis.Synthesis;
 using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
 using Momos.Worker.Tests.Agent;
 
 namespace Momos.Worker.Tests.Execution;
@@ -31,10 +32,10 @@ public sealed class PullExecutionBackgroundServiceTests
         IExecutionRuntimeProvider runtime, IGitCredentialSource credentials, ILogger<SandboxCloneCheckout>? logger = null) =>
         new(runtime, credentials, logger ?? NullLogger<SandboxCloneCheckout>.Instance);
 
-    private static (ISessionAwareAgentLoopFactory Factory, FakeExecutionRuntimeProvider ExecutionProvider) BuildFakeAgentLoopFactory(string reply) =>
-        BuildFakeAgentLoopFactory(new FakeChatClientProvider(reply));
+    private static (IInspector Inspector, FakeExecutionRuntimeProvider ExecutionProvider) BuildInspector(string reply) =>
+        BuildInspector(new FakeChatClientProvider(reply));
 
-    private static (ISessionAwareAgentLoopFactory Factory, FakeExecutionRuntimeProvider ExecutionProvider) BuildFakeAgentLoopFactory(
+    private static (IInspector Inspector, FakeExecutionRuntimeProvider ExecutionProvider) BuildInspector(
         IChatClientProvider chatClientProvider, IHostApiClient? hostApiClient = null)
     {
         var services = new ServiceCollection();
@@ -43,13 +44,15 @@ public sealed class PullExecutionBackgroundServiceTests
         var executionProvider = new FakeExecutionRuntimeProvider();
         services.AddSingleton<IExecutionRuntimeProvider>(executionProvider);
         // MomosAgentLoopFactory (registered by AddIronHiveAgentEngine as
-        // ISessionAwareAgentLoopFactory) needs an IHostApiClient to build the
+        // IInspectionAgentLoopFactory) needs an IHostApiClient to build the
         // knowledge-query tool -- none of this file's tests exercise that tool, so an
         // empty fake is enough to satisfy the DI graph.
         services.AddSingleton(hostApiClient ?? new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine();
         var provider = services.BuildServiceProvider();
-        return (provider.GetRequiredService<ISessionAwareAgentLoopFactory>(), executionProvider);
+        return (
+            new Inspector(provider.GetRequiredService<IInspectionAgentLoopFactory>(), executionProvider, Options.Create(new InspectionOptions()), TimeProvider.System, NullLogger<Inspector>.Instance),
+            executionProvider);
     }
 
     private static async Task<FakeHostApiClient> RunSlowRequestAsync(TimeSpan heartbeatInterval, bool heartbeatAnswer = true)
@@ -61,10 +64,10 @@ public sealed class PullExecutionBackgroundServiceTests
             HeartbeatAnswer = heartbeatAnswer,
         };
         var slow = new FakeChatClient([], new ChatResponse(new ChatMessage(ChatRole.Assistant, "done"))) { Delay = TimeSpan.FromMilliseconds(600) };
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(new FakeChatClientProvider([slow]));
+        var (inspector, executionProvider) = BuildInspector(new FakeChatClientProvider([slow]));
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -124,10 +127,10 @@ public sealed class PullExecutionBackgroundServiceTests
         [
             new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), "focus", null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null),
         ]);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -155,10 +158,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(requestId, Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             getProjectThrows: true);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -186,10 +189,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             claimNextThrowsForFirstNCalls: 2);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -218,10 +221,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             claimNextThrowsCanceledForFirstNCalls: 2);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -243,10 +246,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/repo.git");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -271,12 +274,12 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://github.com/acme/private.git");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var credentials = new FakeGitCredentialSource(new GitCredential("github.com", "worker", "s3cret-token"));
         var logger = new RecordingLogger();
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, credentials, logger),
@@ -308,10 +311,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, "abc123def^", DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/repo.git");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -339,10 +342,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, "--upload-pack=evil", DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/repo.git");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -368,10 +371,10 @@ public sealed class PullExecutionBackgroundServiceTests
     {
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)]);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -393,11 +396,11 @@ public sealed class PullExecutionBackgroundServiceTests
     {
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)]);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         executionProvider.SessionExceptionToThrow = new InvalidOperationException("no such image");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -421,11 +424,11 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/private-repo.git");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         executionProvider.NextResult = new ExecutionCommandResult(false, null, "Authentication failed", 50);
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -465,16 +468,29 @@ public sealed class PullExecutionBackgroundServiceTests
                 ["output"] = "Unhandled exception: NullReferenceException",
             });
         var run = new FunctionCallContent("call-0", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = "dotnet", ["args"] = new[] { "run" } });
+        var suspect = new FunctionCallContent("call-s", nameof(SuspicionTools.ProposeSuspicion), new Dictionary<string, object?>
+        {
+            ["title"] = "Startup crash",
+            ["file"] = "Program.cs",
+            ["lines"] = "1",
+            ["trigger"] = "start it",
+            ["expected"] = "it starts",
+        });
         var chatClientProvider = new FakeChatClientProvider(
-            responsesBeforeFinal: [new ChatResponse(new ChatMessage(ChatRole.Assistant, [run])), new ChatResponse(new ChatMessage(ChatRole.Assistant, [toolCall]))],
-            finalResponse: new ChatResponse(new ChatMessage(ChatRole.Assistant, "reported the crash")));
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chatClientProvider);
+        [
+            new FakeChatClient("surveyed"),
+            new FakeChatClient([new ChatResponse(new ChatMessage(ChatRole.Assistant, [suspect]))], new ChatResponse(new ChatMessage(ChatRole.Assistant, "read it"))),
+            new FakeChatClient(
+                [new ChatResponse(new ChatMessage(ChatRole.Assistant, [run])), new ChatResponse(new ChatMessage(ChatRole.Assistant, [toolCall]))],
+                new ChatResponse(new ChatMessage(ChatRole.Assistant, "reported the crash"))),
+        ]);
+        var (inspector, executionProvider) = BuildInspector(chatClientProvider);
         executionProvider.Respond = c => c.Name == "dotnet"
             ? new ExecutionCommandResult(false, "Unhandled exception: NullReferenceException", "exit code 134", 1)
             : new ExecutionCommandResult(false, null, "exit code 1", 1);
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -508,13 +524,17 @@ public sealed class PullExecutionBackgroundServiceTests
             nameof(KnowledgeQueryTools.QueryProjectKnowledge),
             new Dictionary<string, object?> { ["query"] = "known issues" });
         var chatClientProvider = new FakeChatClientProvider(
-            responsesBeforeFinal: [new ChatResponse(new ChatMessage(ChatRole.Assistant, [runCommandCall, queryKnowledgeCall]))],
-            finalResponse: new ChatResponse(new ChatMessage(ChatRole.Assistant, "no issues found")));
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chatClientProvider);
+        [
+            new FakeChatClient(
+                [new ChatResponse(new ChatMessage(ChatRole.Assistant, [runCommandCall, queryKnowledgeCall]))],
+                new ChatResponse(new ChatMessage(ChatRole.Assistant, "surveyed"))),
+            new FakeChatClient("no issues found"),
+        ]);
+        var (inspector, executionProvider) = BuildInspector(chatClientProvider);
         executionProvider.NextResult = new ExecutionCommandResult(true, "build succeeded", null, 100);
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -548,11 +568,11 @@ public sealed class PullExecutionBackgroundServiceTests
         var chatClientProvider = new FakeChatClientProvider(
             responsesBeforeFinal: [new ChatResponse(new ChatMessage(ChatRole.Assistant, [runCommandCall]))],
             finalException: new InvalidOperationException("simulated LLM-provider failure"));
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chatClientProvider);
+        var (inspector, executionProvider) = BuildInspector(chatClientProvider);
         executionProvider.NextResult = new ExecutionCommandResult(true, "build succeeded", null, 100);
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -570,9 +590,9 @@ public sealed class PullExecutionBackgroundServiceTests
         Assert.Empty(hostClient.SubmittedReports);
         var failure = Assert.Single(hostClient.SubmittedFailures);
         Assert.Contains("simulated LLM-provider failure", failure.Reason);
-        var toolCall = Assert.Single(failure.ToolCalls);
-        Assert.Equal(nameof(CodeExecutionTools.RunCommand), toolCall.Tool);
-        Assert.True(toolCall.Success);
+        Assert.Equal(
+            [(nameof(CodeExecutionTools.RunCommand), true), ("PassEndedEarly", false)],
+            failure.ToolCalls.Select(c => (c.Tool, c.Success)));
     }
 
     [Fact]
@@ -586,10 +606,10 @@ public sealed class PullExecutionBackgroundServiceTests
         var chatClientProvider = new FakeChatClientProvider(
             responsesBeforeFinal: [],
             finalException: new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing."));
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chatClientProvider);
+        var (inspector, executionProvider) = BuildInspector(chatClientProvider);
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -610,11 +630,11 @@ public sealed class PullExecutionBackgroundServiceTests
     public async Task ExecuteAsync_WhenClaimNextFailsRepeatedly_DowngradesToACriticalLogAtTheThresholdAndThenSuppresses()
     {
         var hostClient = new FakeHostApiClient([], claimNextThrowsForFirstNCalls: 5);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         var logger = new RecordingLogger();
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -650,10 +670,10 @@ public sealed class PullExecutionBackgroundServiceTests
     public async Task ExecuteAsync_WithNothingPending_NeverSubmitsAnOutcome()
     {
         var hostClient = new FakeHostApiClient([]);
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -674,11 +694,11 @@ public sealed class PullExecutionBackgroundServiceTests
     public async Task ExecuteAsync_WhenClaimNextSignalsUpdateRequired_SkipsWorkAndTriggersSelfUpdateImmediately()
     {
         var hostClient = new FakeHostApiClient([], updateRequiredForFirstNCalls: 1, recommendedWorkerVersion: "0.2.0");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         var selfUpdater = new FakeWorkerSelfUpdater();
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -706,11 +726,11 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             recommendedWorkerVersion: "0.2.0");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("looked around, nothing conclusive");
+        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
         var selfUpdater = new FakeWorkerSelfUpdater();
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -740,11 +760,11 @@ public sealed class PullExecutionBackgroundServiceTests
         // Host is refusing this Worker work until it updates, so a failing update is all the loop
         // does — every poll interval, against the same release API, for as long as it runs.
         var hostClient = new FakeHostApiClient([], updateRequiredForFirstNCalls: 5, recommendedWorkerVersion: "0.2.0");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         var logger = new RecordingLogger();
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
@@ -779,7 +799,7 @@ public sealed class PullExecutionBackgroundServiceTests
             [new ClaimedInspectionRequest(requestId, Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null, InspectionRequestKind.Analysis)],
             repositoryUrl: "https://example.invalid/acme.git");
         var chat = new FakeChatClientProvider("should never be asked");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chat);
+        var (inspector, executionProvider) = BuildInspector(chat);
         executionProvider.Respond = command => command.Args switch
         {
             ["rev-parse", "HEAD"] => new(true, "abc123\n", null, 1),
@@ -791,7 +811,7 @@ public sealed class PullExecutionBackgroundServiceTests
             _ => new(false, null, $"unexpected command: {string.Join(' ', command.Args)}", 1),
         };
         var service = new PullExecutionBackgroundService(
-            hostClient, agentLoopFactory, executionProvider, DeterministicAnalyzer(executionProvider),
+            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -819,12 +839,12 @@ public sealed class PullExecutionBackgroundServiceTests
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(requestId, Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null, InspectionRequestKind.Analysis)],
             repositoryUrl: "https://example.invalid/acme.git");
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory("unused");
+        var (inspector, executionProvider) = BuildInspector("unused");
         executionProvider.Respond = command => command.Args is ["rev-parse", ..]
             ? new(false, null, "not a git repository", 1)
             : new(true, "", null, 1);
         var service = new PullExecutionBackgroundService(
-            hostClient, agentLoopFactory, executionProvider, DeterministicAnalyzer(executionProvider),
+            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -849,10 +869,10 @@ public sealed class PullExecutionBackgroundServiceTests
         {
             DeploymentUrl = deploymentUrl,
         };
-        var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chat);
+        var (inspector, executionProvider) = BuildInspector(chat);
         var service = new PullExecutionBackgroundService(
             hostClient,
-            agentLoopFactory,
+            inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             CloneWith(executionProvider, new FakeGitCredentialSource()),

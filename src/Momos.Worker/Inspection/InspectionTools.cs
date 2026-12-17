@@ -1,0 +1,197 @@
+using System.ComponentModel;
+using Microsoft.Extensions.AI;
+using Momos.Worker.Analysis;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.Inspection;
+
+/// <summary>What the survey writes down.</summary>
+public sealed class SurveyTools(int maxAreas, SourceExcerpts sources)
+{
+    private readonly List<InspectionArea> _areas = [];
+
+    public IReadOnlyList<InspectionArea> Areas => _areas;
+
+    /// <summary>How to build the project and run something against it; null until recorded.</summary>
+    public SandboxSetup? Setup { get; private set; }
+
+    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(RecordSetup), AIFunctionFactory.Create(ProposeArea)];
+
+    [Description("Record how to run this project's code in the sandbox, for the testers who come after you and see nothing else of what you did. " +
+        "Call it again to replace what you recorded.")]
+    public async Task<string> RecordSetup(
+        [Description("The exact commands that work here: building, running the existing tests, running one test by name; where a new test goes. " +
+            "Also what does not work here, and why.")] string notes,
+        [Description("The path of a small test you wrote and ran, which the testers will copy: it starts the project's own code as close to the user's input as works here. " +
+            "Leave out only if none can run.")] string? exampleTest = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(notes))
+        {
+            return "Rejected: Notes must not be empty.";
+        }
+
+        string? example = null;
+        if (!string.IsNullOrWhiteSpace(exampleTest))
+        {
+            example = await sources.ReadWrittenAsync(exampleTest, cancellationToken);
+            if (example is null)
+            {
+                return $"Rejected: there is no file '{exampleTest}'. Give its path from the workspace root.";
+            }
+
+            example = $"{exampleTest.Trim()}\n{example}";
+        }
+
+        Setup = new SandboxSetup(notes.Trim(), example);
+        return "Recorded.";
+    }
+
+    [Description("Name one area worth testing: something a user does with this project from start to finish, with all the code it goes through.")]
+    public string ProposeArea(
+        [Description("What the user does, in a few words.")] string name,
+        [Description("The files it goes through, from where the input comes in to where the result is stored and shown.")] string files,
+        [Description("What the project says should happen, and where it says so.")] string expectedBehavior)
+    {
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(files))
+        {
+            return "Rejected: Name and Files must not be empty.";
+        }
+
+        if (_areas.Count >= maxAreas)
+        {
+            return $"Rejected: all {maxAreas} areas are named. Finish now.";
+        }
+
+        if (_areas.Exists(a => ModelIds.NormalizeTopic(a.Name) == ModelIds.NormalizeTopic(name)))
+        {
+            return "Rejected: that area is already named.";
+        }
+
+        _areas.Add(new InspectionArea(name.Trim(), files.Trim(), expectedBehavior?.Trim() ?? string.Empty));
+        return _areas.Count == maxAreas ? "Recorded. That was the last area." : "Recorded.";
+    }
+}
+
+/// <summary>What the pass over one area writes down.</summary>
+/// <param name="sources">Where the cited code is read from; null when the project has no repository.</param>
+public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, SourceExcerpts? sources)
+{
+    private readonly List<Suspicion> _suspicions = [];
+
+    public IReadOnlyList<Suspicion> Suspicions => _suspicions;
+
+    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(ProposeSuspicion)];
+
+    [Description("Write down one thing that may go wrong for a user, so that a tester can try it. It needs a concrete input or sequence of steps; " +
+        "a missing feature, a style issue or a general worry is not a suspicion.")]
+    public async Task<string> ProposeSuspicion(
+        [Description("The suspected defect in one line: what goes wrong, and when.")] string title,
+        [Description("The file it comes from, as a path from the workspace root.")] string file,
+        [Description("The lines in that file, such as 120-150.")] string lines,
+        [Description("The exact input, value or sequence of steps that should show it.")] string trigger,
+        [Description("What should happen instead, and what says so: another part of the code, a document, what the user was told.")] string expected,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(file) || string.IsNullOrWhiteSpace(trigger) || string.IsNullOrWhiteSpace(expected))
+        {
+            return "Rejected: every field is needed. If you cannot name the trigger yet, read until you can.";
+        }
+
+        if (_suspicions.Count >= max)
+        {
+            return $"Rejected: all {max} suspicions of this area are written down. Finish now.";
+        }
+
+        if (earlier.Concat(_suspicions).Any(s => ModelIds.NormalizeTopic(s.Title) == ModelIds.NormalizeTopic(title)))
+        {
+            return "Rejected: that suspicion is already written down.";
+        }
+
+        string? code = null;
+        if (sources is not null)
+        {
+            code = await sources.ReadAsync(file, lines, cancellationToken);
+            if (code is null)
+            {
+                return $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
+            }
+        }
+
+        _suspicions.Add(new Suspicion(title.Trim(), $"{file.Trim()} {lines?.Trim()}".TrimEnd(), trigger.Trim(), expected.Trim(), code));
+        return _suspicions.Count == max ? "Recorded. That was the last one for this area." : "Recorded.";
+    }
+}
+
+/// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
+public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
+{
+    private const int MaxReadsInARow = 10;
+
+    private readonly FindingReportingTools _reporting = new(findings, outputs);
+    private readonly int _before = findings.Findings.Count;
+    private readonly int _runsBefore = outputs.Runs;
+    private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
+
+    public SuspicionOutcome Outcome =>
+        findings.Findings.Count > _before ? SuspicionOutcome.Confirmed : _ended;
+
+    /// <summary>Why the tester let the suspicion go, in its own words; null when it did not.</summary>
+    public string? Reason { get; private set; }
+
+    /// <summary>Findings offered that were refused, most often because the quoted output did not hold up.</summary>
+    public int Refused => _reporting.Refused;
+
+    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion)];
+
+    /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
+    public string? RefuseCommand(CommandKind kind) =>
+        kind == CommandKind.Reads && outputs.ReadsInARow >= MaxReadsInARow
+            ? $"Not run: {MaxReadsInARow} commands in a row only read files. Write the test with what you know and run it; its errors will tell you what is missing."
+            : null;
+
+    [Description("Drop the suspicion because you ran it and the project did the right thing.")]
+    public string DropSuspicion(
+        [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
+        [Description("True only if there is no way to run it in this sandbox.")] bool cannotBeRun = false,
+        [Description("The number of the finding in the list of what this inspection already reported, if it is the same defect. " +
+            "Earlier inspections' findings in the project knowledge do not count.")] int? sameAsFinding = null)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return "Rejected: Reason must not be empty.";
+        }
+
+        if (sameAsFinding is { } number)
+        {
+            if (number < 1 || number > _before)
+            {
+                return _before == 0
+                    ? "Rejected: this inspection has reported nothing yet. Try the suspicion."
+                    : $"Rejected: this inspection's findings are numbered 1 to {_before}. Earlier inspections' findings do not count: try the suspicion.";
+            }
+
+            (_ended, Reason) = (SuspicionOutcome.AlreadyReported, $"same as finding {number}: {reason.Trim()}");
+            return "Noted. Finish now.";
+        }
+
+        if (cannotBeRun)
+        {
+            if (outputs.Runs == _runsBefore)
+            {
+                return "Rejected: try first. Write the test and run it; if it cannot start here, its error is what says so.";
+            }
+
+            (_ended, Reason) = (SuspicionOutcome.NotRunnable, reason.Trim());
+            return "Noted as not tried. Finish now.";
+        }
+
+        if (outputs.Runs == _runsBefore)
+        {
+            return "Rejected: you have not run anything yet, and reading does not settle it. Write the test, run it, then decide.";
+        }
+
+        (_ended, Reason) = (SuspicionOutcome.Dropped, reason.Trim());
+        return "Dropped. Finish now.";
+    }
+}

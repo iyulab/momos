@@ -1,8 +1,9 @@
 namespace Momos.Worker.Agent;
 
 /// <summary>
-/// Limits on a single inspection's agent loop: how much of the shared LLM endpoint one runaway
-/// session can consume, and how much of its conversation it keeps sending. <see cref="MaxIterationsPerRequest"/> feeds
+/// Limits on one conversation of an inspection — each pass is one, and what the passes may spend together is
+/// <see cref="Momos.Worker.Inspection.InspectionOptions"/>: how much of the shared LLM endpoint one runaway
+/// conversation can consume, and how much of its conversation it keeps sending. <see cref="MaxIterationsPerRequest"/> feeds
 /// <c>FunctionInvokingChatClient.MaximumIterationsPerRequest</c> (Microsoft.Extensions.AI's
 /// own tool-call loop breaker); <see cref="MaxSessionTokens"/> feeds
 /// <see cref="UsageLimitingChatClient"/>, since IronHive.Agent's own
@@ -23,7 +24,7 @@ public sealed class AgentLoopLimitsOptions
     public int MaxIterationsPerRequest { get; set; } = 40;
 
     /// <summary>
-    /// Hard stop on total tokens (input+output) one inspection session may consume against
+    /// Hard stop on total tokens (input+output) one conversation may consume against
     /// the shared LLM endpoint. Provisional: no measured worst-case session size exists yet
     /// (Walking Skeleton hasn't run a pilot long enough to observe one) — 1,000,000 is a
     /// conservative backstop, not a tuned figure; revisit once real session token counts are
