@@ -3,7 +3,7 @@ using Momos.Worker.Agent;
 
 namespace Momos.Worker.Tests.Agent;
 
-public sealed class AnalysisToolMonitorTests
+public sealed class PassToolMonitorTests
 {
     private static string RunCommand(string command) => $"ran {command}";
 
@@ -13,7 +13,7 @@ public sealed class AnalysisToolMonitorTests
 
     private static string Cancel() => throw new OperationCanceledException();
 
-    private static (AIFunction Read, AIFunction Propose) Tools(AnalysisToolMonitor monitor)
+    private static (AIFunction Read, AIFunction Propose) Tools(PassToolMonitor monitor)
     {
         var tools = monitor.Watch(
         [
@@ -36,7 +36,7 @@ public sealed class AnalysisToolMonitorTests
     [Fact]
     public async Task EveryCall_IsCountedByTool()
     {
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10);
         var (read, propose) = Tools(monitor);
 
         await Text(read, Read("ls"));
@@ -51,7 +51,7 @@ public sealed class AnalysisToolMonitorTests
     [Fact]
     public async Task ACallWhoseArgumentsCannotBeBound_IsAnsweredWithWhy_AndCountedAsFailed()
     {
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10);
         var (_, propose) = Tools(monitor);
 
         var answer = await Text(propose, new() { ["count"] = "not a number" });
@@ -64,7 +64,7 @@ public sealed class AnalysisToolMonitorTests
     [Fact]
     public async Task AToolThatThrows_IsAnsweredInsteadOfFailingTheTurn()
     {
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10);
         var tool = Assert.Single(monitor.Watch([AIFunctionFactory.Create(Explode, "Explode")]));
 
         var answer = await Text(tool, []);
@@ -76,7 +76,7 @@ public sealed class AnalysisToolMonitorTests
     [Fact]
     public async Task ACancelledCall_StillCancels()
     {
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10);
         var tool = Assert.Single(monitor.Watch([AIFunctionFactory.Create(Cancel, "Slow")]));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tool.InvokeAsync([]).AsTask());
@@ -85,7 +85,7 @@ public sealed class AnalysisToolMonitorTests
     [Fact]
     public async Task ReadsInARow_GetAReminderToPropose_AndAProposalResetsTheCount()
     {
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 3);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 3);
         var (read, propose) = Tools(monitor);
 
         Assert.Equal("ran a", await Text(read, Read("a")));
@@ -106,7 +106,7 @@ public sealed class AnalysisToolMonitorTests
     public async Task ABudgetNearlySpent_IsAnnounced_AndReadingStops()
     {
         var budget = new TokenBudget(1_000);
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10, wrapUp: new(budget, "Finish now."));
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10, wrapUp: new(budget, "Finish now."));
         var (read, propose) = Tools(monitor);
 
         budget.Charge(799);
@@ -128,7 +128,7 @@ public sealed class AnalysisToolMonitorTests
     public async Task ASharedBudgetNearlySpent_StopsReading_EvenWhenThePassHasSpentLittle()
     {
         var all = new TokenBudget(10_000);
-        var monitor = new AnalysisToolMonitor(readsBeforeNudge: 10, wrapUp: new(new TokenBudget(1_000, all), "Finish now."));
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10, wrapUp: new(new TokenBudget(1_000, all), "Finish now."));
         var (read, _) = Tools(monitor);
 
         Assert.Equal("ran a", await Text(read, Read("a")));

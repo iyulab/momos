@@ -291,7 +291,7 @@ public class MomosAgentLoopFactoryTests
         var proposal = AIFunctionFactory.Create((string topic) => "Recorded.", "ProposeClaim");
 
         var loop = await AnalysisFactory(chatClientProvider).CreateAnalysisLoopAsync(
-            new ExecutionSessionHandle("s"), Guid.NewGuid(), [proposal], model: null, "rules", DefaultContext, new AnalysisToolMonitor(6), CancellationToken.None);
+            new ExecutionSessionHandle("s"), Guid.NewGuid(), [proposal], model: null, "rules", DefaultContext, new PassToolMonitor(6), CancellationToken.None);
         await loop.RunAsync("zzz unrelated words");
 
         var names = chatClientProvider.LastClient!.LastOptions!.Tools!.Select(t => t.Name).ToList();
@@ -307,7 +307,7 @@ public class MomosAgentLoopFactoryTests
         var chatClientProvider = new FakeChatClientProvider("hi");
 
         var loop = await AnalysisFactory(chatClientProvider).CreateAnalysisLoopAsync(
-            new ExecutionSessionHandle("s"), Guid.NewGuid(), [], model: null, "You write a manual.", DefaultContext, new AnalysisToolMonitor(6), CancellationToken.None);
+            new ExecutionSessionHandle("s"), Guid.NewGuid(), [], model: null, "You write a manual.", DefaultContext, new PassToolMonitor(6), CancellationToken.None);
         await loop.RunAsync("go");
 
         Assert.Contains(chatClientProvider.LastClient!.LastMessages!, m => m.Role == ChatRole.System && m.Text.Contains("You write a manual.", StringComparison.Ordinal));
@@ -326,7 +326,7 @@ public class MomosAgentLoopFactoryTests
                 [new FunctionCallContent("c1", "ProposeClaim", new Dictionary<string, object?> { ["count"] = "many" })]))],
             new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
         var proposal = AIFunctionFactory.Create((int count) => "Recorded.", "ProposeClaim");
-        var monitor = new AnalysisToolMonitor(6);
+        var monitor = new PassToolMonitor(6);
 
         var loop = await AnalysisFactory(new FakeChatClientProvider([chat])).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [proposal], model: null, "system", DefaultContext, monitor, CancellationToken.None);
@@ -355,7 +355,7 @@ public class MomosAgentLoopFactoryTests
 
         var loop = await AnalysisFactory(new FakeChatClientProvider([chat])).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [echo], model: null, "system",
-            new AgentContextOptions(MaxCommandOutputChars: 8_000, MaxContextTokens: 32_000, ProtectedToolTokens: 2_000), new AnalysisToolMonitor(100), CancellationToken.None);
+            new AgentContextOptions(MaxCommandOutputChars: 8_000, MaxContextTokens: 32_000, ProtectedToolTokens: 2_000), new PassToolMonitor(100), CancellationToken.None);
         await loop.RunAsync("go");
 
         var toolTexts = chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>())

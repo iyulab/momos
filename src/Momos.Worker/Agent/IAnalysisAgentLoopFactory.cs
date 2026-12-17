@@ -19,6 +19,6 @@ public interface IAnalysisAgentLoopFactory
         string? model,
         string systemPrompt,
         AgentContextOptions context,
-        AnalysisToolMonitor monitor,
+        PassToolMonitor monitor,
         CancellationToken cancellationToken);
 }

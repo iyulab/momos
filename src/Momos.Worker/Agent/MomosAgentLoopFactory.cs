@@ -66,7 +66,7 @@ public sealed class MomosAgentLoopFactory(
 
     public async Task<IAgentLoop> CreateAnalysisLoopAsync(
         ExecutionSessionHandle session, Guid projectId, IReadOnlyList<AIFunction> proposalTools, string? model, string systemPrompt,
-        AgentContextOptions context, AnalysisToolMonitor monitor, CancellationToken cancellationToken)
+        AgentContextOptions context, PassToolMonitor monitor, CancellationToken cancellationToken)
     {
         var toolCalls = new ToolCallTraceSink();
         var tools = new List<AIFunction>

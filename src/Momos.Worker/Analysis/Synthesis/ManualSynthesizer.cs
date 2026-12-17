@@ -31,8 +31,6 @@ public sealed class ManualSynthesizer(
     TimeProvider time,
     ILogger<ManualSynthesizer> logger) : IManualSynthesizer
 {
-    private const string TimeBudgetReached = "time budget reached";
-    private const string TokenBudgetReached = "token budget reached";
     private const string StoppedPrefix = "stopped after ";
 
     public async Task<ProjectModelPayload> SynthesizeAsync(
@@ -48,6 +46,7 @@ public sealed class ManualSynthesizer(
         var gaps = new List<CoverageGapPayload>();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(o.MaxDuration);
+        var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, logger);
 
         var overview = draft.Stage(section: null);
         var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger);
@@ -112,7 +111,7 @@ public sealed class ManualSynthesizer(
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new AnalysisToolMonitor(o.ReadsBeforeNudge, logger, new(budget, wrapUp));
+            var monitor = new PassToolMonitor(o.ReadsBeforeNudge, logger, new(budget, wrapUp));
             var rejectedBefore = draft.Rejections.Values.Sum();
             logger.LogInformation("Analysis pass {Pass} started — {Slice} and {Tokens} token(s) at most",
                 pass, slice is { } sl ? $"{sl.TotalSeconds:0}s" : "the remaining time", tokens);
@@ -125,62 +124,15 @@ public sealed class ManualSynthesizer(
 
             async Task<string?> RunAsync()
             {
-                if (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                {
-                    return TimeBudgetReached;
-                }
-
-                // The deadline's timer may not have fired yet although no time is left.
-                if (slice <= TimeSpan.Zero)
-                {
-                    return TimeBudgetReached;
-                }
-
-                if (total.IsExhausted)
-                {
-                    return TokenBudgetReached;
-                }
-
                 // A pass whose agent keeps resending a proposal that is rejected for the same reason
                 // ends here, and the time it would have spent goes to the chapters after it.
                 using var stuck = new CancellationTokenSource();
                 tools.OnStuck = stuck.Cancel;
-                using var passDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, stuck.Token);
-                if (slice is { } s)
-                {
-                    passDeadline.CancelAfter(s);
-                }
-
-                try
-                {
-                    using (TokenBudget.Enter(budget))
-                    {
-                        var loop = await loops.CreateAnalysisLoopAsync(session, project.Id, passTools, model, AnalysisPrompts.System(language),
-                            new AgentContextOptions(o.MaxCommandOutputChars, o.MaxContextTokens, o.ProtectedToolTokens), monitor, passDeadline.Token);
-                        await loop.RunAsync(prompt, passDeadline.Token);
-                    }
-
-                    return null;
-                }
-                catch (OperationCanceledException) when (stuck.IsCancellationRequested && !deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                {
-                    return tools.StuckReason;
-                }
-                catch (OperationCanceledException) when (passDeadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                {
-                    return TimeBudgetReached;
-                }
-                catch (UsageLimitExceededException)
-                {
-                    return TokenBudgetReached;
-                }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // A provider failure or an unexpected answer costs this pass, not the analysis. An
-                    // HTTP client's own timeout lands here too — it is not this analysis's deadline.
-                    logger.LogWarning(ex, "An analysis pass failed");
-                    return $"the model call failed ({ex.GetType().Name})";
-                }
+                return (await runner.RunAsync(
+                    token => loops.CreateAnalysisLoopAsync(session, project.Id, passTools, model, AnalysisPrompts.System(language),
+                        new AgentContextOptions(o.MaxCommandOutputChars, o.MaxContextTokens, o.ProtectedToolTokens), monitor, token),
+                    prompt,
+                    new PassLimits(budget, slice, stuck.Token, () => tools.StuckReason!))).Failure;
             }
         }
     }
@@ -191,5 +143,5 @@ public sealed class ManualSynthesizer(
     /// does, and drops the stage whole.
     /// </summary>
     private static bool KeepsPartial(string failure, bool hasWork) =>
-        (failure is (TokenBudgetReached or TimeBudgetReached) || failure.StartsWith(StoppedPrefix, StringComparison.Ordinal)) && hasWork;
+        (failure is (AgentPassRunner.TokenBudgetReached or AgentPassRunner.TimeBudgetReached) || failure.StartsWith(StoppedPrefix, StringComparison.Ordinal)) && hasWork;
 }

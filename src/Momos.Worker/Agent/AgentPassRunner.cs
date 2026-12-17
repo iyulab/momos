@@ -1,0 +1,74 @@
+using IronHive.Agent.Loop;
+using Microsoft.Extensions.Logging;
+
+namespace Momos.Worker.Agent;
+
+/// <summary>How a pass ended: <see cref="Failure"/> is null when it finished, otherwise why it did not.
+/// <see cref="ModelCallFailed"/> tells a failed model call from a budget that ran out or a pass given up.</summary>
+public sealed record PassOutcome(string? Failure, Exception? ModelCallFailed = null);
+
+/// <summary>A token allowance for the pass, a time slice inside the deadline when it has one, and a token
+/// that ends a pass that is getting nowhere together with the words for why.</summary>
+public sealed record PassLimits(TokenBudget Budget, TimeSpan? Slice = null, CancellationToken GiveUp = default, Func<string>? GiveUpReason = null);
+
+/// <summary>
+/// Runs the language-model passes one request is made of, each in its own conversation, inside the
+/// request's deadline and token total. A pass that runs out, is given up or whose model call fails
+/// ends with the reason instead of an exception: what that costs is the caller's to decide. Only a
+/// shutdown of the Worker gets through.
+/// </summary>
+public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadline, CancellationToken shutdown, ILogger logger)
+{
+    public const string TimeBudgetReached = "time budget reached";
+    public const string TokenBudgetReached = "token budget reached";
+
+    public async Task<PassOutcome> RunAsync(Func<CancellationToken, Task<IAgentLoop>> open, string prompt, PassLimits limits)
+    {
+        // The deadline's timer may not have fired yet although no time is left.
+        if ((deadline.IsCancellationRequested && !shutdown.IsCancellationRequested) || limits.Slice <= TimeSpan.Zero)
+        {
+            return new PassOutcome(TimeBudgetReached);
+        }
+
+        if (total.IsExhausted)
+        {
+            return new PassOutcome(TokenBudgetReached);
+        }
+
+        using var passDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp);
+        if (limits.Slice is { } slice)
+        {
+            passDeadline.CancelAfter(slice);
+        }
+
+        try
+        {
+            using (TokenBudget.Enter(limits.Budget))
+            {
+                var loop = await open(passDeadline.Token);
+                await loop.RunAsync(prompt, passDeadline.Token);
+            }
+
+            return new PassOutcome(null);
+        }
+        catch (OperationCanceledException) when (limits.GiveUp.IsCancellationRequested && !deadline.IsCancellationRequested && !shutdown.IsCancellationRequested)
+        {
+            return new PassOutcome(limits.GiveUpReason?.Invoke() ?? "given up");
+        }
+        catch (OperationCanceledException) when (passDeadline.IsCancellationRequested && !shutdown.IsCancellationRequested)
+        {
+            return new PassOutcome(TimeBudgetReached);
+        }
+        catch (UsageLimitExceededException)
+        {
+            return new PassOutcome(TokenBudgetReached);
+        }
+        catch (Exception ex) when (!shutdown.IsCancellationRequested)
+        {
+            // A provider failure or an unexpected answer costs this pass, not the request. An
+            // HTTP client's own timeout lands here too — it is not this request's deadline.
+            logger.LogWarning(ex, "A pass failed");
+            return new PassOutcome($"the model call failed ({ex.GetType().Name})", ex);
+        }
+    }
+}

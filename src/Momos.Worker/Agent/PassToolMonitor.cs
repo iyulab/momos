@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Momos.Worker.Agent;
 
 /// <summary>
-/// Watches one analysis pass's tool calls. It counts every call and every failed call by tool, so
+/// Watches one pass's tool calls. It counts every call and every failed call by tool, so
 /// a pass that proposed nothing can be told apart from one whose proposals broke before any rule
 /// saw them. A call that throws — arguments the tool cannot bind, most often — is answered with
 /// what went wrong instead of function invocation's generic failure text, which gives the agent
@@ -17,7 +17,7 @@ namespace Momos.Worker.Agent;
 /// then on answers reading calls with that instruction instead of running them: the call that crosses
 /// the limit fails without warning, and an agent that is only asked to finish keeps reading until then.
 /// </summary>
-public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = null, AnalysisToolMonitor.WrapUp? wrapUp = null)
+public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null, PassToolMonitor.WrapUp? wrapUp = null)
 {
     /// <summary>What to tell the agent when <paramref name="Budget"/> is nearly spent.</summary>
     public sealed record WrapUp(TokenBudget Budget, string Instruction);
@@ -125,7 +125,7 @@ public sealed class AnalysisToolMonitor(int readsBeforeNudge, ILogger? logger = 
         _ => null,
     };
 
-    private sealed class Watched(AIFunction inner, AnalysisToolMonitor monitor) : DelegatingAIFunction(inner)
+    private sealed class Watched(AIFunction inner, PassToolMonitor monitor) : DelegatingAIFunction(inner)
     {
         protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
         {
