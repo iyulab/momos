@@ -461,12 +461,17 @@ public sealed class PullExecutionBackgroundServiceTests
             {
                 ["category"] = FindingCategory.FunctionalDefect,
                 ["description"] = "App crashes on startup",
-                ["evidence"] = "$ dotnet run\nUnhandled exception: NullReferenceException",
+                ["steps"] = "Start the app",
+                ["output"] = "Unhandled exception: NullReferenceException",
             });
+        var run = new FunctionCallContent("call-0", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = "dotnet", ["args"] = new[] { "run" } });
         var chatClientProvider = new FakeChatClientProvider(
-            responsesBeforeFinal: [new ChatResponse(new ChatMessage(ChatRole.Assistant, [toolCall]))],
+            responsesBeforeFinal: [new ChatResponse(new ChatMessage(ChatRole.Assistant, [run])), new ChatResponse(new ChatMessage(ChatRole.Assistant, [toolCall]))],
             finalResponse: new ChatResponse(new ChatMessage(ChatRole.Assistant, "reported the crash")));
         var (agentLoopFactory, executionProvider) = BuildFakeAgentLoopFactory(chatClientProvider);
+        executionProvider.Respond = c => c.Name == "dotnet"
+            ? new ExecutionCommandResult(false, "Unhandled exception: NullReferenceException", "exit code 134", 1)
+            : new ExecutionCommandResult(false, null, "exit code 1", 1);
         var service = new PullExecutionBackgroundService(
             hostClient,
             agentLoopFactory,
@@ -486,7 +491,7 @@ public sealed class PullExecutionBackgroundServiceTests
         var finding = Assert.Single(report.Findings);
         Assert.Equal(FindingCategory.FunctionalDefect, finding.Category);
         Assert.Equal("App crashes on startup", finding.Description);
-        Assert.Contains("NullReferenceException", finding.Evidence);
+        Assert.Equal("Start the app\n\n$ dotnet run\nUnhandled exception: NullReferenceException", finding.Evidence);
     }
 
     [Fact]

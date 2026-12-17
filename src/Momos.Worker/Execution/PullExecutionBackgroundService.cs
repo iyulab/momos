@@ -310,7 +310,7 @@ public sealed class PullExecutionBackgroundService(
         Use RunCommand to explore and exercise the checked-out project (build it, run its
         tests, start it, poke at its behavior — whatever fits its Purpose and Scope). When
         you actually reproduce a functional defect or UX inconsistency, call ReportFinding
-        with the command output that shows it. If nothing turns up, say so and finish
+        with the output that shows it, copied exactly. If nothing turns up, say so and finish
         without calling ReportFinding — do not report a finding you did not reproduce.
         {(browser is null ? string.Empty : BrowserPrompt(project.DeploymentUrl!, browser.SecretNames))}
 

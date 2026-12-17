@@ -5,29 +5,36 @@ namespace Momos.Worker.Execution;
 /// <summary>
 /// Exposes finding submission as a native in-process agent tool (mirrors
 /// <see cref="CodeExecutionTools"/>'s <c>AIFunctionFactory.Create</c> wrapping) — the
-/// agent calls this once per observed defect, citing output it actually saw from
-/// <see cref="CodeExecutionTools.RunCommand"/> or a browser tool. Rejects an empty evidence string outright:
-/// momos's 근거 기반 엄밀함 non-negotiable means a finding with no cited output is a guess,
-/// not a finding.
+/// agent calls this once per reproduced defect. The output it quotes is checked against what this
+/// run's calls really returned (<see cref="RunOutputLedger"/>), and the finding's evidence names the
+/// call it came from, so a defect that was only read out of the code cannot pass as a reproduced one.
 /// </summary>
-public sealed class FindingReportingTools(FindingSink sink)
+public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outputs)
 {
     [Description(
-        "Report one concrete finding (a functional defect or a UX inconsistency) observed " +
-        "while inspecting the project. Only call this for an issue you actually reproduced " +
-        "with RunCommand or the browser tools, citing their output as Evidence. Do not call this to report a clean " +
+        "Report one concrete finding (a functional defect or a UX inconsistency) you reproduced " +
+        "in this run with RunCommand or the browser tools. The quoted output is checked: it must be " +
+        "what a call that ran something returned. Do not call this to report a clean " +
         "bill of health — if nothing was found, simply finish without calling it.")]
-    public string ReportFinding(
+    public async Task<string> ReportFinding(
         FindingCategory category,
-        [Description("A concise description of the defect or inconsistency.")] string description,
-        [Description("The actual tool output (or reproduction steps plus that output) that supports this finding. Must not be empty.")] string evidence)
+        [Description("The defect: what happens, when, and what should happen instead.")] string description,
+        [Description("How to reproduce it, step by step.")] string steps,
+        [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
+        CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(evidence))
+        if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(steps))
         {
-            return "Rejected: Evidence must not be empty — cite the actual output that supports this finding.";
+            return "Rejected: Description and Steps must not be empty.";
         }
 
-        sink.Add(new FindingPayload(category, description, evidence));
+        var (found, problem) = await outputs.FindAsync(output ?? string.Empty, cancellationToken);
+        if (found is null)
+        {
+            return $"Rejected: {problem}";
+        }
+
+        sink.Add(new FindingPayload(category, description.Trim(), $"{steps.Trim()}\n\n$ {found.Source}\n{found.Quote}"));
         return "Recorded.";
     }
 }

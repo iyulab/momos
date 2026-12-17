@@ -1,13 +1,15 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 
 namespace Momos.Worker.Execution;
 
 /// <summary>
 /// Records a browser tool's calls in the run's trace. Like a command's, an entry says what was done
-/// and not what came back — nor what was typed, which may be someone's data.
+/// and not what came back — nor what was typed, which may be someone's data. What came back goes to the
+/// run's <see cref="RunOutputLedger"/>, where a finding that quotes it is checked.
 /// </summary>
-internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace) : DelegatingAIFunction(tool)
+internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace, RunOutputLedger outputs) : DelegatingAIFunction(tool)
 {
     private const int MaxSummary = 200;
 
@@ -23,6 +25,7 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
         {
             var result = await base.InvokeCoreAsync(arguments, cancellationToken);
             trace.Add(new ToolCallEntry(Name, summary, !IsError(result), (int)stopwatch.ElapsedMilliseconds));
+            outputs.AddBrowserCall(Name, summary, Text(result));
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -32,7 +35,15 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
         }
     }
 
+    // An MCP result is an object whose content holds the text blocks the agent reads.
+    private static string Text(object? result) => result switch
+    {
+        JsonElement { ValueKind: JsonValueKind.Object } json when json.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array =>
+            string.Join('\n', content.EnumerateArray().Select(c => c.TryGetProperty("text", out var text) ? text.GetString() : null)),
+        _ => result?.ToString() ?? string.Empty,
+    };
+
     private static bool IsError(object? result) =>
-        result is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.Object } json
-        && json.TryGetProperty("isError", out var error) && error.ValueKind == System.Text.Json.JsonValueKind.True;
+        result is JsonElement { ValueKind: JsonValueKind.Object } json
+        && json.TryGetProperty("isError", out var error) && error.ValueKind == JsonValueKind.True;
 }

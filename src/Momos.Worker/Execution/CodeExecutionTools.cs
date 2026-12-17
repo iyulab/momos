@@ -18,13 +18,18 @@ namespace Momos.Worker.Execution;
 /// listing would crowd out the work, or exceed the model's context window outright. The middle is
 /// what goes — a test or build run names its failures and totals at the end.
 /// </para>
+/// <para>
+/// <paramref name="outputs"/>, when set, gets every command's whole output, so that what a finding
+/// quotes can be checked against it.
+/// </para>
 /// </summary>
 public sealed class CodeExecutionTools(
     IExecutionRuntimeProvider runtimeProvider,
     ExecutionSessionHandle session,
     ToolCallTraceSink trace,
     ILogger<CodeExecutionTools> logger,
-    int? maxOutputChars = null)
+    int? maxOutputChars = null,
+    RunOutputLedger? outputs = null)
 {
     /// <summary>More characters than the note in a capped output takes.</summary>
     public const int TruncationNoteRoom = 400;
@@ -64,6 +69,8 @@ public sealed class CodeExecutionTools(
                 "RunCommand result: {Command} success={Success} ({DurationMs}ms)",
                 command, result.Success, result.DurationMs);
             trace.Add(new ToolCallEntry(nameof(RunCommand), $"{command} {argsJoined}".TrimEnd(), result.Success, result.DurationMs));
+
+            outputs?.AddCommand(command, args ?? [], result.Output, result.Error);
 
             return Cap(result.Success
                 ? result.Output ?? string.Empty

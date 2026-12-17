@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Momos.Worker.Execution;
 
@@ -5,49 +6,108 @@ namespace Momos.Worker.Tests.Execution;
 
 public class FindingReportingToolsTests
 {
-    [Fact]
-    public void ReportFinding_WithEvidence_RecordsItInTheSink()
+    private readonly FindingSink _sink = new();
+    private readonly RunOutputLedger _outputs;
+    private readonly FindingReportingTools _tools;
+
+    public FindingReportingToolsTests()
     {
-        var sink = new FindingSink();
-        var tools = new FindingReportingTools(sink);
+        // git grep answers "found" only for lines of this one-line repository.
+        var runtime = new FakeExecutionRuntimeProvider
+        {
+            Respond = c => new ExecutionCommandResult("if (quantity < 0) throw new ArgumentException();".Contains(c.Args[^2], StringComparison.Ordinal), "", null, 1),
+        };
+        _outputs = new RunOutputLedger(runtime, new ExecutionSessionHandle("s"));
+        _tools = new FindingReportingTools(_sink, _outputs);
+    }
 
-        var result = tools.ReportFinding(FindingCategory.FunctionalDefect, "Crashes on empty input", "$ dotnet run\nUnhandled exception: NullReferenceException");
+    private Task<string> Report(string output, string steps = "Send an order without items") =>
+        _tools.ReportFinding(FindingCategory.FunctionalDefect, "An empty order is accepted", steps, output);
 
-        Assert.Equal("Recorded.", result);
-        var finding = Assert.Single(sink.Findings);
-        Assert.Equal(FindingCategory.FunctionalDefect, finding.Category);
-        Assert.Equal("Crashes on empty input", finding.Description);
-        Assert.Contains("NullReferenceException", finding.Evidence);
+    [Fact]
+    public async Task OutputOfACommandThatRanSomething_IsRecordedWithThatCommand()
+    {
+        _outputs.AddCommand("dotnet", ["test", "--filter", "Empty"], "  Failed Empty [12 ms]\r\n  Expected: 400\r\n  Actual:   200\r\n", "exit code 1");
+
+        Assert.Equal("Recorded.", await Report("Expected: 400\nActual: 200"));
+
+        var finding = Assert.Single(_sink.Findings);
+        Assert.Equal("An empty order is accepted", finding.Description);
+        Assert.Equal("Send an order without items\n\n$ dotnet test --filter Empty\nExpected: 400\nActual: 200", finding.Evidence);
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ReportFinding_WithoutEvidence_RejectsAndDoesNotRecord(string evidence)
+    [InlineData("Expected: 400\nActual: 201", "not returned by any call")]
+    [InlineData("Code inspection reveals the quantity is never checked", "not returned by any call")]
+    [InlineData("", "must quote")]
+    [InlineData("   \n```", "must quote")]
+    public async Task OutputNoCallReturned_IsRejected(string output, string why)
     {
-        var sink = new FindingSink();
-        var tools = new FindingReportingTools(sink);
+        _outputs.AddCommand("dotnet", ["test"], "Expected: 400\nActual: 200", "exit code 1");
 
-        var result = tools.ReportFinding(FindingCategory.UxConsistency, "Button label is misspelled", evidence);
+        var answer = await Report(output);
 
-        Assert.StartsWith("Rejected", result);
-        Assert.Empty(sink.Findings);
+        Assert.StartsWith("Rejected", answer);
+        Assert.Contains(why, answer);
+        Assert.Empty(_sink.Findings);
+    }
+
+    [Theory]
+    [InlineData("cat", new[] { "Order.cs" })]
+    [InlineData("/usr/bin/grep", new[] { "-n", "quantity", "Order.cs" })]
+    [InlineData("sh", new[] { "-c", "cd src && grep -rn quantity . | head -20" })]
+    [InlineData("bash", new[] { "-lc", "LC_ALL=C sort Order.cs; cat Order.cs" })]
+    public async Task OutputOfACommandThatOnlyReads_IsRejected(string command, string[] args)
+    {
+        _outputs.AddCommand(command, args, "12: accepted without a check", null);
+
+        Assert.Contains("only reads files", await Report("12: accepted without a check"));
+        Assert.Empty(_sink.Findings);
     }
 
     [Fact]
-    public async Task AsAIFunctionTool_InvokesThroughToTheSink()
+    public async Task AReadingCommandInAPipeline_DoesNotDisqualifyWhatRan()
     {
-        var sink = new FindingSink();
-        var tool = AIFunctionFactory.Create(new FindingReportingTools(sink).ReportFinding);
+        _outputs.AddCommand("sh", ["-c", "cd src && dotnet test 2>&1 | tail -5"], "Failed!  - Failed: 1, Passed: 4", null);
 
-        await tool.InvokeAsync(new AIFunctionArguments
-        {
-            ["category"] = FindingCategory.UxConsistency,
-            ["description"] = "Inconsistent button casing",
-            ["evidence"] = "Header uses \"Log In\", nav bar uses \"log in\"",
-        });
+        Assert.Equal("Recorded.", await Report("Failed! - Failed: 1, Passed: 4"));
+    }
 
-        var finding = Assert.Single(sink.Findings);
-        Assert.Equal(FindingCategory.UxConsistency, finding.Category);
+    [Fact]
+    public async Task TextOfTheRepository_IsNotAnOutcome_WhateverPrintedIt()
+    {
+        _outputs.AddCommand("sh", ["-c", "cat Order.cs; dotnet --version"], "if (quantity < 0) throw new ArgumentException();\n11.0.100", null);
+
+        Assert.Contains("does not show that anything happened", await Report("if (quantity < 0) throw new ArgumentException();"));
+    }
+
+    [Fact]
+    public async Task TextTheAgentTyped_IsNotAnOutcome()
+    {
+        _outputs.AddCommand("sh", ["-c", "cat > t.py <<'X'\nprint('BUG: negative quantity accepted')\nX"], "", null);
+        _outputs.AddCommand("python3", ["t.py"], "BUG: negative quantity accepted", null);
+
+        Assert.Contains("does not show that anything happened", await Report("BUG: negative quantity accepted"));
+    }
+
+    [Fact]
+    public async Task ALeftOutMiddleAndWhatMomosAdds_DoNotBreakAQuote()
+    {
+        _outputs.AddCommand("dotnet", ["run"], "starting\nline a\nline b\nUnhandled exception: boom", "exit code 134");
+
+        Assert.Equal("Recorded.", await Report("$ dotnet run\nCommand failed after 31ms: exit code 134\nstdout:\nstarting\n...\nUnhandled exception: boom"));
+        Assert.EndsWith("$ dotnet run\nexit code 134\nstarting\n...\nUnhandled exception: boom", Assert.Single(_sink.Findings).Evidence);
+    }
+
+    [Fact]
+    public async Task WhatTheBrowserShowed_IsEvidence_EvenWhenTheRepositoryHasTheText()
+    {
+        var result = JsonSerializer.SerializeToElement(new { content = new[] { new { type = "text", text = "- alert: quantity < 0" } } });
+        var tool = new TracedBrowserTool(
+            AIFunctionFactory.Create((string element) => result, "browser_click"), new ToolCallTraceSink(), _outputs);
+        await tool.InvokeAsync(new AIFunctionArguments { ["element"] = "Save" });
+
+        Assert.Equal("Recorded.", await Report("alert: quantity < 0"));
+        Assert.Contains("$ browser_click Save\n", Assert.Single(_sink.Findings).Evidence);
     }
 }

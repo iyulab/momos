@@ -85,12 +85,13 @@ public sealed class MomosAgentLoopFactory(
     {
         var toolCalls = new ToolCallTraceSink();
         var findings = new FindingSink();
+        var outputs = new RunOutputLedger(executionRuntimeProvider, session);
         var context = new AgentContextOptions(limits.MaxCommandOutputChars, limits.MaxContextTokens, limits.ProtectedToolTokens);
         var tools = new List<AIFunction>
         {
             AIFunctionFactory.Create(
-                new CodeExecutionTools(executionRuntimeProvider, session, toolCalls, loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars).RunCommand),
-            AIFunctionFactory.Create(new FindingReportingTools(findings).ReportFinding),
+                new CodeExecutionTools(executionRuntimeProvider, session, toolCalls, loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars, outputs).RunCommand),
+            AIFunctionFactory.Create(new FindingReportingTools(findings, outputs).ReportFinding),
         };
         if (projectId is { } id)
         {
@@ -98,7 +99,7 @@ public sealed class MomosAgentLoopFactory(
                 new KnowledgeQueryTools(hostApiClient, id, toolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge));
         }
 
-        tools.AddRange((browserTools ?? []).Select(t => new TracedBrowserTool(t, toolCalls)));
+        tools.AddRange((browserTools ?? []).Select(t => new TracedBrowserTool(t, toolCalls, outputs)));
         return (await BuildLoopAsync(options, tools, context, cancellationToken, toolCalls), findings, toolCalls);
     }
 
