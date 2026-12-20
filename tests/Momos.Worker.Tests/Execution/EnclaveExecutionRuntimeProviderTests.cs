@@ -20,6 +20,8 @@ public class EnclaveExecutionRuntimeProviderTests
         public string State { get; set; } = "running";
         public bool Downgraded { get; set; }
         public string ExecAnswer { get; set; } = Answer();
+        public HttpStatusCode ExecStatus { get; set; } = HttpStatusCode.OK;
+        public int UploadLimit { get; set; } = 4194304;
         public HttpStatusCode DeleteStatus { get; set; } = HttpStatusCode.Accepted;
         public HttpStatusCode CreateStatus { get; set; } = HttpStatusCode.Created;
 
@@ -51,8 +53,8 @@ public class EnclaveExecutionRuntimeProviderTests
                 "POST /v0/enclaves/enc_1/access-tokens" =>
                     Json("""{"token":"inner","expiresAt":"2099-01-01T00:00:00+00:00","innerApiUrl":"http://enclave.test/v0/inner/enc_1/"}"""),
                 "GET /v0/inner/enc_1/info" =>
-                    Json("""{"os":"linux","capabilities":{"pty":false,"browser":"none"},"limits":{"maxInlineWriteBytes":4194304,"uploadChunkBytes":4194304,"maxExecOutputBytes":8000,"outputBufferBytes":1048576},"shell":"/bin/sh"}"""),
-                "POST /v0/inner/enc_1/exec" => Json(ExecAnswer),
+                    Json($$"""{"os":"linux","capabilities":{"pty":false,"browser":"none"},"limits":{"maxInlineWriteBytes":{{UploadLimit}},"uploadChunkBytes":4194304,"maxExecOutputBytes":8000,"outputBufferBytes":1048576},"shell":"/bin/sh"}"""),
+                "POST /v0/inner/enc_1/exec" => Json(ExecAnswer, ExecStatus),
                 "PUT /v0/inner/enc_1/files" => Json("""{"path":"/tmp/x","type":"file","size":2}"""),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };
@@ -194,6 +196,39 @@ public class EnclaveExecutionRuntimeProviderTests
         Assert.False(result.Success);
         Assert.Equal("abc", result.Output);
         Assert.Contains("more than 8000 bytes", result.Error);
+    }
+
+    [Fact]
+    public async Task ACommandThatCannotStartAsAsked_FailsWithTheReason_ButALostLeaseThrows()
+    {
+        var installation = new Installation
+        {
+            ExecStatus = HttpStatusCode.UnprocessableEntity,
+            ExecAnswer = """{"type":"about:blank","title":"Unprocessable","status":422,"detail":"working_dir cannot be used: /workspace/none","code":"invalid_request"}""",
+        };
+        var provider = Provider(installation);
+        var session = await Open(provider);
+
+        var result = await provider.ExecuteAsync(session, new ExecutionCommand("pwd", [], "none"));
+        Assert.False(result.Success);
+        Assert.Contains("/workspace/none", result.Error);
+
+        installation.ExecStatus = HttpStatusCode.NotFound;
+        installation.ExecAnswer = """{"type":"about:blank","title":"Not found","status":404,"detail":"no such enclave","code":"not_found"}""";
+        await Assert.ThrowsAsync<EnclaveException>(() => provider.ExecuteAsync(session, new ExecutionCommand("pwd", [])));
+    }
+
+    [Fact]
+    public async Task AFileOverOneUpload_GoesInPieces_AndIsPutTogether()
+    {
+        var installation = new Installation { UploadLimit = 64 << 20 };
+        var provider = Provider(installation);
+
+        await provider.UploadAsync(await Open(provider), "/tmp/x", new MemoryStream(new byte[EnclaveExecutionRuntimeProvider.UploadPieceBytes + 1]));
+
+        Assert.Equal(2, installation.Count("PUT /v0/inner/enc_1/files"));
+        var join = installation.Body("POST /v0/inner/enc_1/exec")["command"]!.AsArray();
+        Assert.Equal("/tmp/x", (string?)join[^1]);
     }
 
     [Fact]

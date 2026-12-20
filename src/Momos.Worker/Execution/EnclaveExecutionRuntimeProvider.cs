@@ -18,6 +18,10 @@ public sealed class EnclaveExecutionRuntimeProvider(
 {
     private const string DefaultWorkspace = "/workspace";
 
+    /// <summary>The most one upload carries. An installation takes a file up to a limit it does not announce
+    /// (64 MiB in the published server), so a larger one goes in pieces.</summary>
+    internal const int UploadPieceBytes = 32 * 1024 * 1024;
+
     private readonly ConcurrentDictionary<string, IEnclaveSession> _sessions = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -54,13 +58,23 @@ public sealed class EnclaveExecutionRuntimeProvider(
     {
         var enclave = Find(session);
         var limit = options.Value.CommandTimeout;
-        var result = await enclave.ExecAsync(
-            new ExecRequest(
-                ProcessCommand.Exec([command.Name, .. command.Args]),
-                Cwd: WorkingDirectory(enclave, command.WorkingDirectory),
-                Env: command.Environment,
-                TimeoutSeconds: (int)Math.Ceiling(limit.TotalSeconds)),
-            cancellationToken);
+        ExecResult result;
+        try
+        {
+            result = await enclave.ExecAsync(
+                new ExecRequest(
+                    ProcessCommand.Exec([command.Name, .. command.Args]),
+                    Cwd: WorkingDirectory(enclave, command.WorkingDirectory),
+                    Env: command.Environment,
+                    TimeoutSeconds: (int)Math.Ceiling(limit.TotalSeconds)),
+                cancellationToken);
+        }
+        catch (EnclaveException ex) when (ex.Code == EnclaveErrorCode.InvalidRequest)
+        {
+            // The command could not start as it was asked for — a working directory that is not there. That is
+            // the caller's to correct, as a command that failed; a lease that is gone is not, and stays an exception.
+            return new ExecutionCommandResult(false, null, ex.Message, 0);
+        }
 
         // Cut output is a failure, not a shorter success: a listing that silently lost its end would
         // be read as the whole.
@@ -80,8 +94,31 @@ public sealed class EnclaveExecutionRuntimeProvider(
             (int)Math.Min(result.DurationMs, int.MaxValue));
     }
 
-    public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default) =>
-        await Find(session).Files.WriteAsync(path, content, cancellationToken: cancellationToken);
+    public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default)
+    {
+        var files = Find(session).Files;
+        var piece = new byte[UploadPieceBytes];
+        var length = await content.ReadAtLeastAsync(piece, piece.Length, throwOnEndOfStream: false, cancellationToken);
+        if (length < piece.Length)
+        {
+            await files.WriteAsync(path, new MemoryStream(piece, 0, length), cancellationToken: cancellationToken);
+            return;
+        }
+
+        for (var number = 0; length > 0; number++)
+        {
+            // Padded, so that the shell's order is the order they were cut in.
+            await files.WriteAsync($"{path}.part{number:D6}", new MemoryStream(piece, 0, length), cancellationToken: cancellationToken);
+            length = await content.ReadAtLeastAsync(piece, piece.Length, throwOnEndOfStream: false, cancellationToken);
+        }
+
+        var joined = await ExecuteAsync(
+            session, new ExecutionCommand("sh", ["-c", "cat \"$1\".part* >\"$1\" && rm \"$1\".part*", "sh", path]), cancellationToken);
+        if (!joined.Success)
+        {
+            throw new RunFailedException($"Could not put {path} together in the sandbox: {joined.Error}", FailureCause.Environment);
+        }
+    }
 
     public async Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default)
     {
