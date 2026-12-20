@@ -128,9 +128,23 @@ iwr https://raw.githubusercontent.com/iyulab/momos/main/scripts/install-worker.p
 - **Windows** — 기본으로 등록한다(끄려면 `MOMOS_WORKER_SKIP_SERVICE_INSTALL=1`). 관리자 권한 PowerShell에서만 등록되며, 권한이 없으면 등록을 건너뛰고 설치는 계속된다. 서비스 이름은 `MomosWorker`, 실행 계정은 LocalSystem, 시작 유형은 자동이고, 비정상 종료 시 5초·5초·30초 간격으로 재시작한다. 설정 파일은 설치한 사용자 전용 권한으로 기록되므로 스크립트가 LocalSystem에 읽기 권한을 따로 부여한다 — 서비스 계정을 다른 계정으로 바꾸면 그 계정에도 같은 권한을 줘야 한다.
 - **Linux** — 기본으로는 등록하지 않는다(`MOMOS_WORKER_INSTALL_SERVICE=1`로 옵트인). `curl | bash` 같은 무인 설치에서 `sudo` 프롬프트가 설치를 멈추게 하지 않기 위해서다. 옵트인하면 root 또는 `sudo`로 `/etc/systemd/system/momos-worker.service`(`Restart=always`, 설치한 사용자로 실행)를 만들고 활성화·시작한다.
 
+### 샌드박스 이미지
+
+기본으로 Worker는 검사 명령을 자기 머신의 Docker 컨테이너에서 돌린다. 이미지는
+[CodeBeaker](https://github.com/iyulab/code-beaker)가 GHCR에 올린 것을 쓴다. Worker 프로세스의 환경 변수로 레지스트리를 정하면
+처음 쓸 때 받는다:
+
+```bash
+CODEBEAKER_IMAGE_REGISTRY=ghcr.io/iyulab
+```
+
+이 값이 없으면 이름이 `codebeaker-dotnet:latest`인 로컬 이미지를 찾으므로, 직접 빌드해 두지 않은 머신에서는 검사가 실패한다.
+systemd로 돌린다면 `systemctl edit momos-worker`에서 `[Service]` 아래 `Environment=`로 넣는다(`appsettings`로는 정할 수 없다).
+올라온 이미지는 `linux/amd64`다.
+
 ### 샌드박스를 다른 곳에서 빌리기
 
-기본으로 Worker는 검사 명령을 자기 머신의 Docker 컨테이너에서 돌린다. 검사하는 코드를 Worker 머신에 두지 않으려면
+검사하는 코드를 Worker 머신에 두지 않으려면
 [Y-Enclave](https://www.nuget.org/packages/YEnclave.Client) 설치본을 가리킨다 — 요청마다 엔클레이브 하나를 빌려 그 안에서
 명령을 돌리고, 끝나면 지운다:
 
