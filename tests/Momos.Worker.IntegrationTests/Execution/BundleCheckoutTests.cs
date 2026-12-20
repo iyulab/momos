@@ -98,8 +98,27 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         Assert.Equal(await SourceGit("rev-parse", "main"), await SessionGit("rev-parse", "HEAD"));
         Assert.Equal("main", await SessionGit("branch", "--show-current"));
         Assert.Equal(Repository, await SessionGit("remote", "get-url", "origin"));
-        Assert.Equal(await SourceGit("rev-parse", "side"), await SessionGit("rev-parse", "origin/side"));
         Assert.Equal("", await SessionGit("status", "--porcelain"));
+    }
+
+    [Fact]
+    public async Task OnlyTheInspectedHistoryIsHandedOver_WithItsTags()
+    {
+        await SourceGit("tag", "v1", "main~1");
+        await SourceGit("checkout", "-q", "side");
+        await CommitAsync("unfinished");
+        await SourceGit("tag", "draft");
+        var unfinished = await SourceGit("rev-parse", "side");
+        await SourceGit("checkout", "-q", "main");
+
+        await Checkout().CheckOutAsync(_session, Repository, null);
+        var atCommit = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
+        await Checkout().CheckOutAsync(atCommit, Repository, "v1");
+
+        Assert.Equal("v1", await SessionGit("tag", "--list"));
+        Assert.Equal("2", await SessionGit("rev-list", "--count", "--all"));
+        Assert.False((await _processes.ExecuteAsync(_session, new ExecutionCommand("git", ["cat-file", "-e", unfinished]))).Success);
+        Assert.Equal("1", (await _processes.ExecuteAsync(atCommit, new ExecutionCommand("git", ["rev-list", "--count", "--all"]))).Output!.Trim());
     }
 
     [Fact]
@@ -112,6 +131,8 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         var other = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
         var missing = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "no-such-ref"));
         Assert.Equal(FailureCause.TargetRepository, missing.Cause);
+        var flag = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "--all"));
+        Assert.Equal(FailureCause.TargetRepository, flag.Cause);
     }
 
     [Fact]

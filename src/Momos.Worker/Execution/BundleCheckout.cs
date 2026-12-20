@@ -12,6 +12,11 @@ namespace Momos.Worker.Execution;
 /// none of its hooks, filters or submodules run here. git is cut off from this account's own
 /// configuration and home directory — otherwise a credential the operator never listed could answer for a
 /// repository — and may use HTTP(S) alone, so a repository URL cannot name a path on this machine.
+/// <para>
+/// The sandbox gets the inspected commit with its whole history, and the tags in that history — a build
+/// may take its version from them, and the analysis counts and cites commits, which a cut history would
+/// make wrong without a sign. Other branches stay out: nothing about the inspected commit is read from them.
+/// </para>
 /// </remarks>
 public sealed class BundleCheckout(
     IExecutionRuntimeProvider runtime,
@@ -40,21 +45,14 @@ public sealed class BundleCheckout(
         var scratch = Directory.CreateTempSubdirectory("momos-fetch-").FullName;
         try
         {
-            var (fetched, fetchError) = await RunGitAsync(
+            var (fetched, _, fetchError) = await RunGitAsync(
                 scratch, GitCloneCommand.CreateBare(repositoryUrl, credential, "repository.git"), cancellationToken);
             if (!fetched)
             {
                 throw GitCloneCommand.Failure(repositoryUrl, fetchError, credential);
             }
 
-            var (bundled, bundleError) = await RunGitAsync(
-                scratch,
-                new ExecutionCommand("git", ["--git-dir=repository.git", "bundle", "create", "--quiet", "repository.bundle", "--all"]),
-                cancellationToken);
-            if (!bundled)
-            {
-                throw new RunFailedException($"Failed to check out {repositoryUrl}: {bundleError}", FailureCause.TargetRepository);
-            }
+            await BundleAsync(scratch, repositoryUrl, commitRef, cancellationToken);
 
             await using var bundle = File.OpenRead(Path.Combine(scratch, "repository.bundle"));
             logger.LogInformation("Uploading {RepositoryUrl} to session {SessionId} ({Bytes} bytes)", repositoryUrl, session.SessionId, bundle.Length);
@@ -68,7 +66,36 @@ public sealed class BundleCheckout(
         await RunInSandboxAsync(session, repositoryUrl, ["clone", "--", BundlePath, "."], cancellationToken);
         // The checkout names the repository it came from, as a clone of it would.
         await RunInSandboxAsync(session, repositoryUrl, ["remote", "set-url", "origin", repositoryUrl], cancellationToken);
-        await CommitCheckout.SwitchToAsync(runtime, session, commitRef, cancellationToken);
+    }
+
+    // HEAD of the bare clone decides what the sandbox's clone checks out: the default branch, or — moved
+    // off it — the one commit the request names.
+    private async Task BundleAsync(string scratch, string repositoryUrl, string? commitRef, CancellationToken cancellationToken)
+    {
+        async Task<string> GitAsync(string failure, string[] args, string? input = null)
+        {
+            var (success, output, error) = await RunGitAsync(
+                scratch, new ExecutionCommand("git", ["--git-dir=repository.git", .. args]), cancellationToken, input);
+            return success ? output.Trim() : throw new RunFailedException($"{failure}: {error}", FailureCause.TargetRepository);
+        }
+
+        var failure = $"Failed to check out {repositoryUrl}";
+        List<string> refs = ["HEAD"];
+        if (string.IsNullOrEmpty(commitRef))
+        {
+            refs.Add(await GitAsync(failure, ["symbolic-ref", "HEAD"]));
+        }
+        else
+        {
+            // --end-of-options: a ref that begins with "-" is a ref that does not exist, not a flag.
+            var commit = await GitAsync(
+                $"Failed to check out commit {commitRef}", ["rev-parse", "--verify", "--end-of-options", $"{commitRef}^{{commit}}"]);
+            await GitAsync(failure, ["update-ref", "--no-deref", "HEAD", commit]);
+        }
+
+        var tags = await GitAsync(failure, ["for-each-ref", "--merged=HEAD", "--format=%(refname)", "refs/tags"]);
+        refs.AddRange(tags.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        await GitAsync(failure, ["bundle", "create", "--quiet", "repository.bundle", "--stdin"], string.Join('\n', refs) + "\n");
     }
 
     private async Task RunInSandboxAsync(ExecutionSessionHandle session, string repositoryUrl, string[] args, CancellationToken cancellationToken)
@@ -80,7 +107,8 @@ public sealed class BundleCheckout(
         }
     }
 
-    private async Task<(bool Success, string Error)> RunGitAsync(string scratch, ExecutionCommand command, CancellationToken cancellationToken)
+    private async Task<(bool Success, string Output, string Error)> RunGitAsync(
+        string scratch, ExecutionCommand command, CancellationToken cancellationToken, string? input = null)
     {
         var start = new ProcessStartInfo(command.Name, command.Args)
         {
@@ -107,12 +135,13 @@ public sealed class BundleCheckout(
         using var process = Process.Start(start) ?? throw new InvalidOperationException("git could not be started");
         try
         {
-            process.StandardInput.Close();
             var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);
+            process.StandardInput.Close();
             await Task.WhenAll(output, error);
             await process.WaitForExitAsync(timeout.Token);
-            return (process.ExitCode == 0, (await error).Trim());
+            return (process.ExitCode == 0, await output, (await error).Trim());
         }
         catch (OperationCanceledException)
         {
