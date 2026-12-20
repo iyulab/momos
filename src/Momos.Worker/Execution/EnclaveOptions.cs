@@ -16,7 +16,8 @@ public sealed class EnclaveOptions
     /// <summary>The API key the leases are made with.</summary>
     public string? ApiKey { get; set; }
 
-    /// <summary>The preset to lease. Its image needs git and the tools the inspected projects build with.</summary>
+    /// <summary>The preset to lease. Its image needs git, the tools the inspected projects build with, and
+    /// shell-tunnel 0.36.0 or later as the in-enclave daemon — earlier ones take control characters out of what a command wrote.</summary>
     public string? Preset { get; set; }
 
     /// <summary>How long a lease may live. The Worker deletes it when the run ends; this ends the lease of a

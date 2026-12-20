@@ -26,19 +26,16 @@ public class EnclaveExecutionRuntimeProviderTests
         public JsonNode Body(string call) => JsonNode.Parse(Calls.Single(c => c.Call == call).Body)!;
         public int Count(string call) => Calls.Count(c => c.Call == call);
 
-        public static string Answer(string stdout = "", string stderr = "", int? exitCode = 0, bool timedOut = false, bool truncated = false, bool encode = true)
-        {
-            string Text(string s) => encode ? Convert.ToBase64String(Encoding.UTF8.GetBytes(s)) : s;
-            return new JsonObject
+        public static string Answer(string stdout = "", string stderr = "", int? exitCode = 0, bool timedOut = false, bool truncated = false) =>
+            new JsonObject
             {
                 ["exitCode"] = exitCode,
-                ["stdout"] = Text(stdout),
-                ["stderr"] = Text(stderr),
+                ["stdout"] = stdout,
+                ["stderr"] = stderr,
                 ["durationMs"] = 5000,
                 ["timedOut"] = timedOut,
                 ["truncated"] = truncated,
             }.ToJsonString();
-        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -142,7 +139,7 @@ public class EnclaveExecutionRuntimeProviderTests
             "git", ["log", "--format=%s; $HOME"], "src/app", new Dictionary<string, string> { ["A"] = "1" }));
 
         var exec = installation.Body("POST /v0/inner/enc_1/exec");
-        Assert.Equal(["sh", "git", "log", "--format=%s; $HOME"], exec["command"]!.AsArray().Skip(3).Select(a => (string)a!));
+        Assert.Equal(["git", "log", "--format=%s; $HOME"], exec["command"]!.AsArray().Select(a => (string)a!));
         Assert.Equal("/workspace/src/app", (string?)exec["cwd"]);
         Assert.Equal("1", (string?)exec["env"]!["A"]);
         Assert.Equal(90, (int?)exec["timeoutSeconds"]);
@@ -189,30 +186,14 @@ public class EnclaveExecutionRuntimeProviderTests
     [Fact]
     public async Task CutOutput_IsAFailure_NotAShorterSuccess()
     {
-        // "abcd" in base64 is "YWJjZA=="; cut after five characters, one whole group is left.
-        var installation = new Installation { ExecAnswer = Installation.Answer("YWJjZ", truncated: true, encode: false) };
+        var installation = new Installation { ExecAnswer = Installation.Answer("abc", truncated: true) };
         var provider = Provider(installation);
 
         var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("cat", ["big"]));
 
         Assert.False(result.Success);
         Assert.Equal("abc", result.Output);
-        Assert.Contains("more than 6000 bytes", result.Error);
-    }
-
-    [Fact]
-    public async Task ASandboxWithNoRoomForTheOutput_SaysSo()
-    {
-        const string message = "mktemp: failed to create file: No space left on device";
-        var answer = JsonNode.Parse(Installation.Answer(exitCode: 126))!;
-        answer["stderr"] = message;
-        var installation = new Installation { ExecAnswer = answer.ToJsonString() };
-        var provider = Provider(installation);
-
-        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("ls", []));
-
-        Assert.False(result.Success);
-        Assert.Equal(message, result.Error);
+        Assert.Contains("more than 8000 bytes", result.Error);
     }
 
     [Fact]
