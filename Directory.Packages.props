@@ -12,9 +12,9 @@
     <PackageVersion Include="FluxIndex.SDK" Version="0.112.0" />
     <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.112.0" />
     <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.112.0" />
-    <PackageVersion Include="CodeBeaker.Commands" Version="0.3.0" />
-    <PackageVersion Include="CodeBeaker.Core" Version="0.3.0" />
-    <PackageVersion Include="CodeBeaker.Runtimes" Version="0.3.0" />
+    <PackageVersion Include="CodeBeaker.Commands" Version="0.4.0" />
+    <PackageVersion Include="CodeBeaker.Core" Version="0.4.0" />
+    <PackageVersion Include="CodeBeaker.Runtimes" Version="0.4.0" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />

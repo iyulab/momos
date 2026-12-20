@@ -131,16 +131,20 @@ iwr https://raw.githubusercontent.com/iyulab/momos/main/scripts/install-worker.p
 ### 샌드박스 이미지
 
 기본으로 Worker는 검사 명령을 자기 머신의 Docker 컨테이너에서 돌린다. 이미지는
-[CodeBeaker](https://github.com/iyulab/code-beaker)가 GHCR에 올린 것을 쓴다. Worker 프로세스의 환경 변수로 레지스트리를 정하면
-처음 쓸 때 받는다:
+[CodeBeaker](https://github.com/iyulab/code-beaker)가 GHCR에 올린 것(`linux/amd64` · `linux/arm64`)이고, 처음 쓸 때 스스로 받는다.
+미러에서 받거나 직접 빌드한 이미지를 쓰려면 설정으로 정한다:
 
-```bash
-CODEBEAKER_IMAGE_REGISTRY=ghcr.io/iyulab
+```json
+{
+  "Momos": {
+    "Worker": {
+      "Docker": { "ImageRegistry": "registry.example.com/mirror", "ImageTag": "v0.4.0" }
+    }
+  }
+}
 ```
 
-이 값이 없으면 이름이 `codebeaker-dotnet:latest`인 로컬 이미지를 찾으므로, 직접 빌드해 두지 않은 머신에서는 검사가 실패한다.
-systemd로 돌린다면 `systemctl edit momos-worker`에서 `[Service]` 아래 `Environment=`로 넣는다(`appsettings`로는 정할 수 없다).
-올라온 이미지는 `linux/amd64`다.
+직접 빌드한 이미지는 `ImageRegistry`를 빈 문자열로 두고 쓴다 — 그 머신의 `codebeaker-dotnet:<ImageTag>`을 찾는다.
 
 ### 샌드박스를 다른 곳에서 빌리기
 

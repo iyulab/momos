@@ -28,6 +28,9 @@ namespace Momos.Worker;
 
 public static class ServiceCollectionExtensions
 {
+    /// <summary>Which images local sandboxes run on; without it, the ones published with the CodeBeaker version in use.</summary>
+    private const string DockerSection = "Momos:Worker:Docker";
+
     public static IServiceCollection AddMomosWorker(this IServiceCollection services, IConfiguration configuration)
     {
         services
@@ -47,7 +50,12 @@ public static class ServiceCollectionExtensions
         // (still "dotnet" below), so they'd add untestable, unreachable code (YAGNI).
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
         services.AddSingleton<IExecutionRuntime, NativeProcessRuntime>();
-        services.AddSingleton<IExecutionRuntime, DockerRuntime>();
+        services
+            .AddOptions<DockerRuntimeOptions>()
+            .Bind(configuration.GetSection(DockerSection))
+            .Validate(o => !string.IsNullOrWhiteSpace(o.ImageTag), $"{DockerSection}:{nameof(DockerRuntimeOptions.ImageTag)} must not be empty")
+            .ValidateOnStart();
+        services.AddSingleton<IExecutionRuntime>(sp => new DockerRuntime(sp.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value));
         services.AddSingleton<ISessionManager, SessionManager>();
         services.AddSingleton<IProjectModelExtractor, ProjectModelExtractor>();
         services

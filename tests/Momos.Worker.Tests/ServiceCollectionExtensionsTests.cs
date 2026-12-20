@@ -1,6 +1,8 @@
 using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Models;
+using CodeBeaker.Runtimes;
+using CodeBeaker.Runtimes.Docker;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -81,6 +83,40 @@ public class ServiceCollectionExtensionsTests
         await using var provider = Build(settings);
 
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<EnclaveOptions>>().Value);
+    }
+
+    [Fact]
+    public async Task LocalSandboxes_RunOnTheImagesPublishedWithCodeBeaker_UnlessConfigured()
+    {
+        await using var provider = Build([]);
+        await using var mirrored = Build(new()
+        {
+            ["Momos:Worker:Docker:ImageRegistry"] = "registry.example.com/mirror",
+            ["Momos:Worker:Docker:ImageTag"] = "v1",
+        });
+        await using var local = Build(new()
+        {
+            ["Momos:Worker:Docker:ImageRegistry"] = "",
+            ["Momos:Worker:Docker:ImageTag"] = "latest",
+        });
+
+        Assert.StartsWith("ghcr.io/iyulab/codebeaker-dotnet:v", DotnetImage(provider), StringComparison.Ordinal);
+        Assert.Equal("registry.example.com/mirror/codebeaker-dotnet:v1", DotnetImage(mirrored));
+        Assert.Equal("codebeaker-dotnet:latest", DotnetImage(local));
+    }
+
+    [Fact]
+    public async Task AnImageTagThatIsEmpty_IsRefused()
+    {
+        await using var provider = Build(new() { ["Momos:Worker:Docker:ImageTag"] = "" });
+
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value);
+    }
+
+    private static string DotnetImage(IServiceProvider provider)
+    {
+        Assert.True(LanguageCatalog.TryResolve("dotnet", out var dotnet));
+        return provider.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value.ImageFor(dotnet);
     }
 
     private static Dictionary<string, string?> EnclaveSettings() => new()
