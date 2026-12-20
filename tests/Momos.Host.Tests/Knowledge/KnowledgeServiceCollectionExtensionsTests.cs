@@ -29,27 +29,23 @@ public sealed class KnowledgeServiceCollectionExtensionsTests(MomosHostFactory f
         Assert.IsNotType<OpenAICompatibleEmbeddingService>(EmbeddingServiceOf(factory.Services));
 
     [Fact]
-    public void AnUnreachableKnowledgeStore_FailsStartupNamingTheSetting()
+    public async Task AnUnreachableKnowledgeStore_FailsStartupNamingTheSetting()
     {
         // The store used to be built on first use, so the Host started cleanly and the first
         // unrelated request failed with a 500. A broken store is a configuration error.
-        using var broken = factory.WithWebHostBuilder(builder => builder
-            .UseSetting("Momos:Host:Knowledge:ConnectionString", "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2"));
-
-        var thrown = Assert.ThrowsAny<Exception>(() => broken.Services);
+        var thrown = await factory.StartupFailureAsync(
+            ("Momos:Host:Knowledge:ConnectionString", "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2"));
 
         Assert.Contains("Momos:Host:Knowledge:ConnectionString", thrown.ToString());
     }
 
     [Fact]
-    public void AnEmbeddingApiKeyWithoutAnEndpoint_FailsStartup()
+    public async Task AnEmbeddingApiKeyWithoutAnEndpoint_FailsStartup()
     {
         // Proves the validator is wired into startup; its rules are covered in
         // KnowledgeOptionsValidatorTests without starting a host per environment.
-        using var inconsistent = factory.WithWebHostBuilder(builder => builder
-            .UseSetting("Momos:Host:Knowledge:EmbeddingApiKey", "key"));
-
-        var thrown = Assert.ThrowsAny<OptionsValidationException>(() => inconsistent.Services);
+        var thrown = Assert.IsAssignableFrom<OptionsValidationException>(
+            await factory.StartupFailureAsync(("Momos:Host:Knowledge:EmbeddingApiKey", "key")));
 
         Assert.Contains("EmbeddingEndpoint", thrown.Message);
     }

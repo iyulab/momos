@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -58,14 +59,52 @@ public sealed class MomosHostFactory : WebApplicationFactory<Program>, IAsyncLif
     public Momos.Host.Data.MomosDbContext CreateDbContext() => new(
         new DbContextOptionsBuilder<Momos.Host.Data.MomosDbContext>().UseNpgsql(_dbContainer.GetConnectionString()).Options);
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        builder
-            .UseSetting("ConnectionStrings:MomosDb", _dbContainer.GetConnectionString())
-            .UseSetting("Momos:Host:Knowledge:ConnectionString", _knowledgeContainer.GetConnectionString())
-            .UseSetting("Momos:Host:InspectionClaim:ReclaimTimeout", InspectionClaimReclaimTimeout.ToString())
-            .UseSetting("Momos:Host:WorkerAuth:ApiKey", RoleKeyHandler.WorkerKey)
-            .UseSetting("Momos:Host:OperatorAuth:ApiKey", RoleKeyHandler.OperatorKey)
-            .ConfigureServices(services => services.AddSingleton(TimeProvider));
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        foreach (var (key, value) in Settings())
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.ConfigureServices(services => services.AddSingleton(TimeProvider));
+    }
+
+    private Dictionary<string, string> Settings() => new()
+    {
+        ["ConnectionStrings:MomosDb"] = _dbContainer.GetConnectionString(),
+        ["Momos:Host:Knowledge:ConnectionString"] = _knowledgeContainer.GetConnectionString(),
+        ["Momos:Host:InspectionClaim:ReclaimTimeout"] = InspectionClaimReclaimTimeout.ToString(),
+        ["Momos:Host:WorkerAuth:ApiKey"] = RoleKeyHandler.WorkerKey,
+        ["Momos:Host:OperatorAuth:ApiKey"] = RoleKeyHandler.OperatorKey,
+    };
+
+    /// <summary>
+    /// What stops the Host from starting when these settings are laid over the factory's own.
+    /// Runs the entry point itself: <see cref="WebApplicationFactory{TEntryPoint}"/> starts the Host
+    /// on another thread, and when startup fails quickly it can find the Host already disposed and
+    /// report that instead of the reason.
+    /// </summary>
+    public async Task<Exception> StartupFailureAsync(params (string Key, string Value)[] overrides)
+    {
+        var settings = Settings();
+        settings["environment"] = "Development"; // as the factory does
+        settings["urls"] = "http://127.0.0.1:0";
+        foreach (var (key, value) in overrides)
+        {
+            settings[key] = value;
+        }
+
+        string[] args = [.. settings.Select(s => $"--{s.Key}={s.Value}")];
+        var main = typeof(Program).Assembly.EntryPoint!;
+        var run = Task.Run(() => main.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [args], null));
+
+        // A Host that starts after all never returns: the wait then fails the test.
+        return await Assert.ThrowsAnyAsync<Exception>(() => run.WaitAsync(TimeSpan.FromSeconds(60))) switch
+        {
+            TimeoutException timeout when !run.IsCompleted => throw new InvalidOperationException("The Host started.", timeout),
+            var failure => failure,
+        };
+    }
 
     /// <summary>A client that presents the right key for each route — see <see cref="RoleKeyHandler"/>.</summary>
     public HttpClient CreateAuthorizedClient() => CreateDefaultClient(new RoleKeyHandler());

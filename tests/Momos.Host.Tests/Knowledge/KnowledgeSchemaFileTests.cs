@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Momos.Host.Knowledge;
 using Npgsql;
@@ -34,35 +33,30 @@ public sealed class KnowledgeSchemaFileTests(MomosHostFactory factory) : IClassF
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
 
     [Fact]
-    public void ProvisioningByTheHost_IsRefusedByTheServer()
-    {
-        using var host = HostWith(provisionSchema: true);
-
-        Assert.Contains("extension refused", Assert.ThrowsAny<Exception>(() => host.Services).ToString());
-    }
+    public async Task ProvisioningByTheHost_IsRefusedByTheServer() =>
+        Assert.Contains("extension refused", (await StartupFailureAsync(provisionSchema: true)).ToString());
 
     [Fact]
-    public void WithoutTheTables_StartupFailsNamingTheFileToApply()
-    {
-        using var host = HostWith(provisionSchema: false);
-
-        Assert.Contains("scripts/knowledge-schema.sql", Assert.ThrowsAny<Exception>(() => host.Services).ToString());
-    }
+    public async Task WithoutTheTables_StartupFailsNamingTheFileToApply() =>
+        Assert.Contains("scripts/knowledge-schema.sql", (await StartupFailureAsync(provisionSchema: false)).ToString());
 
     [Fact]
     public async Task WithTablesOfAnotherEmbeddingSize_StartupFailsNamingTheSetting()
     {
         await ExecuteAsync(AppConnection, await File.ReadAllTextAsync(SchemaFile()));
-        using var host = HostWith(provisionSchema: false, b => b.UseSetting("Momos:Host:Knowledge:EmbeddingDimension", "384"));
 
-        Assert.Contains("Momos:Host:Knowledge:EmbeddingDimension", Assert.ThrowsAny<Exception>(() => host.Services).ToString());
+        var thrown = await StartupFailureAsync(provisionSchema: false, ("Momos:Host:Knowledge:EmbeddingDimension", "384"));
+
+        Assert.Contains("Momos:Host:Knowledge:EmbeddingDimension", thrown.ToString());
     }
 
     [Fact]
     public async Task WithTheFileApplied_DocumentsAreIndexedFoundAndDeleted()
     {
         await ExecuteAsync(AppConnection, await File.ReadAllTextAsync(SchemaFile()));
-        using var host = HostWith(provisionSchema: false);
+        using var host = factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Momos:Host:Knowledge:ConnectionString", AppConnection)
+            .UseSetting("Momos:Host:Knowledge:ProvisionSchema", "false"));
         var index = host.Services.GetRequiredService<IKnowledgeIndex>();
         var filter = new Dictionary<string, object> { ["ProjectId"] = "p" };
 
@@ -85,13 +79,12 @@ public sealed class KnowledgeSchemaFileTests(MomosHostFactory factory) : IClassF
         Assert.Equal(await DescribeAsync(provisioned), await DescribeAsync(AppConnection));
     }
 
-    private WebApplicationFactory<Program> HostWith(bool provisionSchema, Action<IWebHostBuilder>? configure = null) =>
-        factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Momos:Host:Knowledge:ConnectionString", AppConnection)
-                .UseSetting("Momos:Host:Knowledge:ProvisionSchema", provisionSchema.ToString());
-            configure?.Invoke(builder);
-        });
+    private Task<Exception> StartupFailureAsync(bool provisionSchema, params (string, string)[] more) => factory.StartupFailureAsync(
+    [
+        ("Momos:Host:Knowledge:ConnectionString", AppConnection),
+        ("Momos:Host:Knowledge:ProvisionSchema", provisionSchema.ToString()),
+        .. more,
+    ]);
 
     private static async Task<List<string>> DescribeAsync(string connectionString)
     {

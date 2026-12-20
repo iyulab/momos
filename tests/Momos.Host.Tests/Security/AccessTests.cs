@@ -2,8 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -201,12 +199,8 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
     [Theory]
     [InlineData("")]
     [InlineData(RoleKeyHandler.WorkerKey)]
-    public void TheHostRefusesToStart_WithoutAnOperatorKeyOfItsOwn(string key)
-    {
-        using var misconfigured = factory.WithWebHostBuilder(b => b.UseSetting("Momos:Host:OperatorAuth:ApiKey", key));
-
-        Assert.Throws<OptionsValidationException>(() => misconfigured.CreateClient());
-    }
+    public async Task TheHostRefusesToStart_WithoutAnOperatorKeyOfItsOwn(string key) =>
+        Assert.IsType<OptionsValidationException>(await factory.StartupFailureAsync(("Momos:Host:OperatorAuth:ApiKey", key)));
 
     private sealed record Seeded(Guid Project, Guid Request, Guid Checkup);
 
