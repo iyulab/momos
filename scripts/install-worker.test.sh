@@ -27,14 +27,16 @@ if verify_checksum "$tmp/file.bin" "$tmp/file.bin.sha256"; then
 fi
 rm -rf "$tmp"
 
-# resolve_asset_url: GitHub API 응답 형식을 흉내낸 fixture JSON으로 파싱 로직만 검증
-fixture_json='{"assets":[{"name":"momos-worker-linux-x64.tar.gz","browser_download_url":"https://example.invalid/momos-worker-linux-x64.tar.gz"},{"name":"momos-worker-linux-x64.tar.gz.sha256","browser_download_url":"https://example.invalid/momos-worker-linux-x64.tar.gz.sha256"}]}'
-result="$(echo "$fixture_json" | extract_asset_url "momos-worker-linux-x64.tar.gz")"
-[ "$result" = "https://example.invalid/momos-worker-linux-x64.tar.gz" ] || fail "extract_asset_url: 기대값과 다름: $result"
+# release_tag_of: 최신 릴리스 페이지가 넘겨준 주소에서 태그를 꺼낸다
+result="$(release_tag_of "https://github.com/iyulab/momos/releases/tag/worker-v0.2.0")"
+[ "$result" = "worker-v0.2.0" ] || fail "release_tag_of: 기대값과 다름: $result"
+for url in "https://github.com/iyulab/momos/releases" "https://github.com/iyulab/momos/releases/tag/v1.0.0" ""; do
+  result="$(release_tag_of "$url")"
+  [ -z "$result" ] || fail "release_tag_of: Worker 릴리스가 아닌데 태그를 냄: $url → $result"
+done
 
-# extract_asset_url: 매칭되는 자산이 없을 때 빈 문자열을 반환해야 한다 (에러로 죽지 않아야 함)
-result="$(echo "$fixture_json" | extract_asset_url "momos-worker-win-x64.zip")"
-[ -z "$result" ] || fail "extract_asset_url: 매칭 없을 때 빈 문자열이 아님: $result"
+# 설치는 횟수 제한이 있는 GitHub API에 기대지 않는다
+! grep -v '^ *#' "$SCRIPT_DIR/install-worker.sh" | grep -q "api.github.com" || fail "install-worker.sh가 api.github.com을 부름"
 
 echo "OK: install-worker.sh 단위 테스트 통과"
 

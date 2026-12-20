@@ -14,21 +14,27 @@ function ConvertFrom-SecureStringToPlainText {
     [System.Net.NetworkCredential]::new('', $SecureString).Password
 }
 
+# 릴리스 페이지 주소(.../releases/tag/worker-v0.1.0)에서 태그를 꺼낸다. Worker 릴리스가 아니면 $null.
+function Get-ReleaseTagOf {
+    param([string]$Url)
+    if ($Url -match '/releases/tag/(worker-v[^/]+)$') { return $Matches[1] }
+    return $null
+}
+
 function Resolve-ReleaseTag {
     param([string]$Version)
     if ($Version -ne 'latest') { return "worker-v$Version" }
-    $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases"
-    $match = $releases | Where-Object { $_.tag_name -like 'worker-v*' } | Select-Object -First 1
-    if (-not $match) { throw "worker-v* 태그를 가진 릴리스를 찾을 수 없습니다 (repo=$Repo)" }
-    return $match.tag_name
+    # 릴리스 페이지의 주소로 알아낸다 — api.github.com은 인증이 없으면 IP마다 시간당 60회로 막혀,
+    # 여러 사람이 한 주소를 쓰는 네트워크에서는 설치가 실패한다.
+    $page = Invoke-WebRequest -Uri "https://github.com/$Repo/releases/latest" -Method Head
+    $tag = Get-ReleaseTagOf -Url $page.BaseResponse.RequestMessage.RequestUri.AbsoluteUri
+    if (-not $tag) { throw "worker-v* 태그를 가진 릴리스를 찾을 수 없습니다 (repo=$Repo)" }
+    return $tag
 }
 
-function Resolve-AssetUrl {
+function Get-AssetUrl {
     param([string]$Tag, [string]$AssetName)
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$Tag"
-    $asset = $release.assets | Where-Object { $_.name -eq $AssetName }
-    if (-not $asset) { throw "릴리스 '$Tag'에서 자산 '$AssetName'을 찾을 수 없습니다" }
-    return $asset.browser_download_url
+    return "https://github.com/$Repo/releases/download/$Tag/$AssetName"
 }
 
 function Test-Checksum {
@@ -171,8 +177,8 @@ function Install-MomosWorker {
 
     $tag = Resolve-ReleaseTag -Version $version
     $assetName = "momos-worker-$Rid.zip"
-    $zipUrl = Resolve-AssetUrl -Tag $tag -AssetName $assetName
-    $checksumUrl = Resolve-AssetUrl -Tag $tag -AssetName "$assetName.sha256"
+    $zipUrl = Get-AssetUrl -Tag $tag -AssetName $assetName
+    $checksumUrl = Get-AssetUrl -Tag $tag -AssetName "$assetName.sha256"
 
     $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid())
     New-Item -ItemType Directory -Path $tmpDir | Out-Null

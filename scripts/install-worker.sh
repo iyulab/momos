@@ -20,17 +20,24 @@ detect_platform() {
   echo "linux-x64"
 }
 
+# 릴리스 페이지 주소(.../releases/tag/worker-v0.1.0)에서 태그를 꺼낸다. Worker 릴리스가 아니면 빈 문자열.
+release_tag_of() {
+  case "$1" in
+    */releases/tag/worker-v*) echo "${1##*/}" ;;
+  esac
+}
+
 resolve_release_tag() {
   local version="$1"
   if [ "$version" != "latest" ]; then
     echo "worker-v${version}"
     return 0
   fi
-  local tag
-  tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases" \
-    | grep -o '"tag_name": *"worker-v[^"]*"' \
-    | head -n1 \
-    | sed -E 's/.*"(worker-v[^"]*)".*/\1/' || true)"
+  local url tag
+  # 릴리스 페이지의 주소로 알아낸다 — api.github.com은 인증이 없으면 IP마다 시간당 60회로 막혀,
+  # 여러 사람이 한 주소를 쓰는 네트워크에서는 설치가 실패한다.
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" || true)"
+  tag="$(release_tag_of "$url")"
   if [ -z "$tag" ]; then
     echo "worker-v* 태그를 가진 릴리스를 찾을 수 없습니다 (repo=$REPO)" >&2
     return 1
@@ -38,23 +45,8 @@ resolve_release_tag() {
   echo "$tag"
 }
 
-# stdin으로 GitHub Release API 응답(JSON)을 받아, 지정한 자산 이름의 다운로드 URL을 출력한다.
-extract_asset_url() {
-  local asset_name="$1"
-  grep -o "\"browser_download_url\": *\"[^\"]*${asset_name}\"" \
-    | head -n1 \
-    | sed -E 's/.*"(https:[^"]+)"/\1/' || true
-}
-
-resolve_asset_url() {
-  local tag="$1" asset_name="$2"
-  local url
-  url="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/tags/${tag}" | extract_asset_url "$asset_name")"
-  if [ -z "$url" ]; then
-    echo "릴리스 '${tag}'에서 자산 '${asset_name}'을 찾을 수 없습니다" >&2
-    return 1
-  fi
-  echo "$url"
+asset_url() {
+  echo "https://github.com/${REPO}/releases/download/$1/$2"
 }
 
 verify_checksum() {
@@ -192,14 +184,17 @@ fetch_and_extract() {
   local asset_name="momos-worker-${rid}.tar.gz"
   local tarball_url checksum_url tmp_dir version version_dir
 
-  tarball_url="$(resolve_asset_url "$tag" "$asset_name")"
-  checksum_url="$(resolve_asset_url "$tag" "${asset_name}.sha256")"
+  tarball_url="$(asset_url "$tag" "$asset_name")"
+  checksum_url="$(asset_url "$tag" "${asset_name}.sha256")"
 
   tmp_dir="$(mktemp -d)"
 
   echo "다운로드 중: $tarball_url"
-  curl -fsSL -o "$tmp_dir/archive.tar.gz" "$tarball_url"
-  curl -fsSL -o "$tmp_dir/archive.tar.gz.sha256" "$checksum_url"
+  if ! curl -fsSL -o "$tmp_dir/archive.tar.gz" "$tarball_url" || ! curl -fsSL -o "$tmp_dir/archive.tar.gz.sha256" "$checksum_url"; then
+    echo "릴리스 '${tag}'의 파일을 내려받지 못했습니다 — 버전과 네트워크를 확인하세요." >&2
+    rm -rf "$tmp_dir"
+    return 1
+  fi
 
   if ! verify_checksum "$tmp_dir/archive.tar.gz" "$tmp_dir/archive.tar.gz.sha256"; then
     echo "체크섬이 일치하지 않습니다 — 설치를 중단합니다." >&2

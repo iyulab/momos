@@ -127,8 +127,7 @@ public static class ServiceCollectionExtensions
         // rather than an accident of PullExecutionBackgroundService being its only consumer.
         services.AddHttpClient(nameof(WorkerSelfUpdater), client =>
         {
-            // GitHub's REST API rejects requests with no User-Agent header (returns 403) —
-            // unlike IHostApiClient's HttpClient above, this one talks to api.github.com.
+            // Unlike IHostApiClient's HttpClient above, this one talks to GitHub: say who is asking.
             client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("momos-worker", WorkerVersionInfo.Version));
         });
         services.AddSingleton<IWorkerSelfUpdater>(sp => new WorkerSelfUpdater(

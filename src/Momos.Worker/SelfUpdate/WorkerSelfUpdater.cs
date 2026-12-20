@@ -1,8 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Momos.Worker.Execution;
@@ -53,10 +51,10 @@ public sealed class WorkerSelfUpdater(HttpClient httpClient, IOptions<WorkerSelf
     {
         var opts = options.Value;
         var tag = await ResolveReleaseTagAsync(opts.Repo, targetVersion, cancellationToken);
-        var (assetUrl, checksumUrl) = await ResolveAssetUrlsAsync(opts.Repo, tag, opts.Rid, cancellationToken);
+        var assetUrl = $"https://github.com/{opts.Repo}/releases/download/{tag}/momos-worker-{opts.Rid}.{(opts.Rid == "win-x64" ? "zip" : "tar.gz")}";
 
         var assetBytes = await httpClient.GetByteArrayAsync(assetUrl, cancellationToken);
-        var checksumLine = await httpClient.GetStringAsync(checksumUrl, cancellationToken);
+        var checksumLine = await httpClient.GetStringAsync($"{assetUrl}.sha256", cancellationToken);
         var expectedHash = checksumLine.Split(' ', 2)[0].Trim();
         var actualHash = Convert.ToHexString(SHA256.HashData(assetBytes)).ToLowerInvariant();
         if (!string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase))
@@ -173,6 +171,11 @@ public sealed class WorkerSelfUpdater(HttpClient httpClient, IOptions<WorkerSelf
         }
     }
 
+    /// <summary>
+    /// The latest release is read off the address its page redirects to, not from the REST API:
+    /// unauthenticated API calls are limited per IP address, and a Worker that retries on every poll
+    /// would use up the allowance of everyone behind the same one.
+    /// </summary>
     private async Task<string> ResolveReleaseTagAsync(string repo, string? targetVersion, CancellationToken cancellationToken)
     {
         if (targetVersion is not null)
@@ -180,45 +183,13 @@ public sealed class WorkerSelfUpdater(HttpClient httpClient, IOptions<WorkerSelf
             return $"worker-v{targetVersion}";
         }
 
-        var releases = await httpClient.GetFromJsonAsync<JsonElement>($"https://api.github.com/repos/{repo}/releases", cancellationToken);
-        foreach (var release in releases.EnumerateArray())
-        {
-            var tagName = release.GetProperty("tag_name").GetString();
-            if (tagName is not null && tagName.StartsWith("worker-v", StringComparison.Ordinal))
-            {
-                return tagName;
-            }
-        }
-
-        throw new InvalidOperationException($"No worker-v* release found for repo={repo}.");
-    }
-
-    private async Task<(string AssetUrl, string ChecksumUrl)> ResolveAssetUrlsAsync(string repo, string tag, string rid, CancellationToken cancellationToken)
-    {
-        var release = await httpClient.GetFromJsonAsync<JsonElement>($"https://api.github.com/repos/{repo}/releases/tags/{tag}", cancellationToken);
-        var assetName = rid == "win-x64" ? $"momos-worker-{rid}.zip" : $"momos-worker-{rid}.tar.gz";
-
-        string? assetUrl = null, checksumUrl = null;
-        foreach (var asset in release.GetProperty("assets").EnumerateArray())
-        {
-            var name = asset.GetProperty("name").GetString();
-            var url = asset.GetProperty("browser_download_url").GetString();
-            if (name == assetName)
-            {
-                assetUrl = url;
-            }
-            else if (name == $"{assetName}.sha256")
-            {
-                checksumUrl = url;
-            }
-        }
-
-        if (assetUrl is null || checksumUrl is null)
-        {
-            throw new InvalidOperationException($"Release '{tag}' is missing asset '{assetName}' or its checksum.");
-        }
-
-        return (assetUrl, checksumUrl);
+        using var request = new HttpRequestMessage(HttpMethod.Head, $"https://github.com/{repo}/releases/latest");
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var tag = response.RequestMessage?.RequestUri?.Segments[^1];
+        return tag is not null && tag.StartsWith("worker-v", StringComparison.Ordinal)
+            ? tag
+            : throw new InvalidOperationException($"No worker-v* release found for repo={repo}.");
     }
 
     private static async Task ExtractAsync(byte[] assetBytes, string rid, string destinationDir, CancellationToken cancellationToken)
