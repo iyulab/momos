@@ -65,11 +65,13 @@ public sealed class WorkerSelfUpdater(HttpClient httpClient, IOptions<WorkerSelf
         }
 
         var version = tag.StartsWith("worker-v", StringComparison.Ordinal) ? tag["worker-v".Length..] : tag;
-        var versionDir = Path.Combine(opts.InstallRoot, WorkerInstallLayout.VersionsDirectoryName, version);
+        var versionsDir = Path.Combine(opts.InstallRoot, WorkerInstallLayout.VersionsDirectoryName);
+        var versionDir = Path.Combine(versionsDir, version);
 
-        // 압축을 임시 디렉터리에 풀고, 성공한 뒤에만 최종 위치로 옮긴다 — 중간에 실패해도
-        // installs/<version>/이 반쯤 채워진 채 남지 않게(원자성).
-        var stagingDir = Path.Combine(Path.GetTempPath(), $"momos-worker-update-{Guid.NewGuid():N}");
+        // 스테이징 디렉터리에 풀고, 성공한 뒤에만 최종 위치로 옮긴다 — 중간에 실패해도
+        // installs/<version>/이 반쯤 채워진 채 남지 않게(원자성). 시스템 임시 디렉터리를 쓰지 않는 이유:
+        // /tmp가 별도 파일 시스템(tmpfs)인 머신에서는 디렉터리를 그 경계 너머로 옮길 수 없다.
+        var stagingDir = Path.Combine(versionsDir, $".staging-{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDir);
         try
         {
@@ -89,7 +91,6 @@ public sealed class WorkerSelfUpdater(HttpClient httpClient, IOptions<WorkerSelf
             {
                 Directory.Delete(versionDir, recursive: true);
             }
-            Directory.CreateDirectory(Path.GetDirectoryName(versionDir)!);
             Directory.Move(stagingDir, versionDir);
         }
         catch
@@ -230,7 +231,8 @@ public sealed class WorkerSelfUpdater(HttpClient httpClient, IOptions<WorkerSelf
         }
         else
         {
-            await TarFile.ExtractToDirectoryAsync(ms, destinationDir, overwriteFiles: true, cancellationToken);
+            await using var gzip = new GZipStream(ms, CompressionMode.Decompress);
+            await TarFile.ExtractToDirectoryAsync(gzip, destinationDir, overwriteFiles: true, cancellationToken);
         }
     }
 }

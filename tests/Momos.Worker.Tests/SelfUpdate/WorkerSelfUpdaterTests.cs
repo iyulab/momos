@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
@@ -28,19 +29,35 @@ public sealed class WorkerSelfUpdaterTests : IDisposable
         return ms.ToArray();
     }
 
+    /// <summary>What the release workflow packs for Linux: a gzip-compressed tar whose binary is executable.</summary>
+    private static byte[] BuildTarGzAsset(string entryContent)
+    {
+        using var ms = new MemoryStream();
+        using (var gzip = new GZipStream(ms, CompressionMode.Compress, leaveOpen: true))
+        using (var tar = new TarWriter(gzip))
+        {
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "./Momos.Worker")
+            {
+                Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                DataStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(entryContent)),
+            });
+        }
+        return ms.ToArray();
+    }
+
     /// <summary>Routes GitHub Releases API + asset download URLs to canned in-memory responses.</summary>
-    private sealed class FakeGitHubHandler(string tagName, byte[] zipBytes) : HttpMessageHandler
+    private sealed class FakeGitHubHandler(string tagName, byte[] zipBytes, string assetName = "momos-worker-win-x64.zip") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/releases", StringComparison.Ordinal))
             {
-                return Task.FromResult(JsonResponse($$"""[{"tag_name":"{{tagName}}","assets":[{"name":"momos-worker-win-x64.zip","browser_download_url":"https://assets.invalid/archive.zip"},{"name":"momos-worker-win-x64.zip.sha256","browser_download_url":"https://assets.invalid/archive.zip.sha256"}]}]"""));
+                return Task.FromResult(JsonResponse($$"""[{"tag_name":"{{tagName}}","assets":[{"name":"{{assetName}}","browser_download_url":"https://assets.invalid/archive.zip"},{"name":"{{assetName}}.sha256","browser_download_url":"https://assets.invalid/archive.zip.sha256"}]}]"""));
             }
             if (path.Contains("/releases/tags/", StringComparison.Ordinal))
             {
-                return Task.FromResult(JsonResponse($$"""{"tag_name":"{{tagName}}","assets":[{"name":"momos-worker-win-x64.zip","browser_download_url":"https://assets.invalid/archive.zip"},{"name":"momos-worker-win-x64.zip.sha256","browser_download_url":"https://assets.invalid/archive.zip.sha256"}]}"""));
+                return Task.FromResult(JsonResponse($$"""{"tag_name":"{{tagName}}","assets":[{"name":"{{assetName}}","browser_download_url":"https://assets.invalid/archive.zip"},{"name":"{{assetName}}.sha256","browser_download_url":"https://assets.invalid/archive.zip.sha256"}]}"""));
             }
             if (path.EndsWith("/archive.zip", StringComparison.Ordinal))
             {
@@ -56,6 +73,26 @@ public sealed class WorkerSelfUpdaterTests : IDisposable
 
         private static HttpResponseMessage JsonResponse(string json) =>
             new(HttpStatusCode.OK) { Content = JsonContent.Create(System.Text.Json.JsonDocument.Parse(json).RootElement) };
+    }
+
+    [Fact]
+    public async Task StageUpdateAsync_UnpacksTheLinuxArchive_NextToTheInstalledVersions()
+    {
+        var updater = new WorkerSelfUpdater(
+            new HttpClient(new FakeGitHubHandler("worker-v0.2.0", BuildTarGzAsset("v0.2.0 binary"), "momos-worker-linux-x64.tar.gz")),
+            Options.Create(new WorkerSelfUpdateOptions { Repo = "iyulab/momos", InstallRoot = _installRoot, Rid = "linux-x64" }),
+            NullLogger<WorkerSelfUpdater>.Instance);
+
+        await updater.StageUpdateAsync("0.2.0", CancellationToken.None);
+
+        var binary = Path.Combine(_installRoot, "current", "Momos.Worker");
+        Assert.Equal("v0.2.0 binary", await File.ReadAllTextAsync(binary));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.True(File.GetUnixFileMode(binary).HasFlag(UnixFileMode.UserExecute));
+        }
+
+        Assert.Equal(["0.2.0"], Directory.GetDirectories(Path.Combine(_installRoot, "installs")).Select(Path.GetFileName));
     }
 
     [Fact]
