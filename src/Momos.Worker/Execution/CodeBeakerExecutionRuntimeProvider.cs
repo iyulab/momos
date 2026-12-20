@@ -90,8 +90,12 @@ public sealed class CodeBeakerExecutionRuntimeProvider(
         };
 
         var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, shellCommand, cancellationToken);
-        var shell = ShellResultReader.Read(result);
-        return new ExecutionCommandResult(shell.Success, shell.Stdout, shell.Error, result.DurationMs);
+
+        // Null when the command never finished (it timed out, or could not be started). A command that
+        // succeeded may still have written to stderr, which the result's own error leaves out.
+        var output = result.Result as ShellCommandOutput;
+        var error = string.IsNullOrEmpty(output?.Stderr) ? result.Error : output.Stderr;
+        return new ExecutionCommandResult(result.Success, output?.Stdout, error, result.DurationMs);
     }
 
     public Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default) =>

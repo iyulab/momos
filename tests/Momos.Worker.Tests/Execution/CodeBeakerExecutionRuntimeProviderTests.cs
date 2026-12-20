@@ -135,74 +135,26 @@ public class CodeBeakerExecutionRuntimeProviderTests
         Assert.Equal(42, result.DurationMs);
     }
 
-    [Fact]
-    public async Task ExecuteAsync_ContainerShapedResultWithNonZeroExit_IsReportedAsFailure()
+    [Theory]
+    [InlineData(0, "build succeeded", "", true, null)]
+    [InlineData(0, "build succeeded", "warning: deprecated", true, "warning: deprecated")]
+    [InlineData(1, "1 test failed", "boom", false, "boom")]
+    [InlineData(1, "Total tests: 12, Failed: 1", "", false, "Command failed with exit code 1")]
+    public async Task ExecuteAsync_FinishedCommand_KeepsBothStreamsWhateverTheExitCode(
+        int exitCode, string stdout, string stderr, bool success, string? error)
     {
-        // A container runtime reports every shell command as successful and carries the real
-        // outcome in an object — a failing command must not surface as a success with no output.
         var sessionManager = new FakeSessionManager
         {
-            NextResult = CommandResult.Ok(new { stdout = "1 test failed", stderr = "boom", exitCode = 1L }),
+            NextResult = CommandResult.FromShellOutput(new ShellCommandOutput(exitCode, stdout, stderr)),
         };
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
 
         var result = await provider.ExecuteAsync(
             new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]));
 
-        Assert.False(result.Success);
-        Assert.Equal("1 test failed", result.Output);
-        Assert.Equal("boom", result.Error);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_ContainerShapedResultWithNonZeroExitAndEmptyStderr_KeepsStdoutAsOutput()
-    {
-        var sessionManager = new FakeSessionManager
-        {
-            NextResult = CommandResult.Ok(new { stdout = "Total tests: 12, Failed: 1", stderr = "", exitCode = 1L }),
-        };
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
-
-        var result = await provider.ExecuteAsync(
-            new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]));
-
-        Assert.False(result.Success);
-        Assert.Equal("Total tests: 12, Failed: 1", result.Output);
-        Assert.Equal("exit code 1", result.Error);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_StringShapedFailedResult_KeepsStdoutAsOutput()
-    {
-        // The native runtime returns stdout as the result even when the command failed.
-        var sessionManager = new FakeSessionManager
-        {
-            NextResult = new CommandResult { Success = false, Result = "Total tests: 12, Failed: 1", Error = "", DurationMs = 9 },
-        };
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
-
-        var result = await provider.ExecuteAsync(
-            new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]));
-
-        Assert.False(result.Success);
-        Assert.Equal("Total tests: 12, Failed: 1", result.Output);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_ContainerShapedResultWithZeroExit_ReturnsStdoutAsOutput()
-    {
-        var sessionManager = new FakeSessionManager
-        {
-            NextResult = CommandResult.Ok(new { stdout = "build succeeded", stderr = "", exitCode = 0L }),
-        };
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
-
-        var result = await provider.ExecuteAsync(
-            new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["build"]));
-
-        Assert.True(result.Success);
-        Assert.Equal("build succeeded", result.Output);
-        Assert.Null(result.Error);
+        Assert.Equal(success, result.Success);
+        Assert.Equal(stdout, result.Output);
+        Assert.Equal(error, result.Error);
     }
 
     [Fact]

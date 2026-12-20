@@ -1,7 +1,3 @@
-# This pipeline requires CodeBeaker.Commands, CodeBeaker.Core, and CodeBeaker.Runtimes
-# to be published to nuget.org before the first worker-v* tag is pushed.
-# Pushing a tag before that publish will fail at dotnet restore with NU1101.
-
 name: Release Momos.Worker
 
 on:
