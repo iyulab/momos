@@ -11,6 +11,9 @@ internal static class WorkerProgram
 {
     private static void Main(string[] args)
     {
+        // Before the settings are read: they hold the keys.
+        ProcessMemory.KeepFromDumps();
+
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
             Args = args,
