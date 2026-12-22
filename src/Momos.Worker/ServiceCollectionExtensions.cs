@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using Docker.DotNet;
 using System.Net.Http.Headers;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Sessions;
@@ -26,7 +28,7 @@ using YEnclave.Client;
 
 namespace Momos.Worker;
 
-public static class ServiceCollectionExtensions
+public static partial class ServiceCollectionExtensions
 {
     /// <summary>Which images local sandboxes run on; without it, the ones published with the CodeBeaker version in use.</summary>
     private const string DockerSection = "Momos:Worker:Docker";
@@ -54,6 +56,9 @@ public static class ServiceCollectionExtensions
             .AddOptions<DockerRuntimeOptions>()
             .Bind(configuration.GetSection(DockerSection))
             .Validate(o => !string.IsNullOrWhiteSpace(o.ImageTag), $"{DockerSection}:{nameof(DockerRuntimeOptions.ImageTag)} must not be empty")
+            .Validate(
+                o => o.Services.All(s => ServiceName().IsMatch(s.Key) && !string.IsNullOrWhiteSpace(s.Value.Image)),
+                $"{DockerSection}:{nameof(DockerRuntimeOptions.Services)} entries need an {nameof(DockerServiceOptions.Image)} and a name of letters, digits and hyphens")
             .ValidateOnStart();
         services.AddSingleton<IExecutionRuntime>(sp => new DockerRuntime(sp.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value));
         services.AddSingleton<ISessionManager, SessionManager>();
@@ -159,7 +164,16 @@ public static class ServiceCollectionExtensions
         if (!enclave.IsEnabled)
         {
             services.AddSingleton<IExecutionRuntimeProvider, CodeBeakerExecutionRuntimeProvider>();
+            if (configuration.GetSection($"{DockerSection}:{nameof(DockerRuntimeOptions.Services)}").GetChildren().Any())
+            {
+                services.AddSingleton<ISessionServices, CodeBeakerSessionServices>();
+            }
+
             services.AddSingleton<IRepositoryCheckout, SandboxCloneCheckout>();
+
+            // A Worker that was killed leaves its sandbox behind; nothing else would ever remove it.
+            services.AddHostedService(sp => new DockerCleanupService(
+                new DockerClientBuilder().Build(), sp.GetRequiredService<ILogger<DockerCleanupService>>()));
             return;
         }
 
@@ -261,4 +275,8 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>A host name in the sandbox, and part of a container name.</summary>
+    [GeneratedRegex("^[A-Za-z0-9]([A-Za-z0-9-]{0,40}[A-Za-z0-9])?$")]
+    private static partial Regex ServiceName();
 }

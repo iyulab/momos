@@ -142,6 +142,37 @@ dotnet publish src/Momos.Worker -c Release -o <설치할 경로>
 
 직접 빌드한 이미지는 `ImageRegistry`를 빈 문자열로 두고 쓴다 — 그 머신의 `codebeaker-dotnet:<ImageTag>`을 찾는다.
 
+### 검사 옆에 띄우는 서비스
+
+프로젝트가 데이터베이스를 쓰면 메모리 대역으로는 제약 조건 · 트랜잭션 · 잠금에서 나는 결함이 보이지 않는다. 설정에 서비스를 적어 두면
+검사가 필요할 때 샌드박스 옆에 빈 것을 하나 띄우고, 검사가 끝나면 데이터와 함께 지운다:
+
+```json
+{
+  "Momos": {
+    "Worker": {
+      "Docker": {
+        "Services": {
+          "postgres": {
+            "Image": "postgres:17-alpine",
+            "Environment": { "POSTGRES_PASSWORD": "throwaway" },
+            "Connection": "Host=postgres;Username=postgres;Password=throwaway",
+            "ReadyCommand": [ "pg_isready", "-h", "127.0.0.1" ]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+- 이름(여기서는 `postgres`)이 샌드박스 안에서 부르는 호스트 이름이다. 영문자 · 숫자 · 하이픈만 쓴다.
+- `Connection`은 검사하는 에이전트에게 그대로 건네진다. 다른 곳에서 쓰는 암호를 넣지 않는다.
+- 서비스는 그 샌드박스하고만 통한다. 인터넷 · Worker 머신 · 다른 검사로 나가는 길이 없다.
+- `MemoryLimitMB`(기본 2048)와 `StartTimeout`(기본 `00:02:00`, 이미지를 받는 시간은 빼고)을 정할 수 있다. 샌드박스의 메모리와 따로 든다.
+- 이미지의 사용 조건은 운영자가 확인한다. 조건에 동의해야 켜지는 이미지는 `Environment`에 그 값을 직접 적는다.
+- 샌드박스를 Y-Enclave에서 빌릴 때는 쓸 수 없다.
+
 ### 샌드박스를 다른 곳에서 빌리기
 
 검사하는 코드를 Worker 머신에 두지 않으려면

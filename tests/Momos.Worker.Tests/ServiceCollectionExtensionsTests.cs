@@ -113,6 +113,34 @@ public class ServiceCollectionExtensionsTests
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value);
     }
 
+    [Fact]
+    public async Task Services_AreOfferedOnlyWhenConfigured()
+    {
+        await using var none = Build([]);
+        await using var some = Build(new()
+        {
+            ["Momos:Worker:Docker:Services:postgres:Image"] = "postgres:17-alpine",
+            ["Momos:Worker:Docker:Services:postgres:ReadyCommand:0"] = "pg_isready",
+            ["Momos:Worker:Docker:Services:postgres:Environment:POSTGRES_PASSWORD"] = "x",
+        });
+
+        Assert.Null(none.GetService<ISessionServices>());
+        Assert.Equal(["postgres"], some.GetRequiredService<ISessionServices>().Offered);
+        var postgres = some.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value.Services["postgres"];
+        Assert.Equal(["pg_isready"], postgres.ReadyCommand);
+        Assert.Equal("x", postgres.Environment["POSTGRES_PASSWORD"]);
+    }
+
+    [Theory]
+    [InlineData("postgres", "")]
+    [InlineData("post_gres", "postgres:17-alpine")]
+    public async Task AServiceWithoutAnImageOrAHostName_IsRefused(string name, string image)
+    {
+        await using var provider = Build(new() { [$"Momos:Worker:Docker:Services:{name}:Image"] = image });
+
+        Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<DockerRuntimeOptions>>().Value);
+    }
+
     private static string DotnetImage(IServiceProvider provider)
     {
         Assert.True(LanguageCatalog.TryResolve("dotnet", out var dotnet));

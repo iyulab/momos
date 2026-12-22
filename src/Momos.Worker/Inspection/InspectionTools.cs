@@ -155,6 +155,7 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
         [Description("True only if there is no way to run it in this sandbox.")] bool cannotBeRun = false,
         [Description("The number of the finding in the list of what this inspection already reported, if it is the same defect. " +
+            "Leave it out when the project did the right thing. " +
             "Earlier inspections' findings in the project knowledge do not count.")] int? sameAsFinding = null)
     {
         if (string.IsNullOrWhiteSpace(reason))

@@ -58,6 +58,16 @@ public sealed class InspectorTests
 
     private static ChatResponse Drop() => Call("DropSuspicion", new() { ["reason"] = "It answered 400." });
 
+    private sealed class Database : ISessionServices
+    {
+        public IReadOnlyList<string> Offered => ["postgres"];
+
+        public Task<StartedSessionService> StartAsync(ExecutionSessionHandle session, string service, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new StartedSessionService(service, $"Host={service}", null));
+    }
+
+    private ISessionServices? _services;
+
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
         var services = new ServiceCollection();
@@ -68,7 +78,7 @@ public sealed class InspectorTests
         services.AddIronHiveAgentEngine();
         var inspector = new Inspector(
             services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>(), _runtime,
-            Options.Create(options ?? new InspectionOptions()), TimeProvider.System, NullLogger<Inspector>.Instance);
+            Options.Create(options ?? new InspectionOptions()), TimeProvider.System, NullLogger<Inspector>.Instance, _services);
         var session = new ExecutionSessionHandle("s");
         var record = new InspectionRecord(_runtime, session);
         await inspector.InspectAsync(session, Project, "orders first", browser: null, record, CancellationToken.None);
@@ -99,6 +109,35 @@ public sealed class InspectorTests
         Assert.Contains("3:     Submit();", Prompt(first));
         Assert.Contains("Suspected: empty order", Prompt(first));
         Assert.DoesNotContain("Suspected: empty order", Prompt(second));
+    }
+
+    [Fact]
+    public async Task AServiceTheSurveyStarted_IsKnownToTheTestersAfterIt()
+    {
+        _services = new Database();
+        var survey = Pass(Call("StartService", new() { ["service"] = "postgres" }), Setup("dotnet test"), Area("ordering"));
+        var area = Pass(Suspect("empty order"));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, survey, area, check);
+
+        Assert.Contains("There are: postgres.", Prompt(survey));
+        Assert.Contains("postgres: host postgres, connect with Host=postgres", Prompt(area));
+        Assert.Contains("postgres: host postgres, connect with Host=postgres", Prompt(check));
+        Assert.DoesNotContain(area.LastOptions!.Tools!, t => t.Name == "StartService");
+        Assert.Contains(check.LastOptions!.Tools!, t => t.Name == "StartService");
+        Assert.Contains("cannot start their own", Prompt(check));
+    }
+
+    [Fact]
+    public async Task WithoutServices_NobodyIsToldOfThem()
+    {
+        var survey = Pass(Area("ordering"));
+
+        await InspectAsync(null, survey, Pass());
+
+        Assert.DoesNotContain("StartService", Prompt(survey));
+        Assert.DoesNotContain(survey.LastOptions!.Tools!, t => t.Name == "StartService");
     }
 
     [Fact]

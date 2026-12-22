@@ -29,7 +29,8 @@ public sealed class Inspector(
     IExecutionRuntimeProvider runtime,
     IOptions<InspectionOptions> options,
     TimeProvider time,
-    ILogger<Inspector> logger) : IInspector
+    ILogger<Inspector> logger,
+    ISessionServices? sessionServices = null) : IInspector
 {
     private const int MaxTitle = 200;
 
@@ -47,7 +48,9 @@ public sealed class Inspector(
 
         var sources = new SourceExcerpts(runtime, session);
         var survey = new SurveyTools(o.MaxAreas, sources);
-        var surveyed = await RunAsync("survey", survey.All(), InspectionPrompts.Survey(project, focus, o.MaxAreas, browserText),
+        var services = sessionServices is null ? null : new ServiceTools(sessionServices, session, record.ToolCalls);
+        var startService = services?.All() ?? [];
+        var surveyed = await RunAsync("survey", [.. survey.All(), .. startService], InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText),
             o.MaxSurveyTokens, InspectionPrompts.SurveyWrapUp, o.ReadsBeforeNudge * 2, slice: o.MaxDuration / 3);
         if (surveyed.ModelCallFailed is { } surveyFailure && survey.Areas.Count == 0)
         {
@@ -65,7 +68,7 @@ public sealed class Inspector(
             var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, string.IsNullOrEmpty(project.RepositoryUrl) ? null : sources);
             // The areas together get half of the time that is left; trying what they found gets the other half.
             await RunAsync($"area: {areas[i].Name}", tools.All(),
-                InspectionPrompts.Area(project, focus, areas[i], survey.Setup, earlier, o.MaxSuspicionsPerArea, browserText),
+                InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, browserText),
                 o.MaxAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)));
             found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
         }
@@ -78,7 +81,7 @@ public sealed class Inspector(
             record.RefuseCommand = tools.RefuseCommand;
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
-            await RunAsync($"check: {title}", tools.All(), InspectionPrompts.Check(project, suspicions[i], survey.Setup, record.Findings.Findings, browserText),
+            await RunAsync($"check: {title}", [.. tools.All(), .. startService], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], browserText),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / (suspicions.Count - i));
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
             record.ToolCalls.Add(new ToolCallEntry(
@@ -92,6 +95,8 @@ public sealed class Inspector(
         {
             ExceptionDispatchInfo.Throw(failure);
         }
+
+        SandboxSetup? Setup() => services is null ? survey.Setup : services.Describe(survey.Setup);
 
         TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
 

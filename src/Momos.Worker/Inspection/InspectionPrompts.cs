@@ -36,7 +36,7 @@ public static class InspectionPrompts
     public const string CheckWrapUp =
         "Stop running things. If an output you already have shows the defect, call ReportFinding and quote it; otherwise call DropSuspicion and say what you saw.";
 
-    public static string Survey(ProjectInfo project, string? focus, int maxAreas, string? browser)
+    public static string Survey(ProjectInfo project, string? focus, int maxAreas, IReadOnlyList<string> services, string? browser)
     {
         var text = new StringBuilder()
             .AppendLine("Prepare the test of this project. Two things are needed from you.")
@@ -52,6 +52,17 @@ public static class InspectionPrompts
             .AppendLine()
             .AppendLine("Do not look for defects yet, and do not spend more than a few calls on anything that will not run here: record that it")
             .AppendLine("does not, and go on.");
+        if (services.Count > 0)
+        {
+            text.AppendLine()
+                .AppendLine(CultureInfo.InvariantCulture, $"StartService runs a real service next to the sandbox. There are: {string.Join(", ", services)}. If the project keeps its data")
+                .AppendLine("in one of these, start it, create the project's schema in it from what the repository has for that, and let your new test")
+                .AppendLine("use it: an in-memory stand-in has none of the real one's constraints, transactions and locks, so what goes wrong with it")
+                .AppendLine("is often no defect, and defects stay hidden. Say in the notes how to get a clean database with the schema.")
+                .AppendLine("Tests that start their own containers cannot do that here. Then let your new test start the project itself, set to")
+                .AppendLine("the service's address: the testers after you copy that one, not the existing ones.");
+        }
+
         AppendProject(text, project, focus, browser);
         return text.ToString();
     }
@@ -97,7 +108,7 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
-    public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, string? browser)
+    public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, IReadOnlyList<string> services, string? browser)
     {
         var text = new StringBuilder()
             .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
@@ -115,9 +126,19 @@ public static class InspectionPrompts
             .AppendLine("decides: open the code that sends it. It is not a defect when")
             .AppendLine("- it only happens because your test replaces a part that the real system has, such as an in-memory database without")
             .AppendLine("  the real one's constraints, transactions or locks: look at what the real part would do;")
+            .AppendLine("- the wrong part is only what you conclude would follow. The output must show the project's own code doing it: that a")
+            .AppendLine("  database or a script of yours refused or accepted something says nothing about what the project does then;")
             .AppendLine("- you had to call inside the project past a check that every real caller goes through;")
             .AppendLine("- no user, caller or stored record is worse off for it.")
-            .AppendLine()
+            .AppendLine();
+        if (services.Count > 0)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"StartService runs a real service next to the sandbox: {string.Join(", ", services)}. That the existing tests cannot start their own")
+                .AppendLine("container does not mean the suspicion cannot be run here: start the project against the service in your own test.")
+                .AppendLine();
+        }
+
+        text
             .AppendLine("The suspicion:")
             .AppendLine("<data>")
             .AppendLine(CultureInfo.InvariantCulture, $"Suspected: {suspicion.Title}")
