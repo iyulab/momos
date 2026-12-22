@@ -70,6 +70,13 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
             Assert.DoesNotContain("Order desk", elsewhere);
         }
 
+        // It removes itself when its server ends, and closing does not wait for Docker to finish that.
+        var waited = Stopwatch.StartNew();
+        while ((await ContainersAsync()).Contains(container) && waited.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            await Task.Delay(200);
+        }
+
         Assert.DoesNotContain(container, await ContainersAsync());
     }
 
