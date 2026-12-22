@@ -33,6 +33,9 @@
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="YEnclave.Client" Version="0.2.0" />
+    <!-- Not referenced directly: raises the version other packages bring in above a known vulnerability
+         (GHSA-r5w3-c3gf-w53h). Remove once they ask for 18.1.2 or later themselves. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
