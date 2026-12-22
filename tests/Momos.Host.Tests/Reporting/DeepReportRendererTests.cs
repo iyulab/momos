@@ -925,7 +925,7 @@ public sealed partial class DeepReportRendererTests
     public void AppendixPages_UnderPrefixes_KeepEveryLinkBetweenThemResolving()
     {
         var model = Outlined(m => m.Claims.Add(Fact(m, "clm.x", "X")));
-        var pages = DeepReportRenderer.AppendixPages(model, "manual/", "evidence/", "checkup.md", "unknowns.md");
+        var pages = DeepReportRenderer.AppendixPages(model, AppendixText.English, "manual/", "evidence/", "checkup.md", "unknowns.md");
 
         Assert.Contains(pages, d => d.Path == "manual/system-map.md");
         Assert.Contains(pages, d => d.Path == "evidence/components/cmp.app.md");

@@ -39,9 +39,9 @@ public static partial class DeepReportRenderer
         var documents = new List<ReportDocument>
         {
             new("index.md", model.Outline.Count > 0 ? OutlineIndex(projectName, model, tree, previous, diff) : Index(projectName, model, tree, previous, diff)),
-            UnknownsDocument(model, UnknownsPage, "", "", diff: diff),
+            UnknownsDocument(model, AppendixText.English, UnknownsPage, "", "", diff: diff),
         };
-        documents.AddRange(AppendixPages(model, "", ""));
+        documents.AddRange(AppendixPages(model, AppendixText.English, "", ""));
         documents.Add(ChangesDocument(model, tree, diff));
         return documents;
     }
@@ -55,7 +55,7 @@ public static partial class DeepReportRenderer
     /// and <paramref name="unknownsPage"/>, paths in the same tree as the pages themselves.
     /// </summary>
     internal static IReadOnlyList<ReportDocument> AppendixPages(
-        ProjectModel model, string chapterPrefix, string evidencePrefix, string summaryPage = "index.md", string unknownsPage = UnknownsPage)
+        ProjectModel model, AppendixText t, string chapterPrefix, string evidencePrefix, string summaryPage = "index.md", string unknownsPage = UnknownsPage)
     {
         var tree = new Tree(model);
         var claimsDir = ClaimsDir(evidencePrefix);
@@ -66,19 +66,19 @@ public static partial class DeepReportRenderer
         var chapterLinks = LinksFrom(chapterPrefix);
         foreach (var section in model.Outline)
         {
-            documents.Add(new($"{chapterPrefix}{section.Path}", SectionPage(section, model, tree, chapterLinks)));
+            documents.Add(new($"{chapterPrefix}{section.Path}", SectionPage(section, model, tree, chapterLinks, t)));
         }
 
         var componentLinks = LinksFrom(componentsDir);
         foreach (var component in tree.Components)
         {
-            documents.Add(new($"{componentsDir}{tree.ComponentFile(component.Id)}", ComponentPage(component, model, tree, componentLinks)));
+            documents.Add(new($"{componentsDir}{tree.ComponentFile(component.Id)}", ComponentPage(component, model, tree, componentLinks, t)));
         }
 
         var claimLinks = LinksFrom(claimsDir);
         foreach (var claim in tree.Claims)
         {
-            documents.Add(new($"{claimsDir}{tree.ClaimFile(claim.Key)}", ClaimPage(claim, tree, claimLinks)));
+            documents.Add(new($"{claimsDir}{tree.ClaimFile(claim.Key)}", ClaimPage(claim, tree, claimLinks, t)));
         }
 
         return documents;
@@ -95,16 +95,16 @@ public static partial class DeepReportRenderer
     /// structure diagram, the component list and the claims table, at <c>{evidencePrefix}index.md</c>,
     /// beside the <c>components/</c> and <c>claims/</c> folders it links to. Chapters cite only some
     /// components and claims; this page keeps the rest reachable, with or without an outline.</summary>
-    internal static ReportDocument EvidenceIndex(ProjectModel model, string evidencePrefix, string summaryPage = "index.md")
+    internal static ReportDocument EvidenceIndex(ProjectModel model, AppendixText t, string evidencePrefix, string summaryPage = "index.md")
     {
         var tree = new Tree(model);
         var md = new StringBuilder()
-            .Line("# Evidence")
+            .Line($"# {t.EvidenceTitle}")
             .Line()
-            .Line($"Every component and every claim of project model version {model.ModelVersion}, each on a page of its own. Back to the [summary]({Relative(evidencePrefix, summaryPage)}).")
+            .Line($"{t.EvidenceIntro(model.ModelVersion)} {t.BackToSummary(Relative(evidencePrefix, summaryPage))}")
             .Line();
-        Structure(md, model, tree);
-        ClaimsTable(md, tree);
+        Structure(md, model, tree, t);
+        ClaimsTable(md, tree, t);
         return new($"{evidencePrefix}index.md", md.ToString());
     }
 
@@ -147,7 +147,7 @@ public static partial class DeepReportRenderer
             .Line($"What changed: {ChangesLink(previous)}.")
             .Line();
         Understanding(md, model, tree);
-        Structure(md, model, tree);
+        Structure(md, model, tree, AppendixText.English);
 
         if (model.Patterns.Count > 0)
         {
@@ -210,25 +210,25 @@ public static partial class DeepReportRenderer
             md.Line();
         }
 
-        ClaimsTable(md, tree);
+        ClaimsTable(md, tree, AppendixText.English);
         return md.ToString();
     }
 
     /// <summary>The structure diagram and component list — the way into every component page.</summary>
-    private static void Structure(StringBuilder md, ProjectModel model, Tree tree)
+    private static void Structure(StringBuilder md, ProjectModel model, Tree tree, AppendixText t)
     {
-        md.Line("## Structure")
+        md.Line($"## {t.Structure}")
             .Line();
 
         if (tree.Components.Count == 0)
         {
-            md.Line("No components were extracted from this commit.").Line();
+            md.Line(t.NoComponents).Line();
         }
         else
         {
             Mermaid(md, tree.Components, model.Relations);
             md.Line()
-              .Line("| Component | Kind |").Line("|---|---|");
+              .Line($"| {t.ComponentColumn} | {t.KindColumn} |").Line("|---|---|");
             foreach (var c in tree.Components)
             {
                 md.Line($"| {Cell(tree.ComponentLink(c.Id, "components/"))} | {Cell(Inline(c.Kind))} |");
@@ -259,40 +259,40 @@ public static partial class DeepReportRenderer
     }
 
     /// <summary>Every claim with its grade and status — the way into every claim page.</summary>
-    private static void ClaimsTable(StringBuilder md, Tree tree)
+    private static void ClaimsTable(StringBuilder md, Tree tree, AppendixText t)
     {
         if (tree.Claims.Count > 0)
         {
-            md.Line("## Claims").Line()
-              .Line("| Claim | Tier | Confidence | Origin | Status | Statement |").Line("|---|---|---|---|---|---|");
+            md.Line($"## {t.Claims}").Line()
+              .Line($"| {t.ClaimColumn} | {t.Tier} | {t.Confidence} | {t.Origin} | {t.Status} | {t.Statement} |").Line("|---|---|---|---|---|---|");
             foreach (var c in tree.Claims)
             {
-                md.Line($"| {Cell(tree.ClaimLink(c.Key, "claims/"))} | {c.Tier} | {c.Confidence} | {c.Origin} | {c.Status} | {Cell(Inline(c.Statement))} |");
+                md.Line($"| {Cell(tree.ClaimLink(c.Key, "claims/"))} | {t.Grade(c.Tier)} | {t.Grade(c.Confidence)} | {t.Grade(c.Origin)} | {t.Grade(c.Status)} | {Cell(Inline(c.Statement))} |");
             }
 
             md.Line();
         }
     }
 
-    private static string ComponentPage(ModelComponent component, ProjectModel model, Tree tree, Links l)
+    private static string ComponentPage(ModelComponent component, ProjectModel model, Tree tree, Links l, AppendixText t)
     {
         var md = new StringBuilder()
             .Line($"# {Inline(component.Name)}")
             .Line()
-            .Line($"Kind: {Inline(component.Kind)}. Back to the [summary]({l.Summary}).")
+            .Line($"{t.Kind(Inline(component.Kind))} {t.BackToSummary(l.Summary)}")
             .Line();
         if (!string.IsNullOrWhiteSpace(component.Responsibility))
         {
             // Element text is never shown on its own: the claims that back it sit right beside it.
             md.Line(Block(component.Responsibility)).Line()
-              .Line($"_Backed by {tree.ClaimLinks(component.Claims, l.Claims)}._").Line();
+              .Line($"_{t.BackedBy(tree.ClaimLinks(component.Claims, l.Claims))}_").Line();
         }
 
         var outgoing = model.Relations.Where(r => r.From == component.Id && tree.HasComponent(r.To)).ToList();
         var incoming = model.Relations.Where(r => r.To == component.Id && tree.HasComponent(r.From)).ToList();
         if (outgoing.Count + incoming.Count > 0)
         {
-            md.Line("## Relations").Line();
+            md.Line($"## {t.Relations}").Line();
             foreach (var r in outgoing)
             {
                 md.Line($"- {Inline(r.Kind)} {tree.ComponentLink(r.To, "")} ({tree.ClaimLinks(r.Claims, l.Claims)})");
@@ -300,37 +300,37 @@ public static partial class DeepReportRenderer
 
             foreach (var r in incoming)
             {
-                md.Line($"- {tree.ComponentLink(r.From, "")} {Inline(r.Kind)} this ({tree.ClaimLinks(r.Claims, l.Claims)})");
+                md.Line($"- {t.Incoming(tree.ComponentLink(r.From, ""), Inline(r.Kind))} ({tree.ClaimLinks(r.Claims, l.Claims)})");
             }
 
             md.Line();
         }
 
-        md.Line("## Claims behind this component").Line().Line(tree.ClaimLinks(component.Claims, l.Claims));
+        md.Line($"## {t.ClaimsBehindComponent}").Line().Line(tree.ClaimLinks(component.Claims, l.Claims));
         return md.ToString();
     }
 
-    private static string ClaimPage(ModelClaim claim, Tree tree, Links l)
+    private static string ClaimPage(ModelClaim claim, Tree tree, Links l, AppendixText t)
     {
         var md = new StringBuilder()
             .Line($"# {Title(claim.Statement)}")
             .Line()
-            .Line($"Claim {Code(claim.Key)}. Back to the [summary]({l.Summary}).")
+            .Line($"{t.Claim(Code(claim.Key))} {t.BackToSummary(l.Summary)}")
             .Line()
-            .Line("| Tier | Confidence | Origin | Status |").Line("|---|---|---|---|")
-            .Line($"| {claim.Tier} | {claim.Confidence} | {claim.Origin} | {claim.Status} |")
+            .Line($"| {t.Tier} | {t.Confidence} | {t.Origin} | {t.Status} |").Line("|---|---|---|---|")
+            .Line($"| {t.Grade(claim.Tier)} | {t.Grade(claim.Confidence)} | {t.Grade(claim.Origin)} | {t.Grade(claim.Status)} |")
             .Line()
-            .Line("## Statement").Line().Line(Block(claim.Statement)).Line()
-            .Line("## Evidence").Line();
+            .Line($"## {t.Statement}").Line().Line(Block(claim.Statement)).Line()
+            .Line($"## {t.Evidence}").Line();
         foreach (var e in claim.Evidence)
         {
-            md.Line($"- {Evidence(e, tree)}");
+            md.Line($"- {Evidence(e, tree, t)}");
         }
 
         if (claim.Correction is not null || claim.Status != ClaimStatus.Proposed)
         {
-            md.Line().Line("## Developer verdict").Line()
-              .Line($"{claim.Status}{(claim.CorrectedAt is { } at ? $" on {Date(at)}" : "")}.");
+            md.Line().Line($"## {t.DeveloperVerdict}").Line()
+              .Line(t.Verdict(t.Grade(claim.Status), claim.CorrectedAt is { } at ? Date(at) : null));
             if (claim.Correction is not null)
             {
                 md.Line();
@@ -344,15 +344,15 @@ public static partial class DeepReportRenderer
         return md.ToString();
     }
 
-    private static string Evidence(ClaimEvidence e, Tree tree) => e.Kind switch
+    private static string Evidence(ClaimEvidence e, Tree tree, AppendixText t) => e.Kind switch
     {
         EvidenceKind.Code => $"{Code(e.Path ?? "")}{(e.Lines is null ? "" : $":{Inline(e.Lines)}")}{(e.Symbol is null ? "" : $" — {Code(e.Symbol)}")}",
-        EvidenceKind.Commit => $"commit {Code(e.Sha ?? "")}",
-        EvidenceKind.PullRequest => $"pull request {Inline(e.Url ?? "")}",
-        EvidenceKind.Issue => $"issue {Inline(e.Url ?? "")}",
-        EvidenceKind.Finding => $"reproduced finding (inspection {Code(e.InspectionRequestId?.ToString() ?? "")})",
+        EvidenceKind.Commit => t.Commit(Code(e.Sha ?? "")),
+        EvidenceKind.PullRequest => t.PullRequest(Inline(e.Url ?? "")),
+        EvidenceKind.Issue => t.Issue(Inline(e.Url ?? "")),
+        EvidenceKind.Finding => t.Finding(Code(e.InspectionRequestId?.ToString() ?? "")),
         // Claim pages live in one folder, so a claim links to another claim without a prefix.
-        EvidenceKind.Claim => $"interprets {tree.ClaimLink(e.ClaimKey ?? "", "")}",
+        EvidenceKind.Claim => t.Interprets(tree.ClaimLink(e.ClaimKey ?? "", "")),
         _ => e.Kind.ToString(),
     };
 

@@ -5,8 +5,6 @@ namespace Momos.Host.Reporting;
 
 public static partial class DeepReportRenderer
 {
-    private const string NoEvidence = "No evidence for this chapter was found in this repository.";
-
     private const string PartialPrefix = "partial — ";
 
     /// <summary>Why the analysis did not (fully) write <paramref name="section"/>, as recorded in the
@@ -29,10 +27,10 @@ public static partial class DeepReportRenderer
 
     /// <summary>What an empty chapter says: that the analysis did not get to it (and why) when coverage
     /// records that, and that the repository holds no evidence only when the analysis ran to the end.</summary>
-    private static string EmptyChapterText(ProjectModel model, OutlineSection section) =>
+    private static string EmptyChapterText(ProjectModel model, OutlineSection section, AppendixText t) =>
         NotAnalyzedReason(model, section) is { } reason
-            ? $"This chapter was not analyzed: {Inline((PartialReason(reason) ?? reason).TrimEnd('.'))}."
-            : NoEvidence;
+            ? t.ChapterNotAnalyzed(Inline(t.Reason((PartialReason(reason) ?? reason).TrimEnd('.'))))
+            : t.NoEvidence;
 
     private static string OutlineIndex(string projectName, ProjectModel model, Tree tree, ProjectModel? previous, ModelDiff? diff)
     {
@@ -63,7 +61,7 @@ public static partial class DeepReportRenderer
             }
             else if (s.Blocks.Count == 0)
             {
-                md.Line(EmptyChapterText(model, s)).Line();
+                md.Line(EmptyChapterText(model, s, AppendixText.English)).Line();
             }
             else
             {
@@ -72,8 +70,8 @@ public static partial class DeepReportRenderer
         }
 
         // Chapters cite only some components and claims; these keep every page reachable.
-        Structure(md, model, tree);
-        ClaimsTable(md, tree);
+        Structure(md, model, tree, AppendixText.English);
+        ClaimsTable(md, tree, AppendixText.English);
         return md.ToString();
     }
 
@@ -106,7 +104,7 @@ public static partial class DeepReportRenderer
         md.Line();
     }
 
-    private static string SectionPage(OutlineSection section, ProjectModel model, Tree tree, Links l)
+    private static string SectionPage(OutlineSection section, ProjectModel model, Tree tree, Links l, AppendixText t)
     {
         // LinkText: a heading must not turn into a link, whatever the title says.
         var md = new StringBuilder().Line($"# {LinkText(section.Title)}").Line();
@@ -118,24 +116,24 @@ public static partial class DeepReportRenderer
 
         if (!IsEmpty(section) && PartialReason(NotAnalyzedReason(model, section)) is { } partial)
         {
-            md.Line($"This chapter is partial: {Inline(partial.TrimEnd('.'))}.").Line();
+            md.Line(t.PartialChapter(Inline(t.Reason(partial.TrimEnd('.'))))).Line();
         }
 
-        md.Line($"Back to the [summary]({l.Summary}).").Line();
+        md.Line(t.BackToSummary(l.Summary)).Line();
         if (IsEmpty(section))
         {
-            md.Line(EmptyChapterText(model, section)).Line();
+            md.Line(EmptyChapterText(model, section, t)).Line();
             return md.ToString();
         }
 
-        md.Line("## Owner summary").Line();
-        OwnerSummary(md, section, tree, l.Claims, emptyText: "No owner summary was produced for this chapter.");
+        md.Line($"## {t.OwnerSummary}").Line();
+        OwnerSummary(md, section, tree, l.Claims, emptyText: t.NoOwnerSummary);
         if (section.Blocks.Count > 0)
         {
-            md.Line("## Details").Line();
+            md.Line($"## {t.Details}").Line();
             foreach (var block in section.Blocks)
             {
-                RenderBlock(md, block, model, tree, l);
+                RenderBlock(md, block, model, tree, l, t);
             }
         }
 
@@ -163,16 +161,16 @@ public static partial class DeepReportRenderer
         md.Line();
     }
 
-    private static void RenderBlock(StringBuilder md, OutlineBlock block, ProjectModel model, Tree tree, Links l)
+    private static void RenderBlock(StringBuilder md, OutlineBlock block, ProjectModel model, Tree tree, Links l, AppendixText t)
     {
-        string Backed(IReadOnlyList<string> keys) => $"_Backed by {tree.ClaimLinks(keys, l.Claims)}._";
+        string Backed(IEnumerable<string> keys) => $"_{t.BackedBy(tree.ClaimLinks(keys, l.Claims))}_";
         switch (block.Kind)
         {
             case OutlineBlockKind.Claim when tree.Claim(block.Ref) is { } c:
-                md.Line($"- {Inline(c.Statement)} — {c.Tier} · {c.Confidence} ({tree.ClaimLink(c.Key, l.Claims)})").Line();
+                md.Line($"- {Inline(c.Statement)} — {t.Grade(c.Tier)} · {t.Grade(c.Confidence)} ({tree.ClaimLink(c.Key, l.Claims)})").Line();
                 break;
             case OutlineBlockKind.Component when tree.Component(block.Ref) is { } c:
-                md.Line($"### Component: {tree.ComponentLink(c.Id, l.Components)}").Line();
+                md.Line($"### {t.Component(tree.ComponentLink(c.Id, l.Components))}").Line();
                 if (!string.IsNullOrWhiteSpace(c.Responsibility))
                 {
                     md.Line(Block(c.Responsibility)).Line().Line(Backed(c.Claims)).Line();
@@ -184,29 +182,29 @@ public static partial class DeepReportRenderer
 
                 break;
             case OutlineBlockKind.Pattern when tree.Patterns.TryGetValue(block.Ref, out var p):
-                md.Line($"### Pattern: {Inline(p.Name)}").Line()
-                  .Line($"Applies to {string.Join(", ", p.AppliesTo.Select(id => tree.ComponentLink(id, l.Components)))}.").Line()
+                md.Line($"### {t.Pattern(Inline(p.Name))}").Line()
+                  .Line(t.AppliesTo(string.Join(", ", p.AppliesTo.Select(id => tree.ComponentLink(id, l.Components))))).Line()
                   .Line(Backed(p.Claims)).Line();
                 break;
             case OutlineBlockKind.Decision when tree.Decisions.TryGetValue(block.Ref, out var d):
-                md.Line($"### Decision: {Inline(d.Summary)}").Line()
+                md.Line($"### {t.Decision(Inline(d.Summary))}").Line()
                   .Line(d.Rationale == ModelDecision.Unrecorded
-                      ? $"Rationale: _unrecorded_ — asked in [what this report does not know]({l.Unknowns})."
-                      : $"Rationale: {Inline(d.Rationale)}").Line();
+                      ? t.RationaleUnrecorded(l.Unknowns)
+                      : t.Rationale(Inline(d.Rationale))).Line();
                 if (d.Alternatives.Count > 0)
                 {
-                    md.Line($"Alternatives: {string.Join("; ", d.Alternatives.Select(Inline))}.").Line();
+                    md.Line(t.Alternatives(string.Join("; ", d.Alternatives.Select(Inline)))).Line();
                 }
 
                 md.Line(Backed(d.Claims)).Line();
                 break;
             case OutlineBlockKind.Intent when tree.Intents.TryGetValue(block.Ref, out var i):
-                md.Line($"### Intent: {Inline(i.Statement)}").Line()
-                  .Line($"Source: {i.Source}.").Line()
+                md.Line($"### {t.Intent(Inline(i.Statement))}").Line()
+                  .Line(t.Source(t.Grade(i.Source))).Line()
                   .Line(Backed(i.Claims)).Line();
                 break;
             case OutlineBlockKind.Flow when tree.Flows.TryGetValue(block.Ref, out var f):
-                md.Line($"### Flow: {Inline(f.Name)}").Line();
+                md.Line($"### {t.Flow(Inline(f.Name))}").Line();
                 for (var n = 0; n < f.Steps.Count; n++)
                 {
                     var step = f.Steps[n];
@@ -218,28 +216,28 @@ public static partial class DeepReportRenderer
                 md.Line().Line(Backed(f.Claims)).Line();
                 break;
             case OutlineBlockKind.Invariant when tree.Invariants.TryGetValue(block.Ref, out var inv):
-                md.Line($"### Invariant: {Inline(inv.Statement)}").Line()
-                  .Line($"Kind: {Inline(inv.Kind)}." + (inv.AppliesTo.Count > 0
-                      ? $" Applies to {string.Join(", ", inv.AppliesTo.Select(id => tree.ComponentLink(id, l.Components)))}."
+                md.Line($"### {t.Invariant(Inline(inv.Statement))}").Line()
+                  .Line(t.Kind(Inline(inv.Kind)) + (inv.AppliesTo.Count > 0
+                      ? $" {t.AppliesTo(string.Join(", ", inv.AppliesTo.Select(id => tree.ComponentLink(id, l.Components))))}"
                       : "")).Line()
                   .Line(Backed(inv.Claims)).Line();
                 break;
             case OutlineBlockKind.Map when block.Ref == ClaimValidator.MapEverything:
-                md.Line("### Map: whole structure").Line();
+                md.Line($"### {t.WholeMap}").Line();
                 Mermaid(md, tree.Components, model.Relations);
                 md.Line();
                 break;
             case OutlineBlockKind.Map when tree.Component(block.Ref) is { } centre:
                 var around = model.Relations.Where(r => r.From == centre.Id || r.To == centre.Id).ToList();
                 var ids = around.SelectMany(r => new[] { r.From, r.To }).Append(centre.Id).ToHashSet(StringComparer.Ordinal);
-                md.Line($"### Map: {LinkText(centre.Name)}").Line();
+                md.Line($"### {t.Map(LinkText(centre.Name))}").Line();
                 Mermaid(md, tree.Components.Where(c => ids.Contains(c.Id)).ToList(), around);
-                md.Line().Line($"_Backed by {tree.ClaimLinks(around.SelectMany(r => r.Claims).Distinct(StringComparer.Ordinal), l.Claims)}._").Line();
+                md.Line().Line(Backed(around.SelectMany(r => r.Claims).Distinct(StringComparer.Ordinal))).Line();
                 break;
             default:
                 // Validation rejects a block that does not resolve; a stored model that predates a
                 // rule still renders, naming what it could not find instead of inventing it.
-                md.Line($"- {Code($"{block.Kind}:{block.Ref}")} — not found in this model version.").Line();
+                md.Line($"- {t.BlockNotFound(Code($"{block.Kind}:{block.Ref}"))}").Line();
                 break;
         }
     }

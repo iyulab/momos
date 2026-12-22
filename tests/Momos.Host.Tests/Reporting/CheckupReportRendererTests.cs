@@ -1,10 +1,11 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Momos.Host.Domain;
 using Momos.Host.Reporting;
 
 namespace Momos.Host.Tests.Reporting;
 
-public sealed class CheckupReportRendererTests
+public sealed partial class CheckupReportRendererTests
 {
     private static Checkup Checkup(string language, ExamRunStatus status, string? reason = null) => new()
     {
@@ -34,6 +35,41 @@ public sealed class CheckupReportRendererTests
     [Fact]
     public void AKoreanCheckup_WritesItsOwnPagesInKorean() =>
         Assert.Contains("검진 결과", CheckupReportRenderer.Render("acme", Checkup("ko", ExamRunStatus.Completed), DeepReportRendererTests.SampleModel())[0].Content);
+
+    /// <summary>Whatever is left of a page once everything the model says is taken out is the
+    /// report's own text, and none of it may stay in English.</summary>
+    [Fact]
+    public void AKoreanCheckup_LeavesNoSentenceOfItsOwnInEnglish()
+    {
+        var model = DeepReportRendererTests.WithCoverage(DeepReportRendererTests.SampleModel(), new ModelCoverage(
+            [],
+            [new CoverageGap("manual-chapter", "risks.md: token budget reached"), new CoverageGap("manual-chapter", "core-flows.md: partial — time budget reached")],
+            [],
+            null));
+        var said = model.Claims.Select(c => c.Statement)
+            .Concat(model.Outline.SelectMany(s => new[] { s.Title, s.Purpose }))
+            .Concat(model.Components.SelectMany(c => new[] { c.Name, c.Kind, c.Responsibility }))
+            .Concat(model.Patterns.Select(p => p.Name))
+            .Concat(model.Flows.Select(f => f.Name))
+            .Concat(model.Invariants.SelectMany(i => new[] { i.Statement, i.Kind }))
+            .Concat(model.Intents.Select(i => i.Statement))
+            .Concat(model.Decisions.SelectMany(d => d.Alternatives.Append(d.Summary).Append(d.Rationale)))
+            .Append("acme").OfType<string>().Where(t => t.Length > 0).OrderByDescending(t => t.Length).ToList();
+
+        foreach (var page in CheckupReportRenderer.Render("acme", Checkup("ko", ExamRunStatus.Partial, "token budget reached"), model)
+            .Where(d => !d.Path.StartsWith("exams/", StringComparison.Ordinal))) // the raw record keeps the Worker's words
+        {
+            var own = CodeOrLinkTarget().Replace(page.Content, "");
+            own = said.Aggregate(own, (text, words) => text.Replace(words, "", StringComparison.Ordinal));
+            Assert.False(EnglishWords().IsMatch(own), $"{page.Path}: {EnglishWords().Match(own).Value}");
+        }
+    }
+
+    [GeneratedRegex(@"```.*?```|`[^`\n]*`|\]\([^)]*\)", RegexOptions.Singleline)]
+    private static partial Regex CodeOrLinkTarget();
+
+    [GeneratedRegex(@"[A-Za-z]{3,} +[A-Za-z]{2,}.*|^#+ [A-Za-z]{3,}.*|\| (?:Fact|History|Assessment|High|Medium|Low|Proposed) \|", RegexOptions.Multiline)]
+    private static partial Regex EnglishWords();
 
     [Fact]
     public void ADesignAnalysisThatNeverRan_StillGivesAReport_ThatSaysWhy()

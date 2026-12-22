@@ -94,34 +94,35 @@ public static partial class DeepReportRenderer
     /// <paramref name="chapterPrefix"/> and component and claim pages under <paramref name="evidencePrefix"/>
     /// (the same prefixes as <see cref="AppendixPages"/>), linking back to <paramref name="summaryPage"/>.</summary>
     internal static ReportDocument UnknownsDocument(
-        ProjectModel model, string page, string chapterPrefix, string evidencePrefix, string summaryPage = "index.md", ModelDiff? diff = null)
+        ProjectModel model, AppendixText t, string page, string chapterPrefix, string evidencePrefix, string summaryPage = "index.md", ModelDiff? diff = null)
     {
         var dir = DirOf(page);
-        return new(page, Unknowns(model, new Tree(model), Links.From(dir, evidencePrefix, summaryPage, page), s => Relative(dir, $"{chapterPrefix}{s.Path}"), diff));
+        return new(page, Unknowns(model, new Tree(model), Links.From(dir, evidencePrefix, summaryPage, page), s => Relative(dir, $"{chapterPrefix}{s.Path}"), diff, t));
     }
 
-    private static string Unknowns(ProjectModel model, Tree tree, Links l, Func<OutlineSection, string> chapter, ModelDiff? diff)
+    private static string Unknowns(ProjectModel model, Tree tree, Links l, Func<OutlineSection, string> chapter, ModelDiff? diff, AppendixText t)
     {
+        var verdicts = $"POST /projects/{model.ProjectId}/model/claims/{{claimKey}}/corrections";
         var md = new StringBuilder()
-            .Line("# What this report does not know")
+            .Line($"# {t.UnknownsTitle}")
             .Line()
-            .Line($"Back to the [summary]({l.Summary}). Everything below is either unread, unexplained, or waiting for a developer's verdict — this page is kept even when it is short, because an empty one would be a claim too.")
+            .Line($"{t.BackToSummary(l.Summary)} {t.UnknownsIntro}")
             .Line();
 
-        md.Line("## Areas not analyzed").Line();
+        md.Line($"## {t.AreasNotAnalyzed}").Line();
         if (model.Coverage is null)
         {
-            md.Line("This model version records no analysis coverage, so what the analysis left unread is unknown.").Line();
+            md.Line(t.NoCoverage).Line();
         }
         else if (model.Coverage.NotAnalyzed.Count == 0)
         {
-            md.Line("The analysis recorded no unread areas.").Line();
+            md.Line(t.NoUnreadAreas).Line();
         }
         else
         {
             foreach (var gap in model.Coverage.NotAnalyzed)
             {
-                md.Line($"- **{Inline(gap.Area)}** — {Inline(gap.Reason)}");
+                md.Line($"- **{Inline(gap.Area)}** — {Inline(t.Reason(gap.Reason))}");
             }
 
             md.Line();
@@ -130,13 +131,12 @@ public static partial class DeepReportRenderer
         var unrecorded = Unrecorded(model).ToList();
         if (unrecorded.Count > 0)
         {
-            md.Line("## Why was this decided?").Line()
-              .Line("These decisions are visible in the repository, but nothing in it records why they were made. To answer, record the reason in the repository — a commit message or a document — and analyze again: a history claim can then back it.")
+            md.Line($"## {t.WhyDecided}").Line()
+              .Line(t.WhyDecidedIntro)
               .Line();
             foreach (var d in unrecorded)
             {
-                // "<summary> — why?" reads the same whether the summary is a sentence or a phrase.
-                md.Line($"- {Inline(d.Summary.TrimEnd('.'))} — why? ({tree.ClaimLinks(d.Claims, l.Claims)})");
+                md.Line($"- {t.Why(Inline(d.Summary.TrimEnd('.')))} ({tree.ClaimLinks(d.Claims, l.Claims)})");
             }
 
             md.Line();
@@ -145,12 +145,12 @@ public static partial class DeepReportRenderer
         var again = ToJudgeAgain(tree, diff).ToList();
         if (again.Count > 0)
         {
-            md.Line("## Is this still right?").Line()
-              .Line($"A developer judged these claims, and the latest analysis worded them differently, so the verdict no longer applies. Answer again through `POST /projects/{model.ProjectId}/model/claims/{{claimKey}}/corrections`.")
+            md.Line($"## {t.StillRight}").Line()
+              .Line(t.StillRightIntro(verdicts))
               .Line();
             foreach (var (c, change) in again)
             {
-                md.Line($"- {Inline(c.Statement)} — {change.EarlierStatus} as “{Inline(change.Before)}” ({tree.ClaimLink(c.Key, l.Claims)})");
+                md.Line($"- {Inline(c.Statement)} — {t.EarlierVerdict(t.Grade(change.EarlierStatus), Inline(change.Before))} ({tree.ClaimLink(c.Key, l.Claims)})");
             }
 
             md.Line();
@@ -159,12 +159,12 @@ public static partial class DeepReportRenderer
         var readings = ReadingsToCheck(tree, diff).ToList();
         if (readings.Count > 0)
         {
-            md.Line("## Is this reading right?").Line()
-              .Line($"Low-confidence claims no developer has judged yet. Answer with a verdict — Confirmed, Disputed, or Corrected — through `POST /projects/{model.ProjectId}/model/claims/{{claimKey}}/corrections`.")
+            md.Line($"## {t.ReadingRight}").Line()
+              .Line(t.ReadingRightIntro(verdicts))
               .Line();
             foreach (var c in readings)
             {
-                md.Line($"- {Inline(c.Statement)} — {c.Tier} ({tree.ClaimLink(c.Key, l.Claims)})");
+                md.Line($"- {Inline(c.Statement)} — {t.Grade(c.Tier)} ({tree.ClaimLink(c.Key, l.Claims)})");
             }
 
             md.Line();
@@ -173,8 +173,8 @@ public static partial class DeepReportRenderer
         var disputed = Disputed(tree).ToList();
         if (disputed.Count > 0)
         {
-            md.Line("## Disputed claims").Line()
-              .Line("A developer said these are wrong and gave no correction; the model still holds them until an analysis says otherwise.")
+            md.Line($"## {t.Disputed}").Line()
+              .Line(t.DisputedIntro)
               .Line();
             foreach (var c in disputed)
             {
@@ -187,12 +187,12 @@ public static partial class DeepReportRenderer
         var notAnalyzed = NotAnalyzedSections(model).ToList();
         if (notAnalyzed.Count > 0)
         {
-            md.Line("## Chapters not analyzed").Line()
-              .Line("The analysis ran out of budget or stopped before it wrote these chapters; the repository may well hold evidence for them.")
+            md.Line($"## {t.ChaptersNotAnalyzed}").Line()
+              .Line(t.ChaptersNotAnalyzedIntro)
               .Line();
             foreach (var (s, reason) in notAnalyzed)
             {
-                md.Line($"- [{LinkText(s.Title)}]({chapter(s)}) — {Inline(reason)}");
+                md.Line($"- [{LinkText(s.Title)}]({chapter(s)}) — {Inline(t.Reason(reason))}");
             }
 
             md.Line();
@@ -201,10 +201,10 @@ public static partial class DeepReportRenderer
         var empty = EmptySections(model).ToList();
         if (empty.Count > 0)
         {
-            md.Line("## Chapters without evidence").Line();
+            md.Line($"## {t.ChaptersWithoutEvidence}").Line();
             foreach (var s in empty)
             {
-                md.Line($"- [{LinkText(s.Title)}]({chapter(s)}) — no evidence for this chapter was found in this repository.");
+                md.Line($"- [{LinkText(s.Title)}]({chapter(s)}) — {t.NoEvidenceInline}");
             }
 
             md.Line();
@@ -213,8 +213,8 @@ public static partial class DeepReportRenderer
         var unplaced = UnplacedClaims(model, tree).ToList();
         if (unplaced.Count > 0)
         {
-            md.Line("## Not placed in any chapter").Line()
-              .Line("The analysis proposed these statements but no chapter shows them. They are still claims with evidence, on pages of their own.")
+            md.Line($"## {t.NotPlaced}").Line()
+              .Line(t.NotPlacedIntro)
               .Line();
             foreach (var c in unplaced)
             {
@@ -226,8 +226,8 @@ public static partial class DeepReportRenderer
 
         if (model.Coverage is { Rejected.Count: > 0 })
         {
-            md.Line("## Discarded during analysis").Line()
-              .Line("Statements the analysis proposed but threw away because their evidence did not hold up, by reason:")
+            md.Line($"## {t.Discarded}").Line()
+              .Line(t.DiscardedIntro)
               .Line();
             foreach (var r in model.Coverage.Rejected)
             {

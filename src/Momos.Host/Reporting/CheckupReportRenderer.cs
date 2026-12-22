@@ -39,6 +39,7 @@ public static class CheckupReportRenderer
     public static IReadOnlyList<ReportDocument> Render(string projectName, Checkup checkup, ProjectModel? model)
     {
         var t = ReportText.For(checkup.Language);
+        var appendix = AppendixText.For(checkup.Language);
         var design = checkup.Exams.FirstOrDefault(e => e.Program == ExamProgram.DesignAnalysis);
         var hasChapters = model is { Outline.Count: > 0 };
 
@@ -57,9 +58,9 @@ public static class CheckupReportRenderer
 
         if (model is not null)
         {
-            documents.Add(UnknownsDocument(model, Unknowns, ManualPrefix, EvidencePrefix, Summary));
-            documents.Add(EvidenceIndex(model, EvidencePrefix, Summary));
-            documents.AddRange(AppendixPages(model, ManualPrefix, EvidencePrefix, Summary, Unknowns));
+            documents.Add(UnknownsDocument(model, appendix, Unknowns, ManualPrefix, EvidencePrefix, Summary));
+            documents.Add(EvidenceIndex(model, appendix, EvidencePrefix, Summary));
+            documents.AddRange(AppendixPages(model, appendix, ManualPrefix, EvidencePrefix, Summary, Unknowns));
         }
 
         return documents;
