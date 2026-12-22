@@ -83,7 +83,7 @@ dotnet tool restore && dotnet ef database update --project src/Momos.Host
 
 ### 설치 스크립트
 
-**Linux (x86_64 · arm64 — arm64 배포본은 0.1.0 다음 판부터):**
+**Linux (x86_64 · arm64 — arm64 배포본은 0.2.0부터):**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/iyulab/momos/main/scripts/install-worker.sh | bash
 ```
