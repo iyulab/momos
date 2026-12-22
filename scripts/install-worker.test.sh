@@ -6,14 +6,15 @@ source "$SCRIPT_DIR/install-worker.sh"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# detect_platform: 이 테스트는 Linux/x86_64 실행 환경을 가정한다(CI ubuntu-latest, 이 리포의
-# 개발 머신은 Git Bash라 uname이 MINGW64_NT를 반환 — 그 경우는 스킵 안내만 출력).
-if [ "$(uname -s)" = "Linux" ] && [ "$(uname -m)" = "x86_64" ]; then
-  result="$(detect_platform)"
-  [ "$result" = "linux-x64" ] || fail "detect_platform: 기대값 linux-x64, 실제 $result"
-else
-  echo "SKIP: detect_platform은 Linux/x86_64에서만 검증 (현재: $(uname -s)/$(uname -m))"
-fi
+# detect_platform: uname을 가려 어느 머신에서나 같은 것을 검증한다.
+platform_on() {
+  local fake_os="$1" fake_arch="$2"
+  (uname() { [ "$1" = "-s" ] && echo "$fake_os" || echo "$fake_arch"; }; detect_platform 2>/dev/null)
+}
+[ "$(platform_on Linux x86_64)" = "linux-x64" ] || fail "detect_platform: Linux/x86_64는 linux-x64"
+[ "$(platform_on Linux aarch64)" = "linux-arm64" ] || fail "detect_platform: Linux/aarch64는 linux-arm64"
+if platform_on Linux riscv64 >/dev/null; then fail "detect_platform: 배포본이 없는 아키텍처는 실패해야 한다"; fi
+if platform_on Darwin arm64 >/dev/null; then fail "detect_platform: Linux가 아니면 실패해야 한다"; fi
 
 # verify_checksum: 로컬 fixture로 성공/실패 둘 다 검증 (네트워크 불필요)
 tmp="$(mktemp -d)"

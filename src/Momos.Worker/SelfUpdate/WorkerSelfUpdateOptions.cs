@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Momos.Worker.SelfUpdate;
 
 public sealed class WorkerSelfUpdateOptions
@@ -24,6 +26,7 @@ public sealed class WorkerSelfUpdateOptions
         WorkerInstallLayout.ResolveInstallRoot(AppContext.BaseDirectory)
         ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."));
 
-    /// <summary>OS/아키텍처 식별자 — install-worker.sh/.ps1과 동일한 값(linux-x64/win-x64).</summary>
-    public string Rid { get; set; } = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
+    /// <summary>OS/아키텍처 식별자 — install-worker.sh/.ps1과 동일한 값(linux-x64/linux-arm64/win-x64).</summary>
+    public string Rid { get; set; } = OperatingSystem.IsWindows() ? "win-x64"
+        : RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "linux-arm64" : "linux-x64";
 }

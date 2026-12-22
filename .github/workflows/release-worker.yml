@@ -16,6 +16,9 @@ jobs:
           - rid: linux-x64
             runner: ubuntu-latest
             ext: tar.gz
+          - rid: linux-arm64
+            runner: ubuntu-latest
+            ext: tar.gz
     runs-on: ${{ matrix.runner }}
 
     steps:
@@ -94,3 +97,4 @@ jobs:
           name: |
             momos-worker-win-x64
             momos-worker-linux-x64
+            momos-worker-linux-arm64

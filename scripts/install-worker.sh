@@ -10,14 +10,17 @@ detect_platform() {
   os="$(uname -s)"
   arch="$(uname -m)"
   if [ "$os" != "Linux" ]; then
-    echo "지원하지 않는 OS입니다: $os (linux-x64만 지원 — Windows는 install-worker.ps1을 사용하세요)" >&2
+    echo "지원하지 않는 OS입니다: $os (Linux만 지원 — Windows는 install-worker.ps1을 사용하세요)" >&2
     return 1
   fi
-  if [ "$arch" != "x86_64" ]; then
-    echo "지원하지 않는 아키텍처입니다: $arch (x86_64만 지원)" >&2
-    return 1
-  fi
-  echo "linux-x64"
+  case "$arch" in
+    x86_64) echo "linux-x64" ;;
+    aarch64 | arm64) echo "linux-arm64" ;;
+    *)
+      echo "지원하지 않는 아키텍처입니다: $arch (x86_64와 arm64만 지원)" >&2
+      return 1
+      ;;
+  esac
 }
 
 # 릴리스 페이지 주소(.../releases/tag/worker-v0.1.0)에서 태그를 꺼낸다. Worker 릴리스가 아니면 빈 문자열.
