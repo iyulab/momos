@@ -91,6 +91,12 @@ internal sealed record ReportText
         (new Regex(@"the model call failed \((\w+)\)", RegexOptions.CultureInvariant), "모델 호출이 실패했다($1)"),
         (new Regex(@"time budget reached", RegexOptions.CultureInvariant), "시간 예산에 도달했다"),
         (new Regex(@"token budget reached", RegexOptions.CultureInvariant), "토큰 예산에 도달했다"),
+        (new Regex(@"Only project files and git history are read; source code is not analyzed", RegexOptions.CultureInvariant), "프로젝트 파일과 git 이력만 읽었다. 소스 코드는 분석하지 않았다"),
+        (new Regex(@"Only \.NET project files \(\*\.csproj\) are recognized; other build systems are not read", RegexOptions.CultureInvariant), ".NET 프로젝트 파일(*.csproj)만 알아본다. 다른 빌드 체계는 읽지 않았다"),
+        (new Regex(@"(\S+) is not a well-formed MSBuild project file", RegexOptions.CultureInvariant), "$1은(는) 올바른 MSBuild 프로젝트 파일이 아니다"),
+        (new Regex(@"Language-model analysis is turned off by configuration; this model holds deterministic facts only", RegexOptions.CultureInvariant), "설정에서 언어 모델 분석을 껐다. 이 모델에는 기계로 뽑은 사실만 있다"),
+        (new Regex(@"Language-model analysis did not run \((\w+)\); this model holds deterministic facts only", RegexOptions.CultureInvariant), "언어 모델 분석이 돌지 않았다($1). 이 모델에는 기계로 뽑은 사실만 있다"),
+        (new Regex(@"The overview pass did not finish \((.+)\); no chapters were written", RegexOptions.CultureInvariant), "개관이 끝나지 않아($1) 장을 쓰지 못했다"),
         (new Regex(@"\bpartial — ", RegexOptions.CultureInvariant), "일부만 작성 — "),
     ];
 
