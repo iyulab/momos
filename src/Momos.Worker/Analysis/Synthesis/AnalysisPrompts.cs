@@ -13,7 +13,7 @@ public sealed record GuideChapter(string Id, string Title, IReadOnlyList<string>
 /// </summary>
 public static class AnalysisPrompts
 {
-    public const string Version = "p3.9";
+    public const string Version = "p3.10";
 
     private const int MaxListedClaims = 300;
 
@@ -152,6 +152,10 @@ public static class AnalysisPrompts
     /// <summary>What a chapter's agent is told when its tokens are nearly spent.</summary>
     public const string ChapterWrapUp =
         "Stop reading and finish the chapter now. Call SetOwnerSummary with three to five of the chapter's claims first; then use what is left for claims you have not proposed yet. Claims you never placed are added to the chapter for you.";
+
+    /// <summary>What a chapter's agent is told when it finishes without an owner summary.</summary>
+    public const string SummaryMissing =
+        "The chapter has no owner summary yet. Call SetOwnerSummary now with the keys of three to five of the claims you proposed, the ones a non-programmer should know. Do not read anything else.";
 
     /// <param name="time">How long this chapter's pass may run.</param>
     /// <param name="tokens">Tokens this chapter's pass may spend.</param>

@@ -137,6 +137,9 @@ public sealed class DraftStage(SynthesisDraft draft, DraftSection? section)
         _claims.Count > 0 || _components.Count > 0 || _flows.Count > 0 || _invariants.Count > 0 || _patterns.Count > 0
         || _decisions.Count > 0 || _intents.Count > 0 || _sections.Count > 0 || _blocks.Count > 0 || _ownerSummary is not null;
 
+    /// <summary>The chapter says something, but not what its owner should take from it.</summary>
+    public bool LacksOwnerSummary => _ownerSummary is null && _claims.Count > 0;
+
     public int SectionCount => Draft.Sections.Count + _sections.Count;
 
     public ClaimPayload? FindClaim(string key) => Draft.FindClaim(key) ?? _claims.FirstOrDefault(c => c.Key == key);

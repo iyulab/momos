@@ -20,19 +20,20 @@ public sealed class AnalysisOptions
     /// leaves every chapter too little time.</summary>
     public int MaxChapters { get; set; } = 8;
 
-    /// <summary>Tokens one chapter pass may spend before that pass stops.</summary>
-    public long MaxChapterTokens { get; set; } = 500_000;
+    /// <summary>Tokens one chapter pass may spend before that pass stops. Chapters that were left to finish
+    /// on their own took between 170,000 and 950,000; the limit is there for one that never settles.</summary>
+    public long MaxChapterTokens { get; set; } = 1_000_000;
 
     /// <summary>Tokens the overview pass may spend before it stops. The overview surveys the whole
     /// repository once to plan the chapters, so it needs more than one chapter does; it still counts
     /// against <see cref="MaxTotalTokens"/>.</summary>
-    public long MaxOverviewTokens { get; set; } = 400_000;
+    public long MaxOverviewTokens { get; set; } = 600_000;
 
     /// <summary>Tokens all passes of one analysis may spend together. The default is
     /// <see cref="MaxOverviewTokens"/> plus <see cref="MaxChapters"/> times <see cref="MaxChapterTokens"/>,
     /// so the per-pass limits can all be reached without the total cutting a pass short; keep that
     /// relation when raising one of them.</summary>
-    public long MaxTotalTokens { get; set; } = 4_400_000;
+    public long MaxTotalTokens { get; set; } = 8_600_000;
 
     /// <summary>Characters of one command's output the analysis agent gets back; the middle of a
     /// longer one is cut with a note telling it to read a narrower part. The newest

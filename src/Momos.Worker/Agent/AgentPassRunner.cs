@@ -22,7 +22,13 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
     public const string TimeBudgetReached = "time budget reached";
     public const string TokenBudgetReached = "token budget reached";
 
-    public async Task<PassOutcome> RunAsync(Func<CancellationToken, Task<IAgentLoop>> open, string prompt, PassLimits limits)
+    /// <param name="open">Opens the pass's conversation.</param>
+    /// <param name="prompt">What the agent is asked to do.</param>
+    /// <param name="limits">What the pass may use.</param>
+    /// <param name="missing">Asked once the agent says it is done: what it still owes, as one more message
+    /// in the same conversation, or null when nothing. The pass has finished either way, so a follow-up that
+    /// runs out or fails costs nothing of what was done before it.</param>
+    public async Task<PassOutcome> RunAsync(Func<CancellationToken, Task<IAgentLoop>> open, string prompt, PassLimits limits, Func<string?>? missing = null)
     {
         // The deadline's timer may not have fired yet although no time is left.
         if ((deadline.IsCancellationRequested && !shutdown.IsCancellationRequested) || limits.Slice <= TimeSpan.Zero)
@@ -47,6 +53,10 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
             {
                 var loop = await open(passDeadline.Token);
                 await loop.RunAsync(prompt, passDeadline.Token);
+                if (missing?.Invoke() is { } reminder)
+                {
+                    await FollowUpAsync(loop, reminder, passDeadline.Token);
+                }
             }
 
             return new PassOutcome(null);
@@ -69,6 +79,18 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
             // HTTP client's own timeout lands here too — it is not this request's deadline.
             logger.LogWarning(ex, "A pass failed");
             return new PassOutcome($"the model call failed ({ex.GetType().Name})", ex);
+        }
+    }
+
+    private async Task FollowUpAsync(IAgentLoop loop, string reminder, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await loop.RunAsync(reminder, cancellationToken);
+        }
+        catch (Exception ex) when (!shutdown.IsCancellationRequested)
+        {
+            logger.LogInformation("The pass finished, but not what it was reminded of: {Reason}", ex.Message);
         }
     }
 }

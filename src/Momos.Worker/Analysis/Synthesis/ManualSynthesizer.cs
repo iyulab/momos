@@ -88,7 +88,8 @@ public sealed class ManualSynthesizer(
                 var share = remaining / (sections.Count - i);
                 var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger);
                 var chapterFailure = await RunPassAsync(section.Path, chapterTools, chapterTools.ForChapter(),
-                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, AnalysisPrompts.ChapterWrapUp, share);
+                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, AnalysisPrompts.ChapterWrapUp, share,
+                    () => stage.LacksOwnerSummary ? AnalysisPrompts.SummaryMissing : null);
                 if (chapterFailure is null)
                 {
                     stage.Commit();
@@ -107,7 +108,7 @@ public sealed class ManualSynthesizer(
 
         // Null when the pass finished; otherwise why it did not. Lets only a shutdown through.
         // A slice bounds the pass further, inside the analysis's own deadline.
-        async Task<string?> RunPassAsync(string pass, SynthesisTools tools, IReadOnlyList<AIFunction> passTools, string prompt, long tokens, string wrapUp, TimeSpan? slice = null)
+        async Task<string?> RunPassAsync(string pass, SynthesisTools tools, IReadOnlyList<AIFunction> passTools, string prompt, long tokens, string wrapUp, TimeSpan? slice = null, Func<string?>? missing = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
@@ -132,7 +133,7 @@ public sealed class ManualSynthesizer(
                     token => loops.CreateAnalysisLoopAsync(session, project.Id, passTools, model, AnalysisPrompts.System(language),
                         new AgentContextOptions(o.MaxCommandOutputChars, o.MaxContextTokens, o.ProtectedToolTokens), monitor, token),
                     prompt,
-                    new PassLimits(budget, slice, stuck.Token, () => tools.StuckReason!))).Failure;
+                    new PassLimits(budget, slice, stuck.Token, () => tools.StuckReason!), missing)).Failure;
             }
         }
     }

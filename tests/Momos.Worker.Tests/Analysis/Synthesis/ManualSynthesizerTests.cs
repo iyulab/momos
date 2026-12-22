@@ -104,6 +104,31 @@ public sealed class ManualSynthesizerTests
     }
 
     [Fact]
+    public async Task AChapterThatEndsWithoutAnOwnerSummary_IsAskedForItOnce()
+    {
+        var synthesizer = Build(null,
+            Pass(Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Done()),
+            Pass(Call("ProposeClaim", Assessment("retries")), Done(), Call("SetOwnerSummary", new() { ["claimKeys"] = new[] { ModelIds.SynthesizedClaim("retries") } }), Done()));
+
+        var model = await Run(synthesizer);
+
+        Assert.Equal([ModelIds.SynthesizedClaim("retries")], Assert.Single(model.Outline).OwnerSummaryClaims);
+    }
+
+    [Fact]
+    public async Task AFailureWhileAskingForTheSummary_LosesNothingOfTheChapter()
+    {
+        var synthesizer = Build(null,
+            Pass(Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Done()),
+            FailingPass(new HttpRequestException("model endpoint down"), Call("ProposeClaim", Assessment("retries")), Done()));
+
+        var model = await Run(synthesizer);
+
+        Assert.Equal(ModelIds.SynthesizedClaim("retries"), Assert.Single(Assert.Single(model.Outline).Blocks).Ref);
+        Assert.DoesNotContain(model.Coverage.NotAnalyzed, g => g.Area == "manual-chapter");
+    }
+
+    [Fact]
     public async Task AFailedOverview_LeavesTheSkeletonAndSaysWhy()
     {
         var synthesizer = Build(null, FailingPass(new HttpRequestException("model endpoint down")));
