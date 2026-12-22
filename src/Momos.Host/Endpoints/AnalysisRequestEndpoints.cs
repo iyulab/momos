@@ -33,7 +33,7 @@ public static class AnalysisRequestEndpoints
             {
                 ProjectId = projectId,
                 Kind = InspectionRequestKind.Analysis,
-                CommitRef = request?.CommitRef,
+                CommitRef = (request?.CommitRef).TrimmedOrNull(),
             };
             db.InspectionRequests.Add(analysisRequest);
             await db.SaveChangesAsync(cancellationToken);

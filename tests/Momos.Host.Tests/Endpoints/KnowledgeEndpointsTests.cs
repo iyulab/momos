@@ -32,6 +32,21 @@ public sealed class KnowledgeEndpointsTests : IClassFixture<MomosHostFactory>
         Assert.Null(response.Headers.Location);
     }
 
+    [Theory]
+    [InlineData(" ", "content")]
+    [InlineData("PRD", " \n")]
+    public async Task RegisterDocument_WithoutText_Returns400(string title, string content)
+    {
+        var project = await _client.PostAsJsonAsync("/projects",
+            new CreateProjectRequest("acme-blank", null, null, "purpose", "vision", "scope"));
+        var created = await project.Content.ReadFromJsonAsync<ProjectResponse>();
+
+        var response = await _client.PostAsJsonAsync(
+            $"/projects/{created!.Id}/knowledge/documents", new RegisterKnowledgeDocumentRequest(title, content));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task RegisterDocument_ForAMissingProject_Returns404()
     {

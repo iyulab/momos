@@ -20,7 +20,8 @@ public static class InspectionRequestEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Project not found.");
             }
 
-            if (!string.IsNullOrEmpty(request?.CommitRef) && string.IsNullOrEmpty(project.RepositoryUrl))
+            var commitRef = (request?.CommitRef).TrimmedOrNull();
+            if (commitRef is not null && string.IsNullOrEmpty(project.RepositoryUrl))
             {
                 // A CommitRef only means something once the Worker clones RepositoryUrl and
                 // checks it out (PullExecutionBackgroundService) — without a RepositoryUrl
@@ -34,8 +35,8 @@ public static class InspectionRequestEndpoints
             var inspectionRequest = new InspectionRequest
             {
                 ProjectId = projectId,
-                Focus = request?.Focus,
-                CommitRef = request?.CommitRef,
+                Focus = (request?.Focus).TrimmedOrNull(),
+                CommitRef = commitRef,
             };
 
             db.InspectionRequests.Add(inspectionRequest);

@@ -19,6 +19,14 @@ public static class KnowledgeEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Project not found.");
             }
 
+            if (string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Content))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["request"] = ["Title and Content must hold text."],
+                });
+            }
+
             var documentId = $"doc:{Guid.NewGuid()}";
             await knowledgeIndex.IndexAsync(
                 request.Content,
@@ -38,6 +46,7 @@ public static class KnowledgeEndpoints
             .WithName("RegisterKnowledgeDocument")
             .RequireProjectAccess()
             .Produces<RegisterKnowledgeDocumentResponse>(StatusCodes.Status201Created)
+            .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         app.MapPost("/projects/{projectId:guid}/knowledge/query", async (

@@ -47,8 +47,8 @@ public static class ProjectEndpoints
             var project = new Project
             {
                 Name = request.Name,
-                RepositoryUrl = request.RepositoryUrl,
-                DeploymentUrl = request.DeploymentUrl,
+                RepositoryUrl = request.RepositoryUrl.TrimmedOrNull(),
+                DeploymentUrl = request.DeploymentUrl.TrimmedOrNull(),
                 AppInstallerUri = hasInstallerUri ? request.AppInstallerUri : null,
                 AppInstallPlatform = hasPlatform ? request.AppInstallPlatform : null,
                 AppInstallArgs = request.AppInstallArgs,

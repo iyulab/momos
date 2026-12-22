@@ -41,10 +41,10 @@ public static class CheckupEndpoints
             {
                 ProjectId = projectId,
                 Kind = InspectionRequestKind.Analysis,
-                CommitRef = request?.CommitRef,
+                CommitRef = (request?.CommitRef).TrimmedOrNull(),
                 Language = language,
             };
-            var checkup = new Checkup { ProjectId = projectId, Language = language, CommitRef = request?.CommitRef };
+            var checkup = new Checkup { ProjectId = projectId, Language = language, CommitRef = (request?.CommitRef).TrimmedOrNull() };
             checkup.Exams.Add(new ExamRun { Program = ExamProgram.DesignAnalysis, RequestId = analysis.Id });
             db.InspectionRequests.Add(analysis);
             db.Checkups.Add(checkup);

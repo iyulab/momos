@@ -28,6 +28,21 @@ public sealed class ProjectEndpointsTests : IClassFixture<MomosHostFactory>
     }
 
     [Fact]
+    public async Task Post_WithABlankRepositoryUrl_IsAProjectWithoutARepository()
+    {
+        var response = await _client.PostAsJsonAsync("/projects",
+            new CreateProjectRequest("acme", "  ", " https://example.invalid/app ", "purpose", "vision", "scope"));
+        var project = await response.Content.ReadFromJsonAsync<ProjectResponse>();
+
+        Assert.Null(project!.RepositoryUrl);
+        Assert.Equal("https://example.invalid/app", project.DeploymentUrl);
+
+        // A commit needs a repository to be looked up in, and a blank one is none.
+        var inspection = await _client.PostAsJsonAsync($"/projects/{project.Id}/inspection-requests", new { commitRef = "main" });
+        Assert.Equal(HttpStatusCode.BadRequest, inspection.StatusCode);
+    }
+
+    [Fact]
     public async Task Get_WithUnknownId_Returns404()
     {
         var response = await _client.GetAsync($"/projects/{Guid.NewGuid()}");
