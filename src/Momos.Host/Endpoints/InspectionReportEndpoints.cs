@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Momos.Host.Contracts;
 using Momos.Host.Data;
@@ -38,7 +39,7 @@ public static class InspectionReportEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         app.MapPost("/inspection-requests/{id:guid}/report", async (
-            Guid id, SubmitInspectionReportRequest request, MomosDbContext db,
+            Guid id, int claim, ClaimsPrincipal caller, SubmitInspectionReportRequest request, MomosDbContext db,
             IKnowledgeIndex knowledgeIndex, ILogger<Program> logger, CancellationToken cancellationToken) =>
         {
             // Locked before its status is read: a request whose lease ran out can be finished by two
@@ -64,6 +65,11 @@ public static class InspectionReportEndpoints
                     statusCode: StatusCodes.Status409Conflict,
                     title: "Invalid status transition.",
                     detail: $"Cannot submit a report for an inspection request in status '{inspectionRequest.Status}'.");
+            }
+
+            if (inspectionRequest.RefuseUnlessHeldBy(caller, claim) is { } lost)
+            {
+                return lost;
             }
 
             var report = new InspectionReport { InspectionRequestId = id };

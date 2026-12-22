@@ -38,9 +38,9 @@ public sealed class BearerKeyAuthenticationHandler(
             return Success(CallerRoles.Operator, "operator");
         }
 
-        if (Matches(key, workerAuth.Value.ApiKey))
+        if (workerAuth.Value.Keys.FirstOrDefault(w => Matches(key, w.Value)).Key is { } worker)
         {
-            return Success(CallerRoles.Worker, "worker");
+            return Success(CallerRoles.Worker, worker);
         }
 
         if (key.StartsWith(IntegrationTokens.Prefix, StringComparison.Ordinal))

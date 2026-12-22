@@ -38,7 +38,7 @@ public sealed class TestMomosHostFactory : WebApplicationFactory<global::Program
         builder
             .UseSetting("ConnectionStrings:MomosDb", _dbContainer.GetConnectionString())
             .UseSetting("Momos:Host:Knowledge:ConnectionString", _knowledgeContainer.GetConnectionString())
-            .UseSetting("Momos:Host:WorkerAuth:ApiKey", RoleKeyHandler.WorkerKey)
+            .UseSetting("Momos:Host:WorkerAuth:Keys:test-worker", RoleKeyHandler.WorkerKey)
             .UseSetting("Momos:Host:OperatorAuth:ApiKey", RoleKeyHandler.OperatorKey);
 
     /// <summary>A client for arranging and reading back — the right key for each route.</summary>

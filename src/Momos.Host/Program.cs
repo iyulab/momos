@@ -31,15 +31,15 @@ builder.Services
 builder.Services
     .AddOptions<WorkerAuthOptions>()
     .Bind(builder.Configuration.GetSection(WorkerAuthOptions.SectionName))
-    .ValidateDataAnnotations()
     .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<WorkerAuthOptions>, WorkerAuthOptionsValidator>();
 builder.Services
     .AddOptions<OperatorAuthOptions>()
     .Bind(builder.Configuration.GetSection(OperatorAuthOptions.SectionName))
     .ValidateDataAnnotations()
     .Validate<IOptions<WorkerAuthOptions>>(
-        (auth, worker) => auth.ApiKey != worker.Value.ApiKey,
-        $"{OperatorAuthOptions.SectionName}:ApiKey must differ from {WorkerAuthOptions.SectionName}:ApiKey — a Worker's key would otherwise carry the operator's access.")
+        (auth, worker) => !worker.Value.Keys.ContainsValue(auth.ApiKey),
+        $"{OperatorAuthOptions.SectionName}:ApiKey must differ from every key in {WorkerAuthOptions.SectionName}:Keys — a Worker's key would otherwise carry the operator's access.")
     .ValidateOnStart();
 builder.Services.AddHostAccess();
 builder.Services
@@ -86,6 +86,7 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapIntegrationClientEndpoints();
 app.MapProjectEndpoints();
+app.MapWorkerEndpoints();
 app.MapInspectionRequestEndpoints();
 app.MapInspectionReportEndpoints();
 app.MapKnowledgeEndpoints();

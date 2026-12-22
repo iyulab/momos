@@ -37,6 +37,7 @@ public sealed class ConcurrentCompletionTests(MomosHostFactory factory) : IClass
             Status = InspectionRequestStatus.Running,
             ClaimedAt = DateTimeOffset.UtcNow,
             ClaimCount = 1,
+            ClaimedBy = RoleKeyHandler.WorkerName,
         };
         db.InspectionRequests.Add(request);
         await db.SaveChangesAsync();

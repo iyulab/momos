@@ -128,14 +128,20 @@ public sealed class PullExecutionBackgroundService(
         }
     }
 
-    // Keeps the claim alive for as long as the request is being worked on.
+    // Keeps the claim alive for as long as the request is being worked on, and stops the work when the
+    // claim is lost: nothing it could still find would be accepted.
     private async Task RunClaimedRequestAsync(ClaimedInspectionRequest request, CancellationToken cancellationToken)
     {
         using var finished = new CancellationTokenSource();
-        var heartbeats = BeatAsync(request.Id, finished.Token);
+        using var held = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var heartbeats = BeatAsync(request, held, finished.Token);
         try
         {
-            await RunClaimedRequestCoreAsync(request, cancellationToken);
+            await RunClaimedRequestCoreAsync(request, held.Token);
+        }
+        catch (Exception ex) when (ex is ClaimLostException || (held.IsCancellationRequested && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning("Dropped request {RequestId}: Host no longer counts it as this Worker's ({Reason})", request.Id, ex.Message);
         }
         finally
         {
@@ -144,7 +150,7 @@ public sealed class PullExecutionBackgroundService(
         }
     }
 
-    private async Task BeatAsync(Guid requestId, CancellationToken finished)
+    private async Task BeatAsync(ClaimedInspectionRequest request, CancellationTokenSource held, CancellationToken finished)
     {
         var interval = options.Value.HeartbeatInterval;
         if (interval <= TimeSpan.Zero)
@@ -157,9 +163,9 @@ public sealed class PullExecutionBackgroundService(
             try
             {
                 await Task.Delay(interval, finished);
-                if (!await hostApiClient.HeartbeatAsync(requestId, finished))
+                if (!await hostApiClient.HeartbeatAsync(request, finished))
                 {
-                    logger.LogWarning("Host no longer treats request {RequestId} as running; heartbeats stop", requestId);
+                    await held.CancelAsync();
                     return;
                 }
             }
@@ -170,7 +176,7 @@ public sealed class PullExecutionBackgroundService(
             catch (Exception ex)
             {
                 // A missed heartbeat costs nothing by itself; the next one may get through.
-                logger.LogWarning(ex, "Heartbeat for request {RequestId} failed, will retry", requestId);
+                logger.LogWarning(ex, "Heartbeat for request {RequestId} failed, will retry", request.Id);
             }
         }
     }
@@ -226,7 +232,7 @@ public sealed class PullExecutionBackgroundService(
                 logger.LogInformation(
                     "Analysis for request {RequestId} built {ComponentCount} component(s), {ClaimCount} claim(s) and {ChapterCount} chapter(s) at {BaseCommit}",
                     request.Id, model.Components.Count, model.Claims.Count, model.Outline.Count, model.BaseCommit);
-                await hostApiClient.SubmitModelAsync(request.Id, model, cancellationToken);
+                await hostApiClient.SubmitModelAsync(request, model, cancellationToken);
                 return;
             }
 
@@ -253,9 +259,9 @@ public sealed class PullExecutionBackgroundService(
             var toolCallPayloads = toolCalls.Calls
                 .Select(c => new ToolCallPayload(c.Tool, c.Summary, c.Success, c.DurationMs))
                 .ToList();
-            await hostApiClient.SubmitReportAsync(request.Id, record.Findings.Findings, toolCallPayloads, cancellationToken);
+            await hostApiClient.SubmitReportAsync(request, record.Findings.Findings, toolCallPayloads, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is not ClaimLostException && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             // Covers a mid-run Host hiccup (GetProjectAsync/SubmitReportAsync) and an
             // LLM-provider failure alike — both surface here as "the run threw", and
@@ -282,7 +288,7 @@ public sealed class PullExecutionBackgroundService(
             {
                 logger.LogError(ex, "{Kind} run failed for request {RequestId}", request.Kind, request.Id);
             }
-            await hostApiClient.SubmitFailureAsync(request.Id, ex.Message, FailureCauses.Of(ex), toolCallPayloads, cancellationToken);
+            await hostApiClient.SubmitFailureAsync(request, ex.Message, FailureCauses.Of(ex), toolCallPayloads, cancellationToken);
         }
         finally
         {

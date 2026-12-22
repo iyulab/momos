@@ -17,7 +17,9 @@ public sealed record InspectionRequestResponse(
     DateTimeOffset? ClaimedAt,
     InspectionRequestKind Kind,
     string? Language = null,
-    FailureCause? FailureCause = null)
+    FailureCause? FailureCause = null,
+    string? Worker = null,
+    int Claim = 0)
 {
     public static InspectionRequestResponse FromEntity(InspectionRequest request) => new(
         request.Id,
@@ -30,7 +32,9 @@ public sealed record InspectionRequestResponse(
         request.ClaimedAt,
         request.Kind,
         request.Language,
-        request.FailureCause);
+        request.FailureCause,
+        request.ClaimedBy,
+        request.ClaimCount);
 }
 
 public sealed record FindingResponse(Guid Id, FindingCategory Category, string Description, string Evidence)
@@ -90,8 +94,11 @@ public sealed record SubmitInspectionReportRequest(
 public sealed record FailInspectionRequestRequest(string Reason, IReadOnlyList<SubmitToolCallRequest> ToolCalls, FailureCause Cause = FailureCause.Unclassified);
 
 /// <summary>A Worker's claim-next call, carrying the protocol/build versions it speaks so the
-/// Host can refuse work to a too-old Worker before handing out an <see cref="InspectionRequest"/>.</summary>
-public sealed record ClaimNextRequest(int ProtocolVersion, string WorkerVersion);
+/// Host can refuse work to a too-old Worker before handing out an <see cref="InspectionRequest"/>, and what
+/// this Worker can reach that another may not: repositories it has a credential for, and origins it may
+/// open in a browser.</summary>
+public sealed record ClaimNextRequest(
+    int ProtocolVersion, string WorkerVersion, IReadOnlyList<string>? Repositories = null, IReadOnlyList<string>? Origins = null);
 
 /// <summary>Always-200 envelope for claim-next, replacing the old 200-or-204 status-code
 /// signaling: <see cref="Request"/> is null when there's nothing to claim OR when the calling

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
@@ -58,7 +59,7 @@ public static class AnalysisRequestEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         app.MapPost("/analysis-requests/{id:guid}/model", async (
-            Guid id, SubmitProjectModelRequest request, MomosDbContext db, ModelProjectionSignal projection,
+            Guid id, int claim, ClaimsPrincipal caller, SubmitProjectModelRequest request, MomosDbContext db, ModelProjectionSignal projection,
             TimeProvider timeProvider, CancellationToken cancellationToken) =>
         {
             // Locked before its status is read: a request whose lease ran out can be finished by two
@@ -77,6 +78,11 @@ public static class AnalysisRequestEndpoints
             {
                 return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Invalid status transition.",
                     detail: $"Cannot submit a model for an analysis request in status '{analysisRequest.Status}'.");
+            }
+
+            if (analysisRequest.RefuseUnlessHeldBy(caller, claim) is { } lost)
+            {
+                return lost;
             }
 
             var missing = request.MissingFields();
@@ -111,7 +117,7 @@ public static class AnalysisRequestEndpoints
                 ?? new Dictionary<string, ModelClaim>(StringComparer.Ordinal);
             foreach (var submitted in request.Claims)
             {
-                var claim = new ModelClaim
+                var modelClaim = new ModelClaim
                 {
                     ProjectModelId = model.Id,
                     Key = submitted.Key,
@@ -125,14 +131,14 @@ public static class AnalysisRequestEndpoints
 
                 // A developer's verdict describes a statement, so it carries over only while the
                 // re-analysis still says the same thing; a changed statement starts over as Proposed.
-                if (priorByKey.TryGetValue(claim.Key, out var prior) && prior.Statement == claim.Statement)
+                if (priorByKey.TryGetValue(modelClaim.Key, out var prior) && prior.Statement == modelClaim.Statement)
                 {
-                    claim.Status = prior.Status;
-                    claim.Correction = prior.Correction;
-                    claim.CorrectedAt = prior.CorrectedAt;
+                    modelClaim.Status = prior.Status;
+                    modelClaim.Correction = prior.Correction;
+                    modelClaim.CorrectedAt = prior.CorrectedAt;
                 }
 
-                model.Claims.Add(claim);
+                model.Claims.Add(modelClaim);
             }
 
             var errors = ClaimValidator.Validate(model.Claims.ToList(), elements);

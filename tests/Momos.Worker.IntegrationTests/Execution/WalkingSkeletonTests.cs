@@ -36,7 +36,7 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
     {
         await CreateRepositoryAsync();
         var http = factory.CreateAuthorizedClient();
-        var host = new HostApiClient(factory.CreateWorkerClient());
+        var host = new HostApiClient(factory.CreateWorkerClient(), new WorkerCapabilities([], []));
 
         // 1: register the project, pointing at the repository the Worker will clone.
         var created = await http.PostAsJsonAsync("/projects",

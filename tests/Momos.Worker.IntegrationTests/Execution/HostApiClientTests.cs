@@ -18,7 +18,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     public HostApiClientTests(TestMomosHostFactory factory)
     {
         _factory = factory;
-        _client = new HostApiClient(factory.CreateWorkerClient());
+        _client = new HostApiClient(factory.CreateWorkerClient(), new WorkerCapabilities([], []));
     }
 
     private async Task<Guid> CreateProjectAsync()
@@ -77,7 +77,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         Assert.Equal("acme", project.Name);
 
         await _client.SubmitReportAsync(
-            result.Request.Id, [new FindingPayload(Category: 0, Description: "d", Evidence: "e")], [], CancellationToken.None);
+            result.Request, [new FindingPayload(Category: 0, Description: "d", Evidence: "e")], [], CancellationToken.None);
 
         var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}");
         var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
@@ -94,12 +94,12 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         var result = await _client.ClaimNextAsync(CancellationToken.None);
 
         await _client.SubmitReportAsync(
-            result.Request!.Id,
+            result.Request!,
             findings: [],
             toolCalls: [new ToolCallPayload("RunCommand", "ls -la", Success: true, DurationMs: 42)],
             CancellationToken.None);
 
-        var report = await (await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}/report"))
+        var report = await (await httpClient.GetAsync($"/inspection-requests/{result.Request!.Id}/report"))
             .Content.ReadFromJsonAsync<Momos.Host.Contracts.InspectionReportResponse>();
         Assert.Single(report!.ToolCalls);
         Assert.Equal("RunCommand", report.ToolCalls[0].Tool);
@@ -118,7 +118,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         var result = await _client.ClaimNextAsync(CancellationToken.None);
         Assert.NotNull(result.Request);
 
-        await _client.SubmitFailureAsync(result.Request!.Id, "agent loop crashed", FailureCause.SandboxPolicy, [], CancellationToken.None);
+        await _client.SubmitFailureAsync(result.Request!, "agent loop crashed", FailureCause.SandboxPolicy, [], CancellationToken.None);
 
         var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}");
         var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
@@ -137,7 +137,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         var result = await _client.ClaimNextAsync(CancellationToken.None);
 
         await _client.SubmitFailureAsync(
-            result.Request!.Id,
+            result.Request!,
             "agent loop crashed",
             FailureCause.Unclassified,
             [new ToolCallPayload("RunCommand", "dotnet test", Success: true, DurationMs: 1200)],
@@ -148,7 +148,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Momos.Host.Data.MomosDbContext>();
         var toolCalls = await db.ToolCalls
-            .Where(t => t.InspectionRequestId == result.Request.Id)
+            .Where(t => t.InspectionRequestId == result.Request!.Id)
             .ToListAsync();
         var toolCall = Assert.Single(toolCalls);
         Assert.Equal("RunCommand", toolCall.Tool);
@@ -247,7 +247,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         var claimed = (await _client.ClaimNextAsync(CancellationToken.None)).Request!;
         Assert.Equal(Momos.Worker.Execution.InspectionRequestKind.Analysis, claimed.Kind);
 
-        await _client.SubmitModelAsync(claimed.Id, new ProjectModelPayload(
+        await _client.SubmitModelAsync(claimed, new ProjectModelPayload(
             "abc123",
             [new ComponentPayload("cmp.app", "App", "executable", null, ["clm.app"])],
             [], [], [], [], [], [], [], new CoveragePayload([], [], [], null),
@@ -334,7 +334,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
                     Momos.Worker.Execution.ClaimConfidence.Low, Momos.Worker.Execution.ClaimOrigin.Deterministic),
             ]);
 
-        await _client.SubmitModelAsync(claimed.Id, payload, CancellationToken.None);
+        await _client.SubmitModelAsync(claimed, payload, CancellationToken.None);
 
         // Compare JSON rather than records: the point is that the Worker's serialized shape is
         // exactly what the Host stores and serves back, field for field and enum name for enum name.
@@ -366,7 +366,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         }
     }
 
-    private async Task<(Guid ProjectId, Guid AnalysisRequestId)> ClaimAnalysisAsync(string projectName)
+    private async Task<(Guid ProjectId, ClaimedInspectionRequest AnalysisRequest)> ClaimAnalysisAsync(string projectName)
     {
         while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
         {
@@ -379,13 +379,13 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         await httpClient.PostAsJsonAsync($"/projects/{projectId}/analysis-requests", new CreateAnalysisRequestRequest(null));
         var claimed = (await _client.ClaimNextAsync(CancellationToken.None)).Request!;
         Assert.Equal(Momos.Worker.Execution.InspectionRequestKind.Analysis, claimed.Kind);
-        return (projectId, claimed.Id);
+        return (projectId, claimed);
     }
 
     [Fact]
     public async Task ExtractedModel_OfAMultiProjectRepository_IsAcceptedByTheHost()
     {
-        var (projectId, analysisRequestId) = await ClaimAnalysisAsync("acme-extracted");
+        var (projectId, analysisRequest) = await ClaimAnalysisAsync("acme-extracted");
         var repository = new ScriptedRepositoryRuntime(new Dictionary<string, string>
         {
             ["src/App/App.csproj"] = """
@@ -408,7 +408,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
 
         var extracted = await new ProjectModelExtractor(repository).ExtractAsync(new ExecutionSessionHandle("s"), CancellationToken.None);
         // Throws on any non-success status, so this line is the Host's validator accepting the model.
-        await _client.SubmitModelAsync(analysisRequestId, extracted, CancellationToken.None);
+        await _client.SubmitModelAsync(analysisRequest, extracted, CancellationToken.None);
 
         var httpClient = _factory.CreateAuthorizedClient();
         var model = await httpClient.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
@@ -425,18 +425,18 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         var claimPage = Assert.Single(report.Documents, d => d.Path == $"claims/{historyKey}.md").Content;
         Assert.Contains("| History | High | Deterministic | Proposed |", claimPage);
         Assert.Contains($"commit `{repository.Head}`", claimPage);
-        var request = await httpClient.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{analysisRequestId}", TestJsonOptions.Value);
+        var request = await httpClient.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{analysisRequest.Id}", TestJsonOptions.Value);
         Assert.Equal(Momos.Host.Domain.InspectionRequestStatus.Completed, request!.Status);
     }
 
     [Fact]
     public async Task ExtractedModel_OfARepositoryWithNoProjects_IsAcceptedByTheHostAsAnEmptyModel()
     {
-        var (projectId, analysisRequestId) = await ClaimAnalysisAsync("acme-empty");
+        var (projectId, analysisRequest) = await ClaimAnalysisAsync("acme-empty");
         var repository = new ScriptedRepositoryRuntime(new Dictionary<string, string>());
 
         var extracted = await new ProjectModelExtractor(repository).ExtractAsync(new ExecutionSessionHandle("s"), CancellationToken.None);
-        await _client.SubmitModelAsync(analysisRequestId, extracted, CancellationToken.None);
+        await _client.SubmitModelAsync(analysisRequest, extracted, CancellationToken.None);
 
         var model = await _factory.CreateAuthorizedClient()
             .GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);

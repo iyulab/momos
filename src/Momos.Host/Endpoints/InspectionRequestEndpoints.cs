@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Momos.Host.Contracts;
@@ -62,10 +63,12 @@ public static class InspectionRequestEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         app.MapPost("/inspection-requests/claim-next", async (
-            ClaimNextRequest claimRequest, MomosDbContext db, IOptions<InspectionClaimOptions> claimOptions,
-            IOptions<WorkerCompatibilityOptions> compatOptions, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+            ClaimNextRequest claimRequest, ClaimsPrincipal caller, MomosDbContext db, IOptions<InspectionClaimOptions> claimOptions,
+            IOptions<WorkerCompatibilityOptions> compatOptions, IOptions<WorkerAuthOptions> workerAuth, TimeProvider timeProvider, CancellationToken cancellationToken) =>
         {
             var compat = compatOptions.Value;
+            var name = caller.WorkerName();
+            await db.RecordWorkerAsync(name, claimRequest, timeProvider.GetUtcNow(), cancellationToken);
             if (claimRequest.ProtocolVersion < compat.MinSupportedProtocolVersion)
             {
                 // A version-mismatched Worker can't safely interpret what claim-next would hand
@@ -78,8 +81,8 @@ public static class InspectionRequestEndpoints
 
             // A request is eligible when it's Pending, or when it's Running but was claimed
             // or last renewed by a heartbeat before the reclaim cutoff — its worker is presumed gone.
-            // A request reclaimed too early can end up running twice, but report/fail's
-            // Running-only guard stops the loser from corrupting the result.
+            // A request reclaimed too early can end up running twice, but only the Worker that
+            // holds the latest claim can end it.
             var reclaimCutoff = timeProvider.GetUtcNow() - claimOptions.Value.ReclaimTimeout;
             var maxClaims = claimOptions.Value.MaxClaims;
 
@@ -110,6 +113,14 @@ public static class InspectionRequestEndpoints
                 await transaction.CommitAsync(cancellationToken);
             }
 
+            // Another Worker may reach what this one cannot. It gets those requests as long as it lives;
+            // a request nobody is better placed for goes to whoever asks first.
+            var workers = await db.Workers.AsNoTracking()
+                .Where(w => w.Name == name || (w.LastSeenAt >= reclaimCutoff && w.ProtocolVersion >= compat.MinSupportedProtocolVersion))
+                .ToListAsync(cancellationToken);
+            var self = workers.Single(w => w.Name == name);
+            var others = workers.FindAll(w => w != self && workerAuth.Value.Keys.ContainsKey(w.Name));
+
             // Conditional ExecuteUpdate (not a read-then-write) so the eligibility recheck and
             // the transition to Running happen as one statement — under PostgreSQL's default
             // READ COMMITTED isolation, ExecuteUpdate re-evaluates the WHERE predicate against
@@ -118,16 +129,19 @@ public static class InspectionRequestEndpoints
             // whatever is left.
             while (true)
             {
-                // Npgsql translates DateTimeOffset ordering/range comparisons natively (the
-                // column is timestamp with time zone), so the oldest-first pick and the
-                // reclaim-eligibility check both run server-side instead of materializing the
-                // whole Pending+Running set on every worker poll.
-                var candidate = await db.InspectionRequests
+                // Which are eligible and in what order the database decides; who is best placed is
+                // decided here, from the oldest on, so the queue is read only as far as it has to be.
+                var waiting = db.InspectionRequests
                     .Where(r => r.Status == InspectionRequestStatus.Pending
                         || (r.Status == InspectionRequestStatus.Running && r.ClaimedAt < reclaimCutoff && r.ClaimCount < maxClaims))
+                    .Join(db.Projects, r => r.ProjectId, p => p.Id,
+                        (r, p) => new { r.Id, r.SubmittedAt, r.Status, r.ClaimedAt, r.Kind, p.RepositoryUrl, p.DeploymentUrl })
                     .OrderBy(r => r.SubmittedAt)
-                    .Select(r => new { r.Id, r.SubmittedAt, r.Status, r.ClaimedAt })
-                    .FirstOrDefaultAsync(cancellationToken);
+                    .AsAsyncEnumerable();
+                var candidate = await waiting.FirstOrDefaultAsync(
+                    r => others.TrueForAll(o =>
+                        o.Fitness(r.Kind, r.RepositoryUrl, r.DeploymentUrl) <= self.Fitness(r.Kind, r.RepositoryUrl, r.DeploymentUrl)),
+                    cancellationToken);
 
                 if (candidate is null)
                 {
@@ -146,6 +160,7 @@ public static class InspectionRequestEndpoints
                         setters => setters
                             .SetProperty(r => r.Status, InspectionRequestStatus.Running)
                             .SetProperty(r => r.ClaimedAt, claimedAt)
+                            .SetProperty(r => r.ClaimedBy, name)
                             .SetProperty(r => r.ClaimCount, r => r.ClaimCount + 1),
                         cancellationToken);
 
@@ -164,22 +179,28 @@ public static class InspectionRequestEndpoints
             .Produces(StatusCodes.Status401Unauthorized);
 
         // The lease renewal: a Worker still working on a request says so, which moves ClaimedAt
-        // forward, so a slow but live run is not reclaimed after ReclaimTimeout. Only a Running
-        // request can be renewed — a 409 tells the Worker the request was failed or finished
-        // elsewhere (for instance abandoned after its claims ran out).
-        app.MapPost("/inspection-requests/{id:guid}/heartbeat", async (Guid id, MomosDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+        // forward, so a slow but live run is not reclaimed after ReclaimTimeout. A 409 tells the Worker
+        // to stop: the request ended elsewhere, or was handed out again.
+        app.MapPost("/inspection-requests/{id:guid}/heartbeat", async (
+            Guid id, int claim, ClaimsPrincipal caller, MomosDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken) =>
         {
+            var name = caller.WorkerName();
+            var now = timeProvider.GetUtcNow();
+            await db.Workers.Where(w => w.Name == name).ExecuteUpdateAsync(setters => setters.SetProperty(w => w.LastSeenAt, now), cancellationToken);
             var renewed = await db.InspectionRequests
-                .Where(r => r.Id == id && r.Status == InspectionRequestStatus.Running)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.ClaimedAt, timeProvider.GetUtcNow()), cancellationToken);
+                .Where(r => r.Id == id && r.Status == InspectionRequestStatus.Running && r.ClaimedBy == name && r.ClaimCount == claim)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.ClaimedAt, now), cancellationToken);
             if (renewed == 1)
             {
                 return Results.NoContent();
             }
 
-            return await db.InspectionRequests.AnyAsync(r => r.Id == id, cancellationToken)
-                ? Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Invalid status transition.", detail: "Only a Running inspection request can be renewed.")
-                : Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Inspection request not found.");
+            return await db.InspectionRequests.Where(r => r.Id == id).Select(r => (InspectionRequestStatus?)r.Status).SingleOrDefaultAsync(cancellationToken) switch
+            {
+                null => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Inspection request not found."),
+                InspectionRequestStatus.Running => WorkerClaims.Lost(),
+                _ => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Invalid status transition.", detail: "Only a Running inspection request can be renewed."),
+            };
         })
             .WithName("HeartbeatInspectionRequest")
             .RequireWorker()
@@ -188,7 +209,7 @@ public static class InspectionRequestEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status401Unauthorized);
 
-        app.MapPost("/inspection-requests/{id:guid}/fail", async (Guid id, FailInspectionRequestRequest request, MomosDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+        app.MapPost("/inspection-requests/{id:guid}/fail", async (Guid id, int claim, ClaimsPrincipal caller, FailInspectionRequestRequest request, MomosDbContext db, TimeProvider timeProvider, CancellationToken cancellationToken) =>
         {
             // Locked before its status is read: a request whose lease ran out can be finished by two
             // Workers at the same moment, and only the first may end it.
@@ -205,6 +226,11 @@ public static class InspectionRequestEndpoints
                     statusCode: StatusCodes.Status409Conflict,
                     title: "Invalid status transition.",
                     detail: $"Cannot fail an inspection request in status '{inspectionRequest.Status}'.");
+            }
+
+            if (inspectionRequest.RefuseUnlessHeldBy(caller, claim) is { } lost)
+            {
+                return lost;
             }
 
             // Added to the DbSet directly — see InspectionReportEndpoints' matching
@@ -242,4 +268,14 @@ public static class InspectionRequestEndpoints
 
         return app;
     }
+
+    // One statement, so that two calls under one name at the same moment cannot both insert it.
+    private static Task RecordWorkerAsync(
+        this MomosDbContext db, string name, ClaimNextRequest request, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "Workers" ("Name", "Version", "ProtocolVersion", "Repositories", "Origins", "LastSeenAt")
+            VALUES ({name}, {request.WorkerVersion}, {request.ProtocolVersion}, {request.Repositories?.ToArray() ?? []}, {request.Origins?.ToArray() ?? []}, {now})
+            ON CONFLICT ("Name") DO UPDATE SET "Version" = EXCLUDED."Version", "ProtocolVersion" = EXCLUDED."ProtocolVersion",
+                "Repositories" = EXCLUDED."Repositories", "Origins" = EXCLUDED."Origins", "LastSeenAt" = EXCLUDED."LastSeenAt"
+            """, cancellationToken);
 }

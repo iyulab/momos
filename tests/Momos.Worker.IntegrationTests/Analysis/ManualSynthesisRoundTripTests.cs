@@ -219,14 +219,14 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
 
         public Task<ProjectInfo> GetProjectAsync(Guid projectId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task SubmitReportAsync(Guid inspectionRequestId, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
+        public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task SubmitModelAsync(Guid analysisRequestId, ProjectModelPayload model, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task SubmitModelAsync(ClaimedInspectionRequest request, ProjectModelPayload model, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<bool> HeartbeatAsync(Guid inspectionRequestId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<bool> HeartbeatAsync(ClaimedInspectionRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
+        public Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

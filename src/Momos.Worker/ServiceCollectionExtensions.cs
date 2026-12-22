@@ -109,6 +109,9 @@ public static class ServiceCollectionExtensions
             .AddOptions<PullExecutionOptions>()
             .Bind(configuration.GetSection(PullExecutionOptions.SectionName));
 
+        services.AddSingleton(sp => new WorkerCapabilities(
+            sp.GetRequiredService<IOptions<GitCredentialOptions>>().Value.CredentialedRepositories,
+            [.. sp.GetRequiredService<IOptions<WebRuntimeOptions>>().Value.Targets.Select(t => t.Origin)]));
         services.AddHttpClient<IHostApiClient, HostApiClient>((sp, client) =>
         {
             var hostOptions = sp.GetRequiredService<IOptions<HostClientOptions>>().Value;

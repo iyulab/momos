@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Momos.Worker.Execution;
 
-public sealed class HostApiClient(HttpClient httpClient) : IHostApiClient
+public sealed class HostApiClient(HttpClient httpClient, WorkerCapabilities capabilities) : IHostApiClient
 {
     // Mirrors the Host's ConfigureHttpJsonOptions (Momos.Host/Program.cs) — separate
     // deployable, so this converter is a local copy rather than a shared reference
@@ -18,7 +18,8 @@ public sealed class HostApiClient(HttpClient httpClient) : IHostApiClient
     {
         var response = await httpClient.PostAsJsonAsync(
             "/inspection-requests/claim-next",
-            new ClaimNextRequest(WorkerVersionInfo.ProtocolVersion, WorkerVersionInfo.Version),
+            new ClaimNextRequest(
+                WorkerVersionInfo.ProtocolVersion, WorkerVersionInfo.Version, capabilities.Repositories, capabilities.Origins),
             JsonOptions,
             cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -32,30 +33,30 @@ public sealed class HostApiClient(HttpClient httpClient) : IHostApiClient
         return project ?? throw new InvalidOperationException($"Host returned an empty body for project {projectId}.");
     }
 
-    public async Task SubmitReportAsync(Guid inspectionRequestId, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public async Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         var response = await httpClient.PostAsJsonAsync(
-            $"/inspection-requests/{inspectionRequestId}/report", new SubmitReportRequest(findings, toolCalls), JsonOptions, cancellationToken);
-        response.EnsureSuccessStatusCode();
+            $"/inspection-requests/{request.Id}/report?claim={request.Claim}", new SubmitReportRequest(findings, toolCalls), JsonOptions, cancellationToken);
+        await EnsureAcceptedAsync(response, cancellationToken);
     }
 
-    public async Task SubmitModelAsync(Guid analysisRequestId, ProjectModelPayload model, CancellationToken cancellationToken)
+    public async Task SubmitModelAsync(ClaimedInspectionRequest request, ProjectModelPayload model, CancellationToken cancellationToken)
     {
         var response = await httpClient.PostAsJsonAsync(
-            $"/analysis-requests/{analysisRequestId}/model", model, JsonOptions, cancellationToken);
-        response.EnsureSuccessStatusCode();
+            $"/analysis-requests/{request.Id}/model?claim={request.Claim}", model, JsonOptions, cancellationToken);
+        await EnsureAcceptedAsync(response, cancellationToken);
     }
 
-    public async Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public async Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         var response = await httpClient.PostAsJsonAsync(
-            $"/inspection-requests/{inspectionRequestId}/fail", new SubmitFailureRequest(reason, toolCalls, cause), JsonOptions, cancellationToken);
-        response.EnsureSuccessStatusCode();
+            $"/inspection-requests/{request.Id}/fail?claim={request.Claim}", new SubmitFailureRequest(reason, toolCalls, cause), JsonOptions, cancellationToken);
+        await EnsureAcceptedAsync(response, cancellationToken);
     }
 
-    public async Task<bool> HeartbeatAsync(Guid inspectionRequestId, CancellationToken cancellationToken)
+    public async Task<bool> HeartbeatAsync(ClaimedInspectionRequest request, CancellationToken cancellationToken)
     {
-        using var response = await httpClient.PostAsync($"/inspection-requests/{inspectionRequestId}/heartbeat", content: null, cancellationToken);
+        using var response = await httpClient.PostAsync($"/inspection-requests/{request.Id}/heartbeat?claim={request.Claim}", content: null, cancellationToken);
         if (response.StatusCode is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.NotFound)
         {
             return false;
@@ -63,6 +64,16 @@ public sealed class HostApiClient(HttpClient httpClient) : IHostApiClient
 
         response.EnsureSuccessStatusCode();
         return true;
+    }
+
+    private static async Task EnsureAcceptedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            throw new ClaimLostException(await response.Content.ReadAsStringAsync(cancellationToken));
+        }
+
+        response.EnsureSuccessStatusCode();
     }
 
     public async Task<IReadOnlyList<string>> QueryKnowledgeAsync(Guid projectId, string query, CancellationToken cancellationToken)

@@ -55,13 +55,13 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider);
     }
 
-    private static async Task<FakeHostApiClient> RunSlowRequestAsync(TimeSpan heartbeatInterval, bool heartbeatAnswer = true)
+    private static async Task<(FakeHostApiClient Host, FakeExecutionRuntimeProvider Sandbox)> RunSlowRequestAsync(TimeSpan heartbeatInterval, bool claimLost = false)
     {
         var requestId = Guid.NewGuid();
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(requestId, Guid.NewGuid(), "focus", null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)])
         {
-            HeartbeatAnswer = heartbeatAnswer,
+            HeartbeatAnswer = !claimLost,
         };
         var slow = new FakeChatClient([], new ChatResponse(new ChatMessage(ChatRole.Assistant, "done"))) { Delay = TimeSpan.FromMilliseconds(600) };
         var (inspector, executionProvider) = BuildInspector(new FakeChatClientProvider([slow]));
@@ -77,15 +77,26 @@ public sealed class PullExecutionBackgroundServiceTests
             NullLogger<PullExecutionBackgroundService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
-        await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(10));
+        if (claimLost)
+        {
+            for (var i = 0; i < 100 && hostClient.ClaimCallCount < 2; i++)
+            {
+                await Task.Delay(50);
+            }
+        }
+        else
+        {
+            await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(10));
+        }
+
         await service.StopAsync(CancellationToken.None);
-        return hostClient;
+        return (hostClient, executionProvider);
     }
 
     [Fact]
     public async Task ASlowRequest_IsRenewedWhileItRuns_AndTheRenewalsStopWhenItEnds()
     {
-        var hostClient = await RunSlowRequestAsync(TimeSpan.FromMilliseconds(50));
+        var (hostClient, _) = await RunSlowRequestAsync(TimeSpan.FromMilliseconds(50));
 
         int atEnd;
         lock (hostClient.Heartbeats)
@@ -102,20 +113,26 @@ public sealed class PullExecutionBackgroundServiceTests
     }
 
     [Fact]
-    public async Task WhenHostSaysTheRequestIsNoLongerRunning_TheRenewalsStop()
+    public async Task WhenTheClaimIsLost_TheRunStopsAndNothingIsSubmitted()
     {
-        var hostClient = await RunSlowRequestAsync(TimeSpan.FromMilliseconds(50), heartbeatAnswer: false);
+        var (hostClient, sandbox) = await RunSlowRequestAsync(TimeSpan.FromMilliseconds(50), claimLost: true);
 
         lock (hostClient.Heartbeats)
         {
             Assert.Single(hostClient.Heartbeats);
         }
+
+        Assert.Empty(hostClient.SubmittedReports);
+        Assert.Empty(hostClient.SubmittedFailures);
+        Assert.Single(sandbox.ClosedSessions);
+        // It went on to ask for the next one.
+        Assert.True(hostClient.ClaimCallCount > 1);
     }
 
     [Fact]
     public async Task AZeroHeartbeatInterval_TurnsRenewalsOff()
     {
-        var hostClient = await RunSlowRequestAsync(TimeSpan.Zero);
+        var (hostClient, _) = await RunSlowRequestAsync(TimeSpan.Zero);
 
         Assert.Empty(hostClient.Heartbeats);
     }

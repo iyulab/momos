@@ -12,6 +12,7 @@ public sealed class MomosDbContext(DbContextOptions<MomosDbContext> options) : D
     public DbSet<ToolCall> ToolCalls => Set<ToolCall>();
     public DbSet<ProjectModel> ProjectModels => Set<ProjectModel>();
     public DbSet<ModelClaim> ModelClaims => Set<ModelClaim>();
+    public DbSet<WorkerNode> Workers => Set<WorkerNode>();
     public DbSet<Checkup> Checkups => Set<Checkup>();
     public DbSet<ExamRun> ExamRuns => Set<ExamRun>();
     public DbSet<IntegrationClient> IntegrationClients => Set<IntegrationClient>();
@@ -30,6 +31,8 @@ public sealed class MomosDbContext(DbContextOptions<MomosDbContext> options) : D
         modelBuilder.Entity<InspectionRequest>()
             .Property(r => r.FailureCause)
             .HasConversion<string>();
+
+        modelBuilder.Entity<WorkerNode>().HasKey(w => w.Name);
 
         modelBuilder.Entity<Finding>()
             .Property(f => f.Category)

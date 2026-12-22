@@ -9,18 +9,27 @@ public interface IHostApiClient
 
     Task<ProjectInfo> GetProjectAsync(Guid projectId, CancellationToken cancellationToken);
 
-    Task SubmitReportAsync(Guid inspectionRequestId, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
+    /// <exception cref="ClaimLostException">The request is no longer this Worker's; so for every completion.</exception>
+    Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
 
     /// <summary>Completes a claimed analysis request with the project model extracted from it —
     /// the analysis counterpart of <see cref="SubmitReportAsync"/>.</summary>
-    Task SubmitModelAsync(Guid analysisRequestId, ProjectModelPayload model, CancellationToken cancellationToken);
+    Task SubmitModelAsync(ClaimedInspectionRequest request, ProjectModelPayload model, CancellationToken cancellationToken);
 
-    Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
+    Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
 
-    /// <summary>Renews the claim on a request this Worker is still running. False when Host no
-    /// longer treats the request as running (it was failed, finished or is unknown to this Host), in
-    /// which case there is nothing to keep alive.</summary>
-    Task<bool> HeartbeatAsync(Guid inspectionRequestId, CancellationToken cancellationToken);
+    /// <summary>Renews the claim on a request this Worker is still running. False when the request is no
+    /// longer this Worker's: it ended, was handed out again, or is unknown to this Host.</summary>
+    Task<bool> HeartbeatAsync(ClaimedInspectionRequest request, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<string>> QueryKnowledgeAsync(Guid projectId, string query, CancellationToken cancellationToken);
 }
+
+/// <summary>Host refused a result because the request is no longer this Worker's to end.</summary>
+public sealed class ClaimLostException(string message) : Exception(message);
+
+/// <summary>What this Worker can reach that another may not. Host hands a request to the Worker that is
+/// best placed for it.</summary>
+/// <param name="Repositories">Repositories, or owners when ending in a slash, it has a credential for.</param>
+/// <param name="Origins">Origins it may open in a browser.</param>
+public sealed record WorkerCapabilities(IReadOnlyList<string> Repositories, IReadOnlyList<string> Origins);

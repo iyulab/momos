@@ -19,7 +19,7 @@
 |---|---|---|
 | 운영자 | Host 설정 `Momos:Host:OperatorAuth:ApiKey` | 프로젝트와 통합 클라이언트를 등록하고, 모든 프로젝트를 다룬다. Worker 전용 호출은 하지 못한다 |
 | 통합 클라이언트(CI·대시보드·에이전트 등) | 운영자가 발급한 토큰(`mtk_…`) | **허용된 프로젝트**의 요청·결과·모델·교정·지식. 프로젝트 하나만 허용할 수도, 여럿을 허용할 수도 있다 |
-| Worker | Host 설정 `Momos:Host:WorkerAuth:ApiKey` | 아래 「Worker 계약」의 호출, `GET /projects/{id}`, `POST /projects/{id}/knowledge/query` |
+| Worker | Host 설정 `Momos:Host:WorkerAuth:Keys:<이름>` — Worker마다 하나 | 아래 「Worker 계약」의 호출, `GET /projects/{id}`, `POST /projects/{id}/knowledge/query` |
 
 - 키가 없거나 틀리면 `401`, 키는 맞지만 허용되지 않은 호출이면 `403`이다. 둘 다 본문을 검증하기 전에 정해진다.
 - 통합 클라이언트에게 허용되지 않은 프로젝트와 존재하지 않는 id는 똑같이 `403`이다 — 거절로 무엇이 존재하는지 알 수 없다. 아래에서
@@ -54,6 +54,7 @@
 | `POST` | `/projects/{id}/model/claims/{claimKey}/corrections` | 최신 모델의 한 진술에 개발자 판정을 기록한다. |
 | `POST` | `/projects/{id}/knowledge/documents` | 프로젝트 지식에 문서(요구사항·설계 메모 등)를 등록한다. 검사 에이전트가 조회하는 맥락이 된다. |
 | `POST` | `/projects/{id}/knowledge/query` | 프로젝트 지식을 의미 검색한다. |
+| `GET` | `/workers` | Worker마다 마지막으로 다녀간 때·판·닿을 수 있는 곳·돌리는 중인 요청을 조회한다(운영자). |
 | `POST` | `/integration-clients` | 통합 클라이언트를 등록하고 토큰을 발급한다(운영자). |
 | `GET` | `/integration-clients` | 통합 클라이언트 목록을 조회한다(운영자, 토큰은 포함하지 않는다). |
 | `PUT` | `/integration-clients/{id}/projects` | 클라이언트에 허용할 프로젝트를 정한다(운영자). |
@@ -74,6 +75,9 @@ JSON 필드 이름은 camelCase이고, enum 값은 PascalCase 문자열로 오�
 실행, 운영자가 자격증명을 주지 않은 리포 — 서버가 «없는 리포»와 «볼 수 없는 리포»를 구별해 주지 않으므로 잘못 적은 주소도 여기에 든다), `TargetRepository`는 요청이
 가리킨 커밋·태그·브랜치가 그 리포에 없는 것이다. Momos가 원인을 알지 못하면 `Unclassified`이며 문장에서 짐작하지 않는다. 실패하지 않은 요청과
 이 분류가 생기기 전에 실패한 요청은 `null`이다.
+
+`worker`는 그 요청을 쥐고 있거나 마지막으로 쥐었던 Worker의 이름이다(Host 운영자가 붙인 이름, 아직 아무도 가져가지 않았으면 `null`). `claim`은 지금까지
+가져간 횟수다.
 
 ## 요청 본문
 
@@ -179,14 +183,19 @@ sha다. 인용한 제목은 커밋 자신의 문장일 뿐 변경 이유에 대�
 
 ### Worker 계약
 
-Worker 전용 엔드포인트는 `Authorization: Bearer` 공유 키로 보호된다(없거나 틀리면 `401`).
+Worker 전용 엔드포인트는 `Authorization: Bearer`로 보내는 그 Worker의 키로 보호된다(없거나 틀리면 `401`).
 
-- Worker는 `POST /inspection-requests/claim-next`로 대기 중인 요청 하나를 가져간다(본문 `{protocolVersion, workerVersion}`).
+- Worker는 `POST /inspection-requests/claim-next`로 대기 중인 요청 하나를 가져간다(본문 `{protocolVersion, workerVersion, repositories, origins}`).
+  `repositories`는 자격증명이 있는 리포(빗금으로 끝나면 그 아래 전부), `origins`는 브라우저로 열 수 있는 앱의 origin이다. Host는 가장 오래된
+  요청부터 보되, 그 요청에 더 맞는 Worker가 살아 있으면(`ReclaimTimeout` 안에 다녀갔으면) 그 Worker에게 남겨 둔다 — 리포에 닿는 것이 브라우저보다
+  앞선다. 더 맞는 Worker가 없으면 먼저 온 쪽이 가져간다. 그래서 아무도 자격증명을 신고하지 않은 비공개 리포는 체크아웃에서 실패한다.
   응답은 항상 `200`이고 `{request, updateRequired, recommendedWorkerVersion}`이다 — 가져갈 것이 없거나 Worker의 프로토콜이
   지원되지 않으면 `request`는 `null`이며 둘은 `updateRequired`로 구별된다. 가져간 요청은 `Running`이 되고,
   `Momos:Host:InspectionClaim:ReclaimTimeout`(기본 20분) 동안 결과도 처리 중 알림(아래 `heartbeat`)도 오지 않으면 다음 `claim-next`가 다시 가져갈 수 있다. 같은 요청은 `Momos:Host:InspectionClaim:MaxClaims`(기본 3)번까지만 가져갈 수 있다 — 그만큼 가져간 뒤에도
   결과 없이 다시 `ReclaimTimeout`이 지나면 `claim-next`가 그 요청을 사유와 함께 `Failed`로 끝낸다(Worker가 계속 멈추는 요청이
   무한히 다시 돌며 검진을 `Running`에 붙잡아 두지 않게).
+- 가져간 요청에 대한 호출은 모두 응답의 `claim` 번호를 `?claim=<번호>`로 되돌려 보낸다(없으면 `400`). 그 번호로 그 Worker가 지금 쥐고 있을 때만
+  받아들이고, 다시 나간 요청이면 `409`다 — 늦게 끝난 Worker가 남의 요청을 끝내지 못한다. `409`를 받은 Worker는 하던 일을 멈춘다.
 - 일을 하는 동안 Worker는 `POST /inspection-requests/{id}/heartbeat`(본문 없음)로 요청이 아직 처리 중임을 알린다(기본 5분마다,
   `Momos:Worker:Pull:HeartbeatInterval`). `Running`인 요청이면 `204`와 함께 가져간 시각이 갱신되어 `ReclaimTimeout`이 그때부터 다시 센다.
   요청이 `Running`이 아니면 `409`, 모르는 요청이면 `404`, Worker 키가 없으면 `401`이다.
@@ -199,12 +208,13 @@ Worker 전용 엔드포인트는 `Authorization: Bearer` 공유 키로 보호된
   성공하면 `201 Created`로 요청이 `Completed`가 된다. 반대로 분석 요청의 id로 검사 결과서를 제출하면 `409`다.
 - 분석이 실패하면 검사와 같은 `POST /inspection-requests/{id}/fail`로 보고한다.
 - 실패 보고의 본문은 `{reason, toolCalls, cause}`이다. `cause`는 위 `failureCause`의 값 중 하나이고, 생략하면 `Unclassified`로 기록된다.
-- 와이어 프로토콜 버전은 **5**다. 프로토콜 4는 모델 제출에 `flows`·`invariants`·`outline`·`coverage`를 필수로
+- 와이어 프로토콜 버전은 **6**이다. 프로토콜 4는 모델 제출에 `flows`·`invariants`·`outline`·`coverage`를 필수로
   더했다 — 그것을 보내지 않는 프로토콜 3 Worker는 분석을 다 마친 뒤 제출에서야 거부되므로, 이 Host는 프로토콜 4
   미만 Worker에게 일을 넘기지 않고 업데이트가 필요하다는 신호(`updateRequired: true`)만 돌려준다. (프로토콜 3은
   `claim-next` 응답에 요청 종류 `kind`를 더했었다.) 프로토콜 5는 `claim-next` 응답의 요청에 `language`(`en`·`ko`,
   분석 요청에서 생략되면 `null`)를 더했다 — Worker는 매뉴얼을 그 언어로 쓴다. 프로토콜 4 Worker는 언제나 영어로 쓰므로
-  이 Host는 프로토콜 5 미만 Worker에게 일을 넘기지 않는다.
+  그때부터 프로토콜 5 미만 Worker에게는 일을 넘기지 않았다. 프로토콜 6은 `claim-next` 본문에 `repositories`·`origins`를, 응답의 요청에 `claim`을 더하고
+  그 뒤의 호출에 `claim`을 요구한다 — 프로토콜 5 Worker는 첫 알림부터 거부되므로 이 Host는 프로토콜 6 미만 Worker에게 일을 넘기지 않는다.
 
 ## 안정성 약속
 

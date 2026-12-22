@@ -52,6 +52,7 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
         ["POST /inspection-requests/{request}/report"] = Callers.Worker,
         ["POST /inspection-requests/{request}/fail"] = Callers.Worker,
         ["POST /analysis-requests/{request}/model"] = Callers.Worker,
+        ["GET /workers"] = Callers.Operator,
         ["POST /integration-clients"] = Callers.Operator,
         ["GET /integration-clients"] = Callers.Operator,
         ["PUT /integration-clients/{client}/projects"] = Callers.Operator,
@@ -201,6 +202,13 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
     [InlineData(RoleKeyHandler.WorkerKey)]
     public async Task TheHostRefusesToStart_WithoutAnOperatorKeyOfItsOwn(string key) =>
         Assert.IsType<OptionsValidationException>(await factory.StartupFailureAsync(("Momos:Host:OperatorAuth:ApiKey", key)));
+
+    [Theory]
+    [InlineData("Momos:Host:WorkerAuth:Keys:test-worker", "")]
+    [InlineData("Momos:Host:WorkerAuth:Keys:another", RoleKeyHandler.WorkerKey)]
+    [InlineData("Momos:Host:WorkerAuth:Keys:not a name", "key")]
+    public async Task TheHostRefusesToStart_WhenItCouldNotTellItsWorkersApart(string setting, string key) =>
+        Assert.Contains("OptionsValidationException: Momos:Host:WorkerAuth:Keys", (await factory.StartupFailureAsync((setting, key))).ToString());
 
     private sealed record Seeded(Guid Project, Guid Request, Guid Checkup);
 

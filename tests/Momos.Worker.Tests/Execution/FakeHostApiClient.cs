@@ -58,23 +58,23 @@ internal sealed class FakeHostApiClient(
             ? throw new InvalidOperationException("boom")
             : Task.FromResult(new ProjectInfo(projectId, "acme", repositoryUrl, DeploymentUrl, "purpose", "vision", "scope"));
 
-    public Task SubmitReportAsync(Guid inspectionRequestId, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         SubmittedReports.Add(new SubmitReportRequest(findings, toolCalls));
         _outcomeReceived.TrySetResult();
         return Task.CompletedTask;
     }
 
-    public Task SubmitModelAsync(Guid analysisRequestId, ProjectModelPayload model, CancellationToken cancellationToken)
+    public Task SubmitModelAsync(ClaimedInspectionRequest request, ProjectModelPayload model, CancellationToken cancellationToken)
     {
-        SubmittedModels.Add((analysisRequestId, model));
+        SubmittedModels.Add((request.Id, model));
         _outcomeReceived.TrySetResult();
         return Task.CompletedTask;
     }
 
-    public Task SubmitFailureAsync(Guid inspectionRequestId, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
-        SubmittedFailures.Add((inspectionRequestId, reason, cause, toolCalls));
+        SubmittedFailures.Add((request.Id, reason, cause, toolCalls));
         _outcomeReceived.TrySetResult();
         return Task.CompletedTask;
     }
@@ -86,11 +86,11 @@ internal sealed class FakeHostApiClient(
 
     public bool HeartbeatAnswer { get; init; } = true;
 
-    public Task<bool> HeartbeatAsync(Guid inspectionRequestId, CancellationToken cancellationToken)
+    public Task<bool> HeartbeatAsync(ClaimedInspectionRequest request, CancellationToken cancellationToken)
     {
         lock (Heartbeats)
         {
-            Heartbeats.Add(inspectionRequestId);
+            Heartbeats.Add(request.Id);
         }
 
         return Task.FromResult(HeartbeatAnswer);

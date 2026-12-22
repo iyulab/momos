@@ -69,12 +69,14 @@ public sealed class MomosHostFactory : WebApplicationFactory<Program>, IAsyncLif
         builder.ConfigureServices(services => services.AddSingleton(TimeProvider));
     }
 
-    private Dictionary<string, string> Settings() => new()
+    /// <summary>The Workers the Host knows, by name.</summary>
+    public Dictionary<string, string> WorkerKeys { get; init; } = new() { [RoleKeyHandler.WorkerName] = RoleKeyHandler.WorkerKey };
+
+    private Dictionary<string, string> Settings() => new(WorkerKeys.Select(w => KeyValuePair.Create($"Momos:Host:WorkerAuth:Keys:{w.Key}", w.Value)))
     {
         ["ConnectionStrings:MomosDb"] = _dbContainer.GetConnectionString(),
         ["Momos:Host:Knowledge:ConnectionString"] = _knowledgeContainer.GetConnectionString(),
         ["Momos:Host:InspectionClaim:ReclaimTimeout"] = InspectionClaimReclaimTimeout.ToString(),
-        ["Momos:Host:WorkerAuth:ApiKey"] = RoleKeyHandler.WorkerKey,
         ["Momos:Host:OperatorAuth:ApiKey"] = RoleKeyHandler.OperatorKey,
     };
 

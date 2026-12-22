@@ -27,7 +27,8 @@ public enum InspectionRequestKind
 }
 
 /// <summary><see cref="Kind"/> defaults to <see cref="InspectionRequestKind.Inspection"/> so a
-/// request built without it reads as the only kind older protocols knew.</summary>
+/// request built without it reads as the only kind older protocols knew. <see cref="Claim"/> goes back with
+/// every call about the request: it is what tells this Worker's hold on it from a later one.</summary>
 public sealed record ClaimedInspectionRequest(
     Guid Id,
     Guid ProjectId,
@@ -37,7 +38,8 @@ public sealed record ClaimedInspectionRequest(
     InspectionRequestStatus Status,
     string? FailureReason,
     InspectionRequestKind Kind = InspectionRequestKind.Inspection,
-    string? Language = null);
+    string? Language = null,
+    int Claim = 0);
 
 public sealed record ProjectInfo(
     Guid Id,
@@ -85,7 +87,8 @@ public enum FailureCause
 
 public sealed record SubmitFailureRequest(string Reason, IReadOnlyList<ToolCallPayload> ToolCalls, FailureCause Cause);
 
-public sealed record ClaimNextRequest(int ProtocolVersion, string WorkerVersion);
+public sealed record ClaimNextRequest(
+    int ProtocolVersion, string WorkerVersion, IReadOnlyList<string> Repositories, IReadOnlyList<string> Origins);
 
 /// <summary>Mirrors Host's ClaimNextResponse wire shape (Momos.Host.Contracts.ClaimNextResponse) —
 /// see ClaimedInspectionRequest's doc comment for why this is a local copy.</summary>

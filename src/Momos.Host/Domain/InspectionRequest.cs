@@ -82,6 +82,11 @@ public sealed class InspectionRequest
     /// <c>InspectionClaimOptions.MaxClaims</c> it is failed instead.</summary>
     public int ClaimCount { get; set; }
 
+    /// <summary>The Worker that holds or last held the request, by the name of its key. Together with
+    /// <see cref="ClaimCount"/> it says whose results count. Null until first claimed, and on requests
+    /// claimed before it was recorded.</summary>
+    public string? ClaimedBy { get; set; }
+
     /// <summary>Every tool call the agent loop made while running this request, regardless of
     /// whether the run ended in an <see cref="InspectionReport"/> or a failure.</summary>
     public ICollection<ToolCall> ToolCalls { get; init; } = new List<ToolCall>();
