@@ -469,7 +469,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains($"'{char.ToUpperInvariant(omitted[0])}{omitted[1..]}' is required", await response.Content.ReadAsStringAsync());
+        Assert.Contains($"'{omitted}'", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

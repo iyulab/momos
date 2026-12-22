@@ -61,11 +61,6 @@ public static class IntegrationClientEndpoints
         app.MapPut("/integration-clients/{id:guid}/projects", async (
             Guid id, SetIntegrationClientProjectsRequest request, MomosDbContext db, CancellationToken cancellationToken) =>
         {
-            if (request.ProjectIds is null)
-            {
-                return Invalid("projectIds", "ProjectIds is required. Send an empty list to withdraw every project.");
-            }
-
             var client = await db.IntegrationClients.Include(c => c.Projects).SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
             if (client is null)
             {

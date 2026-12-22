@@ -76,19 +76,16 @@ public sealed record SubmitProjectModelRequest(
     ModelCoverageDto Coverage,
     IReadOnlyList<SubmittedClaim> Claims)
 {
-    /// <summary>JSON binding leaves an omitted list as null despite its non-nullable type; name
-    /// every such gap (and a missing base commit) so the submission is rejected as a 400 instead
-    /// of failing while it is mapped.</summary>
+    /// <summary>Names what was left out and the serializer cannot see (<see cref="RequiredBodyFields"/> holds the
+    /// rest): the enums, which are nullable so that a missing one is not read as its first value, and a blank commit.</summary>
     public IReadOnlyList<string> MissingFields()
     {
         var missing = new List<string>();
-        void Require(string name, object? value, bool isList = true)
+        void Require(string name, object? value)
         {
             if (value is null)
             {
-                missing.Add(isList
-                    ? $"'{name}' is required (send an empty list when there is nothing to report)."
-                    : $"'{name}' is required.");
+                missing.Add($"'{name}' is required.");
             }
         }
 
@@ -97,80 +94,19 @@ public sealed record SubmitProjectModelRequest(
             missing.Add($"'{nameof(BaseCommit)}' is required.");
         }
 
-        Require(nameof(Components), Components);
-        Require(nameof(Relations), Relations);
-        Require(nameof(Patterns), Patterns);
-        Require(nameof(Decisions), Decisions);
-        Require(nameof(Intents), Intents);
-        Require(nameof(Flows), Flows);
-        Require(nameof(Invariants), Invariants);
-        Require(nameof(Outline), Outline);
-        Require(nameof(Coverage), Coverage, isList: false);
-        Require(nameof(Claims), Claims);
-        if (missing.Count > 0)
-        {
-            return missing;
-        }
-
-        foreach (var c in Components)
-        {
-            Require($"Components['{c.Id}'].Claims", c.Claims);
-        }
-
-        foreach (var r in Relations)
-        {
-            Require($"Relations['{r.From}'->'{r.To}'].Claims", r.Claims);
-        }
-
-        foreach (var p in Patterns)
-        {
-            Require($"Patterns['{p.Id}'].AppliesTo", p.AppliesTo);
-            Require($"Patterns['{p.Id}'].Claims", p.Claims);
-        }
-
-        foreach (var d in Decisions)
-        {
-            Require($"Decisions['{d.Id}'].Alternatives", d.Alternatives);
-            Require($"Decisions['{d.Id}'].Claims", d.Claims);
-        }
-
-        foreach (var i in Intents)
-        {
-            Require($"Intents['{i.Id}'].Claims", i.Claims);
-        }
-
-        foreach (var f in Flows)
-        {
-            Require($"Flows['{f.Id}'].Steps", f.Steps);
-            Require($"Flows['{f.Id}'].Claims", f.Claims);
-        }
-
-        foreach (var i in Invariants)
-        {
-            Require($"Invariants['{i.Id}'].AppliesTo", i.AppliesTo);
-            Require($"Invariants['{i.Id}'].Claims", i.Claims);
-        }
-
         foreach (var s in Outline)
         {
-            Require($"Outline['{s.Id}'].OwnerSummaryClaims", s.OwnerSummaryClaims);
-            Require($"Outline['{s.Id}'].Blocks", s.Blocks);
-            for (var n = 0; n < (s.Blocks?.Count ?? 0); n++)
+            for (var n = 0; n < s.Blocks.Count; n++)
             {
-                Require($"Outline['{s.Id}'].Blocks[{n + 1}].Kind", s.Blocks![n].Kind, isList: false);
+                Require($"Outline['{s.Id}'].Blocks[{n + 1}].Kind", s.Blocks[n].Kind);
             }
         }
 
-        Require("Coverage.Analyzed", Coverage.Analyzed);
-        Require("Coverage.NotAnalyzed", Coverage.NotAnalyzed);
-        Require("Coverage.Rejected", Coverage.Rejected);
-
         foreach (var c in Claims)
         {
-            Require($"Claims['{c.Key}'].Tier", c.Tier, isList: false);
-            Require($"Claims['{c.Key}'].Confidence", c.Confidence, isList: false);
-            Require($"Claims['{c.Key}'].Evidence", c.Evidence);
-            Require($"Claims['{c.Key}'].Origin", c.Origin, isList: false);
+            Require($"Claims['{c.Key}'].Tier", c.Tier);
+            Require($"Claims['{c.Key}'].Confidence", c.Confidence);
+            Require($"Claims['{c.Key}'].Origin", c.Origin);
         }
 
         return missing;

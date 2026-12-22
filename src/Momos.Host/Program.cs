@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Momos.Host.Contracts;
 using Momos.Host.Data;
 using Momos.Host.Domain;
 using Momos.Host.Endpoints;
@@ -20,7 +21,12 @@ builder.Services.AddSingleton(TimeProvider.System);
 // HostApiClient carries the matching converter on its own JsonSerializerOptions
 // (separate deployable with no shared serialization config between the two).
 builder.Services.ConfigureHttpJsonOptions(options =>
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    RequiredBodyFields.Hold(options.SerializerOptions);
+});
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+builder.Services.AddExceptionHandler<UnreadableRequestHandler>();
 builder.Services.AddDbContext<MomosDbContext>(options =>
     options.UseNpgsql(ConnectionPoolDefaults.WithMaximumPoolSize(
         builder.Configuration.GetConnectionString("MomosDb")
@@ -77,6 +83,7 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
     KnownIPNetworks = { },
     KnownProxies = { },
 });
+app.UseExceptionHandler();
 app.UseHttpsRedirection();
 // Refusals carry no body of their own; this gives them the problem document every other error has.
 app.UseStatusCodePages();

@@ -28,6 +28,30 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
         return envelope!.Request!;
     }
 
+    /// <summary>A body without a field its contract requires is the caller's mistake, whatever the endpoint.</summary>
+    [Theory]
+    [InlineData("report", "{}")]
+    [InlineData("report", """{"findings":null,"toolCalls":[]}""")]
+    [InlineData("report", """{"findings":[{"category":"FunctionalDefect","description":"d"}],"toolCalls":[]}""")]
+    [InlineData("fail", """{"reason":"broken"}""")]
+    [InlineData("model", "{}")]
+    public async Task ABodyWithoutARequiredField_IsRefused_NotAServerError(string end, string body)
+    {
+        var project = await (await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "p", "v", "s"))).Content.ReadFromJsonAsync<ProjectResponse>();
+        var request = await (await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null)))
+            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        while ((await ClaimNextAsync()).Id != request!.Id)
+        {
+        }
+
+        var path = end == "model" ? $"/analysis-requests/{request.Id}/model" : $"/inspection-requests/{request.Id}/{end}";
+        using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+        var response = await _client.PostAsync(path, content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("The request could not be read.", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task Get_BeforeAReportExists_Returns404()
     {
