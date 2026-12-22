@@ -77,10 +77,9 @@ public static class InspectionRequestEndpoints
             var recommendedHint = claimRequest.WorkerVersion == compat.RecommendedWorkerVersion ? null : compat.RecommendedWorkerVersion;
 
             // A request is eligible when it's Pending, or when it's Running but was claimed
-            // before the reclaim cutoff — its worker is presumed gone. There's no heartbeat to
-            // tell "still running, just slow" from "dead" (see InspectionClaimOptions), so this
-            // cutoff is the only signal; a request reclaimed too early can end up running twice,
-            // but report/fail's Running-only guard stops the loser from corrupting the result.
+            // or last renewed by a heartbeat before the reclaim cutoff — its worker is presumed gone.
+            // A request reclaimed too early can end up running twice, but report/fail's
+            // Running-only guard stops the loser from corrupting the result.
             var reclaimCutoff = timeProvider.GetUtcNow() - claimOptions.Value.ReclaimTimeout;
             var maxClaims = claimOptions.Value.MaxClaims;
 

@@ -12,14 +12,5 @@ public class AnalysisOptionsTests
     }
 
     [Fact]
-    public void TheDefaultDuration_LeavesTheHostsDefaultReclaimLease_AQuarterHour()
-    {
-        // The Host default is duplicated here on purpose: the two processes cannot read each other's
-        // settings, and this test is where drifting apart shows up.
-        var hostReclaimDefault = TimeSpan.FromMinutes(60);
-        Assert.True(new AnalysisOptions().MaxDuration + TimeSpan.FromMinutes(15) <= hostReclaimDefault);
-    }
-
-    [Fact]
     public void TheDefaults_AreValid() => Assert.True(AnalysisOptions.IsValid(new AnalysisOptions()));
 }

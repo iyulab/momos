@@ -10,7 +10,8 @@ public sealed class PullExecutionOptions
     /// <summary>
     /// How often a Worker tells Host it is still running the request it claimed, which keeps Host
     /// from reclaiming a slow but live run after <c>Momos:Host:InspectionClaim:ReclaimTimeout</c>.
-    /// Zero turns it off. Keep it well below that timeout (five minutes against an hour by default).
+    /// Zero turns it off. Keep it well below that timeout (five minutes against twenty by default):
+    /// with heartbeats off or rare, a run longer than the timeout is handed to another Worker.
     /// </summary>
     public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromMinutes(5);
 

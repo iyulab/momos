@@ -7,18 +7,15 @@ public sealed class InspectionClaimOptions
     /// <summary>
     /// How long a claimed (<see cref="Momos.Host.Domain.InspectionRequestStatus.Running"/>)
     /// inspection request is left alone before claim-next treats its worker as gone and
-    /// reclaims it. The longest request is an analysis, which the Worker bounds at 45 minutes
-    /// (<c>Momos:Worker:Analysis:MaxDuration</c>), so the default is that plus a quarter hour of
-    /// slack: a legitimately slow run isn't reclaimed out from under its worker. The Host cannot
-    /// read the Worker's setting, so keep the two apart by configuration. A reclaimed-too-early
-    /// request can still run twice, but the report/fail endpoints' Running-only guard stops the
-    /// loser from corrupting the result, so the cost of guessing wrong here is wasted work, not
-    /// a bad finding. A Worker that renews its claim with the heartbeat route (every five minutes
-    /// by default) keeps a long run from being reclaimed at all; this timeout then only has to
-    /// outlast a few missed heartbeats, not the longest run, and can be lowered. Sized before
-    /// long-run measurements exist; recalibrate after the next one.
+    /// reclaims it. A Worker renews its claim with the heartbeat route while it works (every five
+    /// minutes by default), so this only has to outlast a few missed heartbeats, not the longest
+    /// run; the default allows three. The Host cannot read the Worker's setting: a Worker with a
+    /// longer <c>Momos:Worker:Pull:HeartbeatInterval</c>, or with heartbeats turned off, needs a
+    /// longer timeout here. A request reclaimed too early can run twice, but the report/fail
+    /// endpoints' Running-only guard stops the loser from corrupting the result, so the cost is
+    /// wasted work, not a bad finding.
     /// </summary>
-    public TimeSpan ReclaimTimeout { get; set; } = TimeSpan.FromMinutes(60);
+    public TimeSpan ReclaimTimeout { get; set; } = TimeSpan.FromMinutes(20);
 
     /// <summary>
     /// How many times one request may be handed to a Worker. A request whose Worker stops each

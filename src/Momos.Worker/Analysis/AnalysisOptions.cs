@@ -59,10 +59,8 @@ public sealed class AnalysisOptions
     /// <summary>
     /// Wall-clock time the passes may take. The default is 2 minutes for the clone and deterministic
     /// extraction, 3 for the overview and 5 for each of the default 8 chapters — sized from measured
-    /// chapter passes, to be recalibrated by the next measurement. Keep it a quarter hour or more
-    /// below the Host's <c>Momos:Host:InspectionClaim:ReclaimTimeout</c> (60 minutes by default): the
-    /// Host treats a request running longer than that as abandoned and hands it to another Worker.
-    /// The Worker cannot read the Host's setting, so the two are kept apart by configuration.
+    /// chapter passes, to be recalibrated by the next measurement. It is independent of how long the
+    /// Host waits before it gives a request to another Worker: heartbeats keep a long run claimed.
     /// </summary>
     public TimeSpan MaxDuration { get; set; } = TimeSpan.FromMinutes(45);
 

@@ -70,10 +70,10 @@ public sealed class InspectionRequest
     public FailureCause? FailureCause { get; set; }
 
     /// <summary>
-    /// When claim-next last transitioned this request to <see cref="InspectionRequestStatus.Running"/>.
-    /// Null until first claimed. Used to reclaim a request whose worker went away mid-run (no
-    /// heartbeat exists to signal "still alive but slow" vs. "dead" — see claim-next's
-    /// ReclaimTimeout) — not a general last-activity timestamp.
+    /// When claim-next last transitioned this request to <see cref="InspectionRequestStatus.Running"/>,
+    /// or when the Worker last renewed that claim with a heartbeat. Null until first claimed. Used to
+    /// reclaim a request whose worker went away mid-run (see claim-next's ReclaimTimeout) — not a
+    /// general last-activity timestamp.
     /// </summary>
     public DateTimeOffset? ClaimedAt { get; set; }
 
