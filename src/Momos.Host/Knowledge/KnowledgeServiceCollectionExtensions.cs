@@ -17,7 +17,7 @@ public static class KnowledgeServiceCollectionExtensions
             var options = sp.GetRequiredService<IOptions<KnowledgeOptions>>().Value;
 
             var builder = FluxIndexContext.CreateBuilder()
-                .UsePostgreSQL(ConnectionPoolDefaults.WithMaximumPoolSize(options.ConnectionString, ConnectionPoolDefaults.KnowledgeMaximumPoolSize))
+                .UsePostgreSQL(ConnectionPoolDefaults.WithMaximumPoolSize(options.ConnectionString))
                 .ConfigureServices(s =>
                 {
                     // FluxIndex's own warnings (a vector size mismatch, a resolved embedder that is
@@ -57,10 +57,6 @@ public static class KnowledgeServiceCollectionExtensions
 
             builder.Options.GraphStore.AutoMigrate = false;
             builder.Options.SemanticCache.AutoMigrate = false;
-            // TODO(upstream: FluxIndex runs CREATE EXTENSION even when pgvector is installed): where
-            // the server refuses that statement, switching its migration off is the only way in. The
-            // keyword tables follow the same switch.
-            builder.Options.VectorStore.EnableAutoMigration = options.ProvisionSchema;
 
             return builder.AddPostgreSQLStorage().Build();
         });
@@ -84,35 +80,16 @@ public interface IKnowledgeIndex
 
 public sealed record KnowledgeSearchHit(string Content, double Score);
 
+// The context is shared by every request and by the model projection service, which call in parallel.
 internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnowledgeIndex
 {
-    // The context is shared by every request and by the model projection service, which call in
-    // parallel. Searches overlap freely; writes go one at a time.
-    // TODO(upstream: FluxIndex nested connections while writing): indexing holds one connection of
-    // the keyword pool and rents a second from the same pool, so as many overlapping writers as the
-    // pool has connections wait for each other until the rent times out. With one writer, two
-    // connections are always enough (ConnectionPoolDefaults.KnowledgeMaximumPoolSize).
-    // TODO(upstream: FluxIndex concurrent identity table creation): the first write or search on a
-    // new database creates the embedding-identity table the same way, so searches take the gate too
-    // until one write or search has completed.
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private volatile bool _identityTableExists;
-
     public Task IndexAsync(string content, string documentId, Dictionary<string, object> metadata, CancellationToken cancellationToken) =>
-        ThroughTheGateAsync(
-            async () =>
-            {
-                await context.Indexer.IndexDocumentAsync(content, documentId, metadata, cancellationToken);
-                return true;
-            },
-            createsTheTable: true, cancellationToken);
+        context.Indexer.IndexDocumentAsync(content, documentId, metadata, cancellationToken);
 
     // DeleteByDocumentIdAsync removes the vector chunks and the keyword postings together; its
     // bool result only says whether anything existed, which callers don't need.
     public Task DeleteAsync(string documentId, CancellationToken cancellationToken) =>
-        ThroughTheGateAsync(
-            () => context.Indexer.DeleteByDocumentIdAsync(documentId, cancellationToken),
-            createsTheTable: false, cancellationToken);
+        context.Indexer.DeleteByDocumentIdAsync(documentId, cancellationToken);
 
     public async Task<IReadOnlyList<KnowledgeSearchHit>> SearchAsync(string query, Dictionary<string, object> filter, int maxResults, CancellationToken cancellationToken)
     {
@@ -122,34 +99,10 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
         // semantically meaningful and can miss an exact-term match entirely. HybridSearchAsync's
         // keyword leg is unaffected by embedding quality, so it catches what pure vector search
         // would drop while still counting toward relevance when a real embedding IS configured.
-        var results = await ReadAsync(
-            () => context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, cancellationToken),
-            cancellationToken);
+        var results = await context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, cancellationToken);
         return results
             .OrderByDescending(r => r.Score)
             .Select(r => new KnowledgeSearchHit(r.DocumentChunk.Content, r.Score))
             .ToList();
-    }
-
-    private Task<T> ReadAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
-        _identityTableExists ? action() : ThroughTheGateAsync(action, createsTheTable: true, cancellationToken);
-
-    private async Task<T> ThroughTheGateAsync<T>(Func<Task<T>> action, bool createsTheTable, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            var result = await action();
-            if (createsTheTable)
-            {
-                _identityTableExists = true;
-            }
-
-            return result;
-        }
-        finally
-        {
-            _gate.Release();
-        }
     }
 }

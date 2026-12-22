@@ -28,7 +28,7 @@ public sealed class FluxIndexKnowledgeIndexTests(MomosHostFactory factory) : ICl
 
         Assert.NotEmpty(await index.SearchAsync("Vermilionwidget", filter, 20, CancellationToken.None));
 
-        // More overlapping writers than either pool has connections: a writer that waits for a second
+        // More overlapping writers than the pool has connections: a writer that waits for a second
         // connection while it holds one would leave the rest waiting until the pool times out.
         await Task.WhenAll(Enumerable.Range(0, 60).Select(i => Task.Run(async () =>
         {
@@ -38,8 +38,8 @@ public sealed class FluxIndexKnowledgeIndexTests(MomosHostFactory factory) : ICl
         })));
 
         // Idle connections stay in their pools, so what is open now is the most that was in use.
-        // Counted at the server: the index opens more than one pool from one connection string,
-        // and a ceiling on each says nothing about their sum.
+        // Counted at the server: were the index to open more than one pool from one connection
+        // string, a ceiling on each would say nothing about their sum.
         var options = factory.Services.GetRequiredService<IOptions<KnowledgeOptions>>().Value;
         await using var connection = new NpgsqlConnection(options.ConnectionString);
         await connection.OpenAsync();
