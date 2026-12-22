@@ -6,12 +6,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="IronHive.Agent" Version="0.99.0" />
-    <PackageVersion Include="IronHive.Extensions.AI" Version="0.86.1" />
-    <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.86.1" />
-    <PackageVersion Include="FluxIndex.SDK" Version="0.113.0" />
-    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.113.0" />
-    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.113.0" />
+    <PackageVersion Include="IronHive.Agent" Version="0.100.0" />
+    <PackageVersion Include="IronHive.Extensions.AI" Version="0.87.0" />
+    <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.87.0" />
+    <PackageVersion Include="FluxIndex.SDK" Version="0.114.0" />
+    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.114.0" />
+    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.114.0" />
     <PackageVersion Include="CodeBeaker.Commands" Version="0.4.0" />
     <PackageVersion Include="CodeBeaker.Core" Version="0.4.0" />
     <PackageVersion Include="CodeBeaker.Runtimes" Version="0.4.0" />
@@ -33,9 +33,6 @@
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="YEnclave.Client" Version="0.2.0" />
-    <!-- Not referenced directly: raises the version other packages bring in above a known vulnerability
-         (GHSA-r5w3-c3gf-w53h). Remove once they ask for 18.1.2 or later themselves. -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
