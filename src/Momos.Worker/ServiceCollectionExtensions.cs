@@ -73,9 +73,15 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<IManualSynthesizer, ManualSynthesizer>();
         services.AddSingleton<IProjectAnalyzer, ProjectAnalyzer>();
 
-        // The cheap axes first.
-        services.AddSingleton<IQualityAxis, LargeFilesAxis>();
-        services.AddSingleton<IQualityAxis, SecretsAxis>();
+        // The cheap ones first: the time limit takes the last ones.
+        services.AddSingleton<IQualityCheck, LargeFilesAxis>();
+        services.AddSingleton<IQualityCheck, SecretsAxis>();
+        services.AddSingleton<IQualityCheck, DotNetCheck>();
+        services
+            .AddOptions<StaticQualityOptions>()
+            .Bind(configuration.GetSection(StaticQualityOptions.SectionName))
+            .Validate(o => o.MaxDuration > TimeSpan.Zero && o.MaxDuration < TimeSpan.FromDays(1), $"{StaticQualityOptions.SectionName}:{nameof(StaticQualityOptions.MaxDuration)} must be longer than zero and shorter than a day")
+            .ValidateOnStart();
         services.AddSingleton<IStaticQualityExam, StaticQualityExam>();
         services
             .AddOptions<GitCredentialOptions>()

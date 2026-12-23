@@ -49,6 +49,11 @@ public sealed partial record SubmitExamResultsRequest(
                 errors.Add($"{r.AxisKey}: {(r.Verdict == ExamVerdict.NotExamined ? "an axis that was not examined needs a reason." : "a verdict needs evidence.")}");
             }
 
+            if (r.Verdict == ExamVerdict.Normal && r.Reason is not null)
+            {
+                errors.Add($"{r.AxisKey}: an axis with something left unread is not normal.");
+            }
+
             if (r.Verdict is ExamVerdict.Watch or ExamVerdict.Abnormal ? r.Count < 1 : r.Count != 0)
             {
                 errors.Add($"{r.AxisKey}: count {r.Count} does not go with the verdict {r.Verdict}.");

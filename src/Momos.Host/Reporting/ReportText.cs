@@ -92,6 +92,9 @@ internal sealed record ReportText
     public required string ReasonLabel { get; init; }
     public required string ModelVersionLabel { get; init; }
     public required string CommitLabel { get; init; }
+    /// <summary>Beside a verdict that rests on part of the repository only.</summary>
+    public required Func<string, string> NotAllRead { get; init; }
+
     public required string NoModel { get; init; }
     public required string NoCoverage { get; init; }
     public required string AnalyzedHeading { get; init; }
@@ -127,6 +130,15 @@ internal sealed record ReportText
         (new Regex(@"the scanner did not finish", RegexOptions.CultureInvariant), "스캐너가 끝나지 않았다"),
         (new Regex(@"the scanner's answer could not be read", RegexOptions.CultureInvariant), "스캐너의 답을 읽지 못했다"),
         (new Regex(@"the files of the commit could not be listed", RegexOptions.CultureInvariant), "커밋의 파일 목록을 얻지 못했다"),
+        (new Regex(@"the time limit of the exam was reached", RegexOptions.CultureInvariant), "검사의 시간 상한에 이르렀다"),
+        (new Regex(@"the check gave no verdict", RegexOptions.CultureInvariant), "검사가 판정을 내지 않았다"),
+        (new Regex(@"the repository has no \.NET solution or project", RegexOptions.CultureInvariant), "리포에 .NET 솔루션이나 프로젝트가 없다"),
+        (new Regex(@"the \.NET SDK the repository asks for could not be had", RegexOptions.CultureInvariant), "리포가 요구하는 .NET SDK를 구하지 못했다"),
+        (new Regex(@"the packages could not be restored", RegexOptions.CultureInvariant), "패키지를 복원하지 못했다"),
+        (new Regex(@"the package report could not be read", RegexOptions.CultureInvariant), "패키지 보고를 읽지 못했다"),
+        (new Regex(@"the build did not finish", RegexOptions.CultureInvariant), "빌드가 끝나지 않았다"),
+        (new Regex(@"nuget\.org is not among the package sources, and it is where the answer comes from", RegexOptions.CultureInvariant), "패키지 소스에 답의 출처인 nuget.org가 없다"),
+        (new Regex(@"only the first (\d+) of (\d+) solutions and projects were read", RegexOptions.CultureInvariant), "솔루션과 프로젝트 $2개 가운데 처음 $1개만 읽었다"),
         (new Regex(@"the check failed \((\w+)\)", RegexOptions.CultureInvariant), "검사가 실패했다($1)"),
         (new Regex(@"\bpartial — ", RegexOptions.CultureInvariant), "일부만 작성 — "),
     ];
@@ -179,6 +191,7 @@ internal sealed record ReportText
         VerdictsHeading = "Verdicts",
         AxisColumn = "Axis",
         VerdictColumn = "Verdict",
+        NotAllRead = reason => $"not everything was read: {reason}",
         RuleColumn = "Rule",
         Verdict = v => v switch
         {
@@ -257,6 +270,7 @@ internal sealed record ReportText
         VerdictsHeading = "판정",
         AxisColumn = "축",
         VerdictColumn = "판정",
+        NotAllRead = reason => $"일부는 읽지 못했다: {reason}",
         RuleColumn = "기준",
         Verdict = v => v switch
         {

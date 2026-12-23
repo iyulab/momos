@@ -1,0 +1,245 @@
+using System.Text.Json;
+using Momos.Worker.Execution;
+using Momos.Worker.Quality;
+using Momos.Worker.Tests.Execution;
+
+namespace Momos.Worker.Tests.Quality;
+
+public sealed class DotNetCheckTests
+{
+    private const string NuGet = "https://api.nuget.org/v3/index.json";
+
+    /// <summary>What the sandbox answers; the shapes are those of the real SDK.</summary>
+    private sealed class Sandbox
+    {
+        public string[] Files { get; init; } = ["App.slnx", "src/App/App.csproj"];
+        public bool HasSdk { get; init; } = true;
+        public bool SdkCanBeFetched { get; init; } = true;
+        public Func<string, bool> Restores { get; init; } = _ => true;
+        public string Vulnerable { get; init; } = Report();
+        public string Deprecated { get; init; } = Report();
+        public bool Builds { get; init; } = true;
+        public string Log { get; init; } = "";
+        public List<ExecutionCommand> Commands { get; } = [];
+        private bool _installed;
+
+        public async Task<Dictionary<string, AxisOutcome>> ExamineAsync()
+        {
+            var runtime = new FakeExecutionRuntimeProvider { Respond = Answer };
+            var outcomes = new Dictionary<string, AxisOutcome>();
+            await new DotNetCheck(runtime).ExamineAsync(new("s"), outcomes.Add, CancellationToken.None);
+            return outcomes;
+        }
+
+        private ExecutionCommandResult Answer(ExecutionCommand command)
+        {
+            Commands.Add(command);
+            if (command.Name == "git")
+            {
+                return command.Args[0] == "rev-parse" ? Ok("/work/repo\n")
+                    : Ok(string.Concat(Files.Where(f => f.Contains(".sln", StringComparison.Ordinal) == (command.Args[0] == "grep")).Select(f => f + "\0")));
+            }
+
+            // sh -c <script> sh <directory> <dotnet's arguments>
+            var args = command.Args.Skip(4).ToList();
+            return args switch
+            {
+                ["--version"] => HasSdk || (_installed && command.Args[1].Contains("export DOTNET_ROOT=")) ? Ok("11.0.101\n") : new(false, "", "The command could not be loaded\n\nRequested SDK version: 10.0.100\nglobal.json file: x", 1),
+                ["10.0.100"] => (_installed = SdkCanBeFetched) ? Ok() : Failed,
+                ["restore", var file, ..] => Restores(file) ? Ok() : Failed,
+                ["list", _, _, "--vulnerable", ..] => Ok(Vulnerable),
+                ["list", _, _, "--deprecated", ..] => Ok(Deprecated),
+                ["list", _, _, "--outdated", ..] => Ok(Report(Package("A.Pack", "1.0.0"), Package("a.pack", "1.0.0"))),
+                ["build", ..] => Builds ? Ok() : Failed,
+                _ => Ok(Log),
+            };
+        }
+
+        private static ExecutionCommandResult Ok(string output = "") => new(true, output, null, 1);
+
+        private static ExecutionCommandResult Failed => new(false, null, "no", 1);
+    }
+
+    private static object Package(string id, string version, params (string Severity, string Url)[] advisories) =>
+        new { id, requestedVersion = version, resolvedVersion = version, vulnerabilities = advisories.Select(a => new { severity = a.Severity, advisoryurl = a.Url }) };
+
+    private static string Report(params object[] packages) => Report(NuGet, packages, []);
+
+    private static string Report(string source, object[] packages, object[] transitive) => JsonSerializer.Serialize(new
+    {
+        version = 1,
+        sources = new[] { source },
+        projects = new object[]
+        {
+            new { path = "/work/repo/src/Clean/Clean.csproj" },
+            new
+            {
+                path = "/work/repo/src/App/App.csproj",
+                frameworks = new[] { "net10.0", "net8.0" }.Select(framework => new { framework, topLevelPackages = packages, transitivePackages = transitive }),
+            },
+        },
+    });
+
+    [Fact]
+    public async Task ACleanRepository_IsNormal()
+    {
+        var sandbox = new Sandbox();
+        var outcomes = await sandbox.ExamineAsync();
+
+        Assert.All(outcomes.Values, o => Assert.Equal((ExamVerdict.Normal, 0, null), (o.Verdict, o.Count, o.Reason)));
+        Assert.Equal(["dependencies.vulnerable", "dependencies.deprecated", "build"], outcomes.Keys);
+        Assert.Equal("dotnet build App.slnx --no-restore -nologo -tl:off", Assert.Single(outcomes["build"].Evidence).Command);
+        Assert.Contains(new ExamMeasurementPayload("packages-behind-latest", "1"), outcomes["build"].Measurements);
+        // The SDK looks for global.json from the working directory up.
+        Assert.All(sandbox.Commands.Where(c => c.Args.Contains("App.slnx")), c => Assert.Equal("/work/repo/", c.Args[3]));
+    }
+
+    [Fact]
+    public async Task TheSdkARepositoryPins_IsFetched_AndUsedForItsCommands()
+    {
+        var sandbox = new Sandbox { HasSdk = false };
+        var outcomes = await sandbox.ExamineAsync();
+
+        Assert.Equal(ExamVerdict.Normal, outcomes["build"].Verdict);
+        Assert.All(sandbox.Commands.Where(c => c.Args.Contains("App.slnx")), c => Assert.Contains("export DOTNET_ROOT=", c.Args[1], StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task OnePackage_IsOneFollowUp_AtTheProjectsThatUseIt()
+    {
+        var outcome = (await new Sandbox
+        {
+            Vulnerable = Report(
+                NuGet,
+                [Package("Old.Json", "8.0.0", ("Moderate", "https://example.org/1"), ("Critical", "https://example.org/2"))],
+                [Package("Deep.Pack", "1.0.0", ("Low", "https://example.org/3"))]),
+        }.ExamineAsync())["dependencies.vulnerable"];
+
+        Assert.Equal((ExamVerdict.Abnormal, 2), (outcome.Verdict, outcome.Count));
+        Assert.Equal([("Old.Json", FollowUpSeverity.Critical), ("Deep.Pack", FollowUpSeverity.Minor)], outcome.FollowUps.Select(f => (f.RuleId, f.Severity)));
+        Assert.Equal("Moderate: https://example.org/1; Critical: https://example.org/2", outcome.FollowUps[0].Statement);
+        Assert.Equal(new FollowUpLocationPayload("src/App/App.csproj", Note: "8.0.0"), Assert.Single(outcome.FollowUps[0].Locations));
+        Assert.Equal("1.0.0 (transitive)", Assert.Single(outcome.FollowUps[1].Locations).Note);
+        Assert.Equal("Moderate Critical Old.Json 8.0.0\nLow Deep.Pack 1.0.0", Assert.Single(outcome.Evidence).Excerpt);
+    }
+
+    [Fact]
+    public async Task AVulnerabilityOfModerateSeverity_IsSomethingToWatch() => Assert.Equal(
+        ExamVerdict.Watch,
+        (await new Sandbox { Vulnerable = Report(Package("Old.Json", "8.0.0", ("Moderate", "u"))) }.ExamineAsync())["dependencies.vulnerable"].Verdict);
+
+    [Fact]
+    public async Task ADeprecatedPackage_IsSomethingToWatch_AndNamesItsAlternative()
+    {
+        var outcome = (await new Sandbox
+        {
+            Deprecated = Report(new { id = "Old.Db", resolvedVersion = "2.0.0", deprecationReasons = new[] { "Legacy" }, alternativePackage = new { id = "New.Db", versionRange = ">= 0.0.0" } }),
+        }.ExamineAsync())["dependencies.deprecated"];
+
+        Assert.Equal(ExamVerdict.Watch, outcome.Verdict);
+        Assert.Equal("Legacy; Alternative: New.Db", Assert.Single(outcome.FollowUps).Statement);
+    }
+
+    [Theory]
+    [InlineData("""{"version":1,"problems":[{"text":"Restore failed.","level":"error"}]}""")]
+    [InlineData("""{"version":1,"sources":[],"projects":[{"path":"/wo""")]
+    [InlineData("""{"projects":[{"path":"a","frameworks":[{"topLevelPackages":[{"id":"x"}]}]}]}""")]
+    [InlineData("[]")]
+    [InlineData("")]
+    public async Task APackageReportThatCannotBeRead_IsNoCleanOne(string report)
+    {
+        var outcomes = await new Sandbox { Vulnerable = report }.ExamineAsync();
+
+        Assert.Equal((ExamVerdict.NotExamined, "the package report could not be read"), (outcomes["dependencies.vulnerable"].Verdict, outcomes["dependencies.vulnerable"].Reason));
+        Assert.Equal(ExamVerdict.Normal, outcomes["build"].Verdict);
+    }
+
+    [Fact]
+    public async Task ASourceThatKnowsNoVulnerabilities_IsNoCleanAnswer()
+    {
+        var outcome = (await new Sandbox { Vulnerable = Report("https://feed.example/nuget.org", [], []) }.ExamineAsync())["dependencies.vulnerable"];
+
+        Assert.Equal(ExamVerdict.NotExamined, outcome.Verdict);
+        Assert.StartsWith("nuget.org is not among", outcome.Reason, StringComparison.Ordinal);
+    }
+
+    private const string Warnings = """
+        /work/repo/src/App/C.cs(1,23): warning CS0169: The field 'C._a[0]' is never used [/work/repo/src/App/App.csproj::TargetFramework=net10.0]
+        /work/repo/src/App/C.cs(1,23): warning CS0169: The field 'C._a[0]' is never used [/work/repo/src/App/App.csproj::TargetFramework=net8.0]
+        /work/repo/src/App/Data (old).cs(7,5): warning CA2100: Review the query [/work/repo/src/App/App.csproj]
+        /work/repo/src/App/obj/Debug/net10.0/G.g.cs(3,1): warning CS0169: The field 'G.b' is never used [/work/repo/src/App/App.csproj]
+        /work/repo/src/App/App.csproj : warning NU1510: PackageReference X will not be pruned.
+        """;
+
+    [Fact]
+    public async Task WarningsOfOneRule_AreOneFollowUp()
+    {
+        var outcome = (await new Sandbox { Log = Warnings }.ExamineAsync())["build"];
+
+        Assert.Equal((ExamVerdict.Watch, 4), (outcome.Verdict, outcome.Count));
+        Assert.Equal("0 errors, 4 warnings\n1 CA2100\n2 CS0169\n1 NU1510", Assert.Single(outcome.Evidence).Excerpt);
+        Assert.Equal([("CA2100", FollowUpSeverity.Major), ("CS0169", FollowUpSeverity.Minor), ("NU1510", FollowUpSeverity.Minor)], outcome.FollowUps.Select(f => (f.RuleId, f.Severity)));
+        Assert.Equal(new("src/App/Data (old).cs", 7, 7), Assert.Single(outcome.FollowUps[0].Locations));
+        // A generated file is no place to fix anything.
+        Assert.Equal([new("src/App/C.cs", 1, 1), new("src/App/App.csproj")], outcome.FollowUps[1].Locations);
+        Assert.Equal("The field 'C._a[0]' is never used", outcome.FollowUps[1].Statement);
+    }
+
+    [Fact]
+    public async Task ACompilerError_IsAbnormal()
+    {
+        var outcome = (await new Sandbox { Builds = false, Log = Warnings + "\n/work/repo/src/App/a.fs(5,15): error FS0001: This expression was expected to have type 'int' [/work/repo/src/App/App.fsproj]" }.ExamineAsync())["build"];
+
+        Assert.Equal((ExamVerdict.Abnormal, 5), (outcome.Verdict, outcome.Count));
+        Assert.Equal(("FS0001", FollowUpSeverity.Major), (outcome.FollowUps[1].RuleId, outcome.FollowUps[1].Severity));
+    }
+
+    [Fact]
+    public async Task ABuildThatFailsAroundTheCompiler_IsNotExamined()
+    {
+        var log = "/sdk/Sdk.targets(10,5): error NETSDK1147: To build this project, the following workloads must be installed: android [/work/repo/src/App/App.csproj]";
+
+        var outcome = (await new Sandbox { Builds = false, Log = log }.ExamineAsync())["build"];
+
+        Assert.Equal((ExamVerdict.NotExamined, "the build did not finish"), (outcome.Verdict, outcome.Reason));
+        Assert.Empty(outcome.FollowUps);
+    }
+
+    [Fact]
+    public async Task WhatKeepsTheSdkFromReading_IsTheReason()
+    {
+        async Task<string?> ReasonAsync(Sandbox sandbox)
+        {
+            var outcomes = await sandbox.ExamineAsync();
+            Assert.All(outcomes.Values, o => Assert.Equal(ExamVerdict.NotExamined, o.Verdict));
+            Assert.Equal(3, outcomes.Count);
+            return outcomes["build"].Reason;
+        }
+
+        Assert.Equal("the repository has no .NET solution or project", await ReasonAsync(new Sandbox { Files = [] }));
+        Assert.Equal("the .NET SDK the repository asks for could not be had", await ReasonAsync(new Sandbox { HasSdk = false, SdkCanBeFetched = false }));
+        Assert.Equal("the packages could not be restored", await ReasonAsync(new Sandbox { Restores = _ => false }));
+    }
+
+    [Fact]
+    public async Task WhenOnlySomeSolutionsCouldBeRead_WhatWasFoundStands_AndNothingIsNormal()
+    {
+        var outcomes = await new Sandbox { Files = ["a/A.sln", "b/B.sln"], Restores = f => f == "A.sln", Log = Warnings }.ExamineAsync();
+
+        Assert.Equal((ExamVerdict.NotExamined, "b/B.sln: the packages could not be restored"), (outcomes["dependencies.vulnerable"].Verdict, outcomes["dependencies.vulnerable"].Reason));
+        Assert.Equal((ExamVerdict.Watch, "b/B.sln: the packages could not be restored"), (outcomes["build"].Verdict, outcomes["build"].Reason));
+    }
+
+    [Fact]
+    public void Targets_AreTheTopmostSolutions_OrTheProjects()
+    {
+        Assert.Equal(["App.slnx"], DotNetCheck.Targets(["App.slnx", "App.sln", "samples/S.sln", "src/A/A.csproj"]));
+        Assert.Equal(["a/A.sln", "ab/B.slnx"], DotNetCheck.Targets(["a/A.sln", "a/x/X.slnx", "ab/B.slnx"]));
+        Assert.Equal(["a/A.fsproj", "b/B.csproj"], DotNetCheck.Targets(["b/B.csproj", "a/A.fsproj"]));
+    }
+
+    [Fact]
+    public async Task MoreSolutionsThanAreRead_AreNotCalledNormal() => Assert.Equal(
+        "only the first 10 of 11 solutions and projects were read",
+        (await new Sandbox { Files = [.. Enumerable.Range(0, 11).Select(i => $"p{i:00}/P.csproj")] }.ExamineAsync())["build"].Reason);
+}

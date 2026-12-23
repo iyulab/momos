@@ -213,11 +213,12 @@ Worker 전용 엔드포인트는 `Authorization: Bearer`로 보내는 그 Worker
   움직여도 한 결과지가 두 커밋을 말하지 않는다. 검진에 속하지 않은 요청이면 보낸 값이 그대로 돌아온다.
 - 정적 품질 검사를 마친 Worker는 `POST /exam-requests/{id}/results`로 제출한다: `{baseCommit, results, followUps, measurements}`.
   - `results[]`는 [검사 축](checkup-axes.md)마다 정확히 하나 — `{axisKey, verdict, count, reason, evidence: [{command, excerpt}]}`. `verdict`는
-    `Normal`·`Watch`·`Abnormal`·`NotExamined`. 판정에는 근거가, `NotExamined`에는 이유가 있어야 한다.
+    `Normal`·`Watch`·`Abnormal`·`NotExamined`. 판정에는 근거가, `NotExamined`에는 이유가 있어야 한다. `Watch`·`Abnormal`의
+    `reason`은 그 판정이 리포의 일부만 읽고 나온 것임을 뜻한다 — `Normal`에는 `reason`을 붙일 수 없다.
   - `followUps[]`는 규칙마다 하나 — `{axisKey, ruleId, severity, grade, statement, locations: [{path, startLine, endLine, note}], locationCount}`.
     위치는 리포 안의 상대 경로로 1~20곳이고, 더 있으면 `locationCount`에 전체 수를 적는다. 최대 200건.
   - 규칙을 어기거나 검진이 읽는 커밋과 다르면 `400`, 본문이 1 MB를 넘으면 `413`, 요청이 `Running`이 아니거나 정적 품질 요청이 아니면 `409`, 성공하면 `201`.
-  - 축이 하나라도 `NotExamined`면 그 검사는 `Partial`, 모두 그러면 `NotRun`으로 끝난다.
+  - `reason`이 있는 축이 하나라도 있으면 그 검사는 `Partial`, 모든 축이 `NotExamined`면 `NotRun`으로 끝난다.
 - 분석이 실패하면 검사와 같은 `POST /inspection-requests/{id}/fail`로 보고한다.
 - 실패 보고의 본문은 `{reason, toolCalls, cause}`이다. `cause`는 위 `failureCause`의 값 중 하나이고, 생략하면 `Unclassified`로 기록된다.
 - 와이어 프로토콜 버전은 **7**이다. 프로토콜 4는 모델 제출에 `flows`·`invariants`·`outline`·`coverage`를 필수로

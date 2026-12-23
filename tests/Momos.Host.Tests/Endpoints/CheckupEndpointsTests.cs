@@ -114,10 +114,10 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
     private static SubmitExamResultsRequest Results(string? commit = null, params ExamResultDto[] results) => new(
         commit ?? Commit,
-        results.Length > 0 ? results :
         [
-            new(ExamAxis.LargeFiles, ExamVerdict.Normal, 0, null, [new("git ls-tree", "3 files")]),
-            new(ExamAxis.Secrets, ExamVerdict.Normal, 0, null, [new("gitleaks dir .", "no matches")]),
+            .. results,
+            .. ExamAxis.Of(ExamProgram.StaticQuality).Where(a => results.All(r => r.AxisKey != a))
+                .Select(a => new ExamResultDto(a, ExamVerdict.Normal, 0, null, [new("a tool", "nothing found")])),
         ],
         [], []);
 

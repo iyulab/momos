@@ -36,8 +36,17 @@ public static class ExamAxis
     /// <summary>Text in the checked-out files that looks like a credential.</summary>
     public const string Secrets = "repository.secrets";
 
+    /// <summary>Packages with a known vulnerability, those brought in by others included.</summary>
+    public const string Vulnerable = "dependencies.vulnerable";
+
+    /// <summary>Packages their authors have deprecated.</summary>
+    public const string Deprecated = "dependencies.deprecated";
+
+    /// <summary>What the compiler and the analyzers say.</summary>
+    public const string Build = "build";
+
     public static IReadOnlyList<string> Of(string program) =>
-        program == ExamProgram.StaticQuality ? [LargeFiles, Secrets] : [];
+        program == ExamProgram.StaticQuality ? [Build, Vulnerable, Deprecated, Secrets, LargeFiles] : [];
 }
 
 /// <summary>A command a verdict rests on, and as much of its answer as shows why.</summary>
@@ -61,6 +70,7 @@ public sealed class ExamResult
     public required int Count { get; init; }
 
     /// <summary>Why the axis was not examined.</summary>
+    /// <summary>Why the axis was not examined, or, beside something that was found, why there may be more.</summary>
     public string? Reason { get; init; }
 
     public List<ExamEvidence> Evidence { get; init; } = [];

@@ -8,9 +8,11 @@ public sealed class SubmitExamResultsRequestTests
     private static readonly ExamEvidence Evidence = new("git ls-tree", "3 files");
     private static readonly ExamResultDto Large = new(ExamAxis.LargeFiles, ExamVerdict.Watch, 1, null, [Evidence]);
     private static readonly ExamResultDto Secrets = new(ExamAxis.Secrets, ExamVerdict.NotExamined, 0, "no scanner", []);
+    private static readonly ExamResultDto[] Rest =
+        [.. ExamAxis.Of(ExamProgram.StaticQuality).Except([ExamAxis.LargeFiles, ExamAxis.Secrets]).Select(a => new ExamResultDto(a, ExamVerdict.Normal, 0, null, [Evidence]))];
     private static readonly FollowUpDto File = new(
         ExamAxis.LargeFiles, "file-over-50-mb", FollowUpSeverity.Minor, FollowUpGrade.Observed, null, [new("data/large.bin")], 1);
-    private static readonly SubmitExamResultsRequest Valid = new(new string('a', 40), [Large, Secrets], [File], []);
+    private static readonly SubmitExamResultsRequest Valid = new(new string('a', 40), [.. Rest, Large, Secrets], [File], []);
 
     [Fact]
     public void AnHonestSubmission_HasNoErrors() => Assert.Empty(Valid.Errors(ExamProgram.StaticQuality));
@@ -18,12 +20,13 @@ public sealed class SubmitExamResultsRequestTests
     public static TheoryData<string, SubmitExamResultsRequest> Refused => new()
     {
         { "a short commit", Valid with { BaseCommit = "abc1234" } },
-        { "an axis left out", Valid with { Results = [Large] } },
-        { "an axis twice", Valid with { Results = [Large, Large, Secrets] } },
-        { "an unknown axis", Valid with { Results = [Large, Secrets, Large with { AxisKey = "nope" }] } },
-        { "a verdict without evidence", Valid with { Results = [Large with { Evidence = [] }, Secrets] } },
-        { "not examined without a reason", Valid with { Results = [Large, Secrets with { Reason = " " }] } },
-        { "a count that contradicts the verdict", Valid with { Results = [Large with { Verdict = ExamVerdict.Normal }, Secrets], FollowUps = [] } },
+        { "an axis left out", Valid with { Results = [.. Rest, Large] } },
+        { "an axis twice", Valid with { Results = [.. Rest, Large, Large, Secrets] } },
+        { "an unknown axis", Valid with { Results = [.. Rest, Large, Secrets, Large with { AxisKey = "nope" }] } },
+        { "a verdict without evidence", Valid with { Results = [.. Rest, Large with { Evidence = [] }, Secrets] } },
+        { "not examined without a reason", Valid with { Results = [.. Rest, Large, Secrets with { Reason = " " }] } },
+        { "normal with something left unread", Valid with { Results = [.. Rest, Large with { Verdict = ExamVerdict.Normal, Count = 0, Reason = "b.sln: no" }, Secrets], FollowUps = [] } },
+        { "a count that contradicts the verdict", Valid with { Results = [.. Rest, Large with { Verdict = ExamVerdict.Normal }, Secrets], FollowUps = [] } },
         { "a follow-up on an axis that was not examined", Valid with { FollowUps = [File with { AxisKey = ExamAxis.Secrets }] } },
         { "one rule twice", Valid with { FollowUps = [File, File] } },
         { "a follow-up without a place", Valid with { FollowUps = [File with { Locations = [] }] } },

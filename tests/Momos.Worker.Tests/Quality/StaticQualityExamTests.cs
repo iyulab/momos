@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Momos.Worker.Execution;
 using Momos.Worker.Quality;
 using Momos.Worker.Tests.Execution;
@@ -108,22 +109,39 @@ public sealed class StaticQualityExamTests
         }
     }
 
-    [Fact]
-    public async Task AnAxisThatBreaks_CostsOnlyItsOwnVerdict()
-    {
-        var runtime = Answering(c => c.Args is ["rev-parse", ..] ? Ok("abc123\n") : Ok(Entry("a.cs", "1")));
-        var results = await new StaticQualityExam(runtime, [new Broken(), new LargeFilesAxis(runtime)], NullLogger<StaticQualityExam>.Instance)
+    private static Task<ExamResultsPayload> ExamAsync(TimeSpan limit, params IQualityCheck[] checks) =>
+        new StaticQualityExam(Answering(_ => Ok("abc123\n")), checks, Options.Create(new StaticQualityOptions { MaxDuration = limit }), NullLogger<StaticQualityExam>.Instance)
             .ExamineAsync(Session, CancellationToken.None);
 
+    [Fact]
+    public async Task ACheckThatBreaks_CostsOnlyTheVerdictsItHadNotGivenYet()
+    {
+        var results = await ExamAsync(TimeSpan.FromMinutes(1), new Check(_ => throw new InvalidOperationException("boom")), new Check(_ => Task.CompletedTask));
+
         Assert.Equal("abc123", results.BaseCommit);
-        Assert.Equal([ExamVerdict.NotExamined, ExamVerdict.Normal], results.Results.Select(r => r.Verdict));
-        Assert.Equal("the check failed (InvalidOperationException)", results.Results[0].Reason);
+        Assert.Equal([ExamVerdict.Normal, ExamVerdict.NotExamined, ExamVerdict.Normal, ExamVerdict.NotExamined], results.Results.Select(r => r.Verdict));
+        Assert.Equal("the check failed (InvalidOperationException)", results.Results[1].Reason);
+        Assert.Equal("the check gave no verdict", results.Results[3].Reason);
     }
 
-    private sealed class Broken : IQualityAxis
+    [Fact]
+    public async Task WhatTheTimeLimitCutsOff_IsNotExamined_AndWhatWasJudgedStands()
     {
-        public string Key => "broken";
+        var results = await ExamAsync(TimeSpan.FromMilliseconds(50), new Check(token => Task.Delay(Timeout.Infinite, token)), new Check(_ => Task.CompletedTask));
 
-        public Task<AxisOutcome> ExamineAsync(ExecutionSessionHandle session, CancellationToken cancellationToken) => throw new InvalidOperationException("boom");
+        Assert.Equal([ExamVerdict.Normal, ExamVerdict.NotExamined, ExamVerdict.NotExamined, ExamVerdict.NotExamined], results.Results.Select(r => r.Verdict));
+        Assert.All(results.Results.Skip(1), r => Assert.Equal("the time limit of the exam was reached", r.Reason));
+    }
+
+    /// <summary>Judges its first axis, and then does as it is told.</summary>
+    private sealed class Check(Func<CancellationToken, Task> then) : IQualityCheck
+    {
+        public IReadOnlyList<string> Axes => ["first", "second"];
+
+        public Task ExamineAsync(ExecutionSessionHandle session, Action<string, AxisOutcome> judged, CancellationToken cancellationToken)
+        {
+            judged("first", new AxisOutcome(ExamVerdict.Normal, 0, null, [], [], []));
+            return then(cancellationToken);
+        }
     }
 }

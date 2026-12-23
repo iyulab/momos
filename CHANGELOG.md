@@ -17,9 +17,12 @@ momos는 `0.x` 단계다. 공개 계약은 아직 고정되지 않았고, 더 �
 
 ### Added
 
-- 검진이 정적 품질 검사를 함께 돌린다 — 추적되는 큰 파일과 커밋된 비밀([gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1)을 언어
-  모델 없이 판정하고, 결과지에 판정 · 기준 · 근거와 재검 권고를 싣는다. 기준은 [검사 축](docs/checkup-axes.md).
+- 검진이 정적 품질 검사를 함께 돌린다 — .NET 빌드의 오류와 경고, 패키지의 알려진 취약점과 폐기, 커밋된
+  비밀([gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1), 추적되는 큰 파일을 언어 모델 없이 판정하고, 결과지에 판정 · 기준 · 근거와
+  재검 권고를 싣는다. 기준은 [검사 축](docs/checkup-axes.md).
   스캐너는 샌드박스 안에서 GitHub 릴리스에서 내려받아 체크섬이 맞을 때만 실행한다. 비밀 값은 보고에 남지 않는다.
+  리포가 `global.json`으로 다른 .NET SDK를 요구하면 샌드박스 안에 받는다. 검사 전체의 상한은
+  `Momos:Worker:StaticQuality:MaxDuration`(기본 20분).
 
 ### Changed
 

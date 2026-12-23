@@ -28,6 +28,12 @@ internal sealed record AxisText
         ("ko", ExamAxis.LargeFiles) => LargeFilesKorean,
         ("en", ExamAxis.Secrets) => SecretsEnglish,
         ("ko", ExamAxis.Secrets) => SecretsKorean,
+        ("en", ExamAxis.Vulnerable) => VulnerableEnglish,
+        ("ko", ExamAxis.Vulnerable) => VulnerableKorean,
+        ("en", ExamAxis.Deprecated) => DeprecatedEnglish,
+        ("ko", ExamAxis.Deprecated) => DeprecatedKorean,
+        ("en", ExamAxis.Build) => BuildEnglish,
+        ("ko", ExamAxis.Build) => BuildKorean,
         _ => throw new ArgumentOutOfRangeException(nameof(axisKey), $"{language}/{axisKey}", "No report text for this axis."),
     };
 
@@ -75,5 +81,71 @@ internal sealed record AxisText
         Problem = "아래 줄이 스캐너의 자격 증명 패턴에 맞는다. 값은 이 결과지에 싣지 않는다.",
         Why = "리포를 읽을 수 있는 사람은 거기 든 살아 있는 자격 증명을 쓸 수 있고, 나중 커밋에서 지워도 이력에 남는다. 이것이 살아 있는 값인지는 이 검진이 알지 못한다 — 시험용 값과 문서의 예시도 같은 패턴에 맞는다.",
         Suggestion = "한 곳씩 확인한다. 살아 있는 값이면 먼저 폐기하고 새로 발급한 뒤 파일에서 뺀다. 예시면 그 줄에 `gitleaks:allow`를 적거나 `.gitleaksignore`에 올린다 — 다음 검진부터 빠진다.",
+    };
+
+    private static readonly AxisText VulnerableEnglish = new()
+    {
+        Name = "Known vulnerabilities",
+        Rule = "Watch: a package with a known vulnerability of low or moderate severity. Abnormal: of high or critical severity. The severity is the advisory's own. Packages brought in by other packages count.",
+        Found = n => Plural(n, "vulnerable package", "vulnerable packages"),
+        Title = rule => $"{rule} has a known vulnerability",
+        Problem = "The version of this package that the projects below resolve to is one a published advisory names.",
+        Why = "The advisory is public, so whoever wants to use the weakness can read how. Whether this code reaches the weak part, this checkup does not know.",
+        Suggestion = "Move to a version the advisory calls fixed. Where the package is marked transitive, update the package that brings it in, or reference a fixed version directly.",
+    };
+
+    private static readonly AxisText VulnerableKorean = new()
+    {
+        Name = "알려진 취약점",
+        Rule = "주의: 낮음 · 보통 등급의 취약점이 알려진 패키지가 있다. 이상: 높음 · 심각 등급이 있다. 등급은 권고 자신의 것이다. 다른 패키지가 끌어온 패키지도 센다.",
+        Found = n => $"취약점이 알려진 패키지 {n.ToString(CultureInfo.InvariantCulture)}개",
+        Title = rule => $"{rule} 패키지에 알려진 취약점이 있다",
+        Problem = "아래 프로젝트가 쓰는 이 패키지의 판은 공개된 보안 권고에 올라 있다.",
+        Why = "권고는 공개되어 있어 약점을 쓰려는 사람도 방법을 읽을 수 있다. 이 코드가 약한 부분에 닿는지는 이 검진이 알지 못한다.",
+        Suggestion = "권고가 고쳐졌다고 적은 판으로 올린다. transitive로 표시된 곳은 그것을 끌어온 패키지를 올리거나, 고쳐진 판을 직접 참조한다.",
+    };
+
+    private static readonly AxisText DeprecatedEnglish = new()
+    {
+        Name = "Deprecated packages",
+        Rule = "Watch: a package its authors have marked as deprecated is referenced directly. This axis never says abnormal: the package still works.",
+        Found = n => Plural(n, "deprecated package", "deprecated packages"),
+        Title = rule => $"{rule} is deprecated",
+        Problem = "The projects below reference this package, which its authors have marked as deprecated.",
+        Why = "A deprecated package gets no more fixes, so the next defect or vulnerability in it stays.",
+        Suggestion = "Move to the alternative the authors name, if there is one, or to a package that is maintained.",
+    };
+
+    private static readonly AxisText DeprecatedKorean = new()
+    {
+        Name = "폐기된 패키지",
+        Rule = "주의: 만든 쪽이 폐기했다고 표시한 패키지를 직접 참조한다. 패키지는 아직 작동하므로 이 축은 «이상»을 내지 않는다.",
+        Found = n => $"폐기된 패키지 {n.ToString(CultureInfo.InvariantCulture)}개",
+        Title = rule => $"{rule} 패키지가 폐기되었다",
+        Problem = "아래 프로젝트가 만든 쪽이 폐기했다고 표시한 이 패키지를 참조한다.",
+        Why = "폐기된 패키지는 더 고쳐지지 않는다. 다음에 나올 결함이나 취약점이 그대로 남는다.",
+        Suggestion = "만든 쪽이 적어 둔 대안이 있으면 그것으로, 없으면 관리되는 다른 패키지로 옮긴다.",
+    };
+
+    private static readonly AxisText BuildEnglish = new()
+    {
+        Name = "Build",
+        Rule = "Watch: the build succeeds with warnings. Abnormal: the compiler or an analyzer reports an error. A build that fails for any other reason, such as packages the sandbox cannot restore, is not examined.",
+        Found = n => Plural(n, "place the build complains about", "places the build complains about"),
+        Title = rule => $"The build reports {rule}",
+        Problem = "The compiler or an analyzer reports this rule at the places below.",
+        Why = "An error means that the commit does not build as it is. A warning is what the compiler takes for a likely mistake, and one that stays hides the new ones among it.",
+        Suggestion = "Fix each place. Where the rule does not apply, suppress it there with the reason, so that the build is quiet again.",
+    };
+
+    private static readonly AxisText BuildKorean = new()
+    {
+        Name = "빌드",
+        Rule = "주의: 빌드는 되지만 경고가 있다. 이상: 컴파일러나 분석기가 오류를 낸다. 샌드박스가 패키지를 복원하지 못한 것처럼 다른 까닭으로 실패한 빌드는 미시행이다.",
+        Found = n => $"빌드가 지적한 곳 {n.ToString(CultureInfo.InvariantCulture)}군데",
+        Title = rule => $"빌드가 {rule} 규칙을 지적한다",
+        Problem = "컴파일러나 분석기가 아래 자리에서 이 규칙을 지적한다.",
+        Why = "오류는 이 커밋이 그대로는 빌드되지 않는다는 뜻이다. 경고는 컴파일러가 실수로 보는 곳이고, 남겨 둔 경고는 새로 생긴 경고를 가린다.",
+        Suggestion = "한 곳씩 고친다. 규칙이 맞지 않는 곳은 까닭을 적어 그 자리에서만 끈다 — 빌드가 다시 조용해진다.",
     };
 }

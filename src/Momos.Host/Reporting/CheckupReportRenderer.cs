@@ -233,7 +233,7 @@ public static class CheckupReportRenderer
     {
         ExamVerdict.Normal => $"**{t.Verdict(r.Verdict)}**",
         ExamVerdict.NotExamined => $"**{t.Verdict(r.Verdict)}** · {Inline(t.TranslateReason(r.Reason ?? ""))}",
-        _ => $"**{t.Verdict(r.Verdict)}** · {AxisText.For(language, r.AxisKey).Found(r.Count)}",
+        _ => $"**{t.Verdict(r.Verdict)}** · {AxisText.For(language, r.AxisKey).Found(r.Count)}{(r.Reason is null ? "" : $" · {t.NotAllRead(Inline(t.TranslateReason(r.Reason)))}")}",
     };
 
     private static List<FollowUp> Raised(Checkup checkup) =>

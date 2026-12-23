@@ -120,8 +120,20 @@ public sealed partial class CheckupReportRendererTests
         Assert.EndsWith("`momos-finding:0123456789ab`\n", page);
         Assert.Contains("(0123456789ab.md) | 22 |", Doc(docs, "followups/index.md"));
         Assert.Contains("  - Committed secrets — **Watch** · 22 places", Doc(docs, "index.md"));
+        Assert.DoesNotContain("not everything was read", Doc(docs, "results.md"));
         // Evidence that holds a fence of its own cannot end the one around it.
         Assert.Contains("````text\n$ gitleaks dir .\n", Doc(docs, "exams/static-quality.md"));
+    }
+
+    [Fact]
+    public void AVerdictOnPartOfTheRepository_SaysWhatWasNotRead()
+    {
+        var checkup = WithFollowUps("ko");
+        checkup.Exams[^1].Results.Add(new ExamResult { AxisKey = ExamAxis.Build, Verdict = ExamVerdict.Watch, Count = 2, Reason = "b/B.sln: the build did not finish", Evidence = [new("dotnet build", "2 warnings")] });
+
+        var results = Doc(CheckupReportRenderer.Render("acme", checkup, null), "results.md");
+
+        Assert.Contains("**주의** · 빌드가 지적한 곳 2군데 · 일부는 읽지 못했다: b/B.sln: 빌드가 끝나지 않았다", results);
     }
 
     [Fact]

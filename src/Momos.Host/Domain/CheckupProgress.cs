@@ -45,9 +45,9 @@ public static class CheckupProgress
     /// partial; when it examined none, it did not run.</summary>
     public static async Task OnExamSubmittedAsync(MomosDbContext db, ExamRun exam, SubmitExamResultsRequest submitted, TimeProvider time, CancellationToken ct)
     {
-        var skipped = submitted.Results.Where(r => r.Verdict == ExamVerdict.NotExamined).ToList();
+        var skipped = submitted.Results.Where(r => r.Reason is not null).ToList();
         exam.Status = skipped.Count == 0 ? ExamRunStatus.Completed
-            : skipped.Count < submitted.Results.Count ? ExamRunStatus.Partial : ExamRunStatus.NotRun;
+            : submitted.Results.Any(r => r.Verdict != ExamVerdict.NotExamined) ? ExamRunStatus.Partial : ExamRunStatus.NotRun;
         exam.Reason = skipped.Count == 0 ? null : Truncate(string.Join("; ", skipped.Select(r => $"{r.AxisKey}: {r.Reason}")));
         exam.Measurements = [.. submitted.Measurements];
 
