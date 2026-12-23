@@ -24,6 +24,7 @@ public enum InspectionRequestKind
 {
     Inspection,
     Analysis,
+    StaticQuality,
 }
 
 /// <summary><see cref="Kind"/> defaults to <see cref="InspectionRequestKind.Inspection"/> so a
@@ -241,6 +242,59 @@ public sealed record ProjectModelPayload(
     IReadOnlyList<OutlineSectionPayload> Outline,
     CoveragePayload Coverage,
     IReadOnlyList<ClaimPayload> Claims);
+
+/// <summary>Mirrors <c>Momos.Host.Domain.ExamVerdict</c>'s wire shape.</summary>
+public enum ExamVerdict
+{
+    Normal,
+    Watch,
+    Abnormal,
+    NotExamined,
+}
+
+/// <summary>Mirrors <c>Momos.Host.Domain.FollowUpSeverity</c>'s wire shape.</summary>
+public enum FollowUpSeverity
+{
+    Critical,
+    Major,
+    Minor,
+    Trivial,
+}
+
+/// <summary>Mirrors <c>Momos.Host.Domain.FollowUpGrade</c>'s wire shape.</summary>
+public enum FollowUpGrade
+{
+    Reproduced,
+    Observed,
+}
+
+/// <summary>Mirrors Host's ExamEvidence wire shape.</summary>
+public sealed record ExamEvidencePayload(string Command, string Excerpt);
+
+/// <summary>Mirrors Host's ExamMeasurement wire shape.</summary>
+public sealed record ExamMeasurementPayload(string Name, string Value);
+
+/// <summary>Mirrors Host's ExamResultDto wire shape.</summary>
+public sealed record ExamResultPayload(string AxisKey, ExamVerdict Verdict, int Count, string? Reason, IReadOnlyList<ExamEvidencePayload> Evidence);
+
+/// <summary>Mirrors Host's FollowUpLocation wire shape.</summary>
+public sealed record FollowUpLocationPayload(string Path, int? StartLine = null, int? EndLine = null, string? Note = null);
+
+/// <summary>Mirrors Host's FollowUpDto wire shape.</summary>
+public sealed record FollowUpPayload(
+    string AxisKey, string RuleId, FollowUpSeverity Severity, FollowUpGrade Grade, string? Statement,
+    IReadOnlyList<FollowUpLocationPayload> Locations, int LocationCount)
+{
+    /// <summary>The most the Host takes in one submission.</summary>
+    public const int Max = 200;
+}
+
+/// <summary>Mirrors Host's SubmitExamResultsRequest wire shape — the completion of a static quality request.</summary>
+public sealed record ExamResultsPayload(
+    string BaseCommit, IReadOnlyList<ExamResultPayload> Results, IReadOnlyList<FollowUpPayload> FollowUps, IReadOnlyList<ExamMeasurementPayload> Measurements);
+
+/// <summary>Mirrors Host's RequestCommit wire shape.</summary>
+public sealed record RequestCommit(string Commit);
 
 /// <summary>Mirrors Host's QueryKnowledgeRequest wire shape (Momos.Host.Contracts.QueryKnowledgeRequest) —
 /// see ClaimedInspectionRequest's doc comment for why this is a local copy.</summary>

@@ -72,6 +72,21 @@ internal sealed class FakeHostApiClient(
         return Task.CompletedTask;
     }
 
+    public List<(Guid Id, ExamResultsPayload Results)> SubmittedExamResults { get; } = [];
+
+    public Task SubmitExamResultsAsync(ClaimedInspectionRequest request, ExamResultsPayload results, CancellationToken cancellationToken)
+    {
+        SubmittedExamResults.Add((request.Id, results));
+        _outcomeReceived.TrySetResult();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The commit Host answers with; null answers with the one it is told.</summary>
+    public string? SettledCommit { get; init; }
+
+    public Task<string> SettleCommitAsync(ClaimedInspectionRequest request, string checkedOut, CancellationToken cancellationToken) =>
+        Task.FromResult(SettledCommit ?? checkedOut);
+
     public Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         SubmittedFailures.Add((request.Id, reason, cause, toolCalls));

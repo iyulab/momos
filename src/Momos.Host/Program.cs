@@ -99,6 +99,7 @@ app.MapInspectionReportEndpoints();
 app.MapKnowledgeEndpoints();
 app.MapAnalysisRequestEndpoints();
 app.MapCheckupEndpoints();
+app.MapExamRequestEndpoints();
 app.MapProjectModelEndpoints();
 
 app.Run();

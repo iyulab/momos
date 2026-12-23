@@ -10,7 +10,7 @@ using Momos.Worker.Execution;
 
 namespace Momos.Worker.IntegrationTests.Execution;
 
-public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
+public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IAsyncLifetime
 {
     private readonly TestMomosHostFactory _factory;
     private readonly HostApiClient _client;
@@ -20,6 +20,16 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
         _factory = factory;
         _client = new HostApiClient(factory.CreateWorkerClient(), new WorkerCapabilities([], []));
     }
+
+    /// <summary>Claims whatever earlier tests in this shared fixture left waiting, so a test claims only its own.</summary>
+    public async Task InitializeAsync()
+    {
+        while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
+        {
+        }
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     private async Task<Guid> CreateProjectAsync()
     {
@@ -33,11 +43,6 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     [Fact]
     public async Task ClaimNextAsync_WithNoPendingRequests_ReturnsResultWithNullRequest()
     {
-        // Drain whatever earlier tests in this shared fixture left pending.
-        while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
-        {
-        }
-
         var result = await _client.ClaimNextAsync(CancellationToken.None);
 
         Assert.Null(result.Request);
@@ -205,6 +210,9 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     [InlineData(typeof(Momos.Worker.Execution.IntentSource), typeof(Momos.Host.Domain.IntentSource))]
     [InlineData(typeof(Momos.Worker.Execution.ClaimOrigin), typeof(Momos.Host.Domain.ClaimOrigin))]
     [InlineData(typeof(Momos.Worker.Execution.OutlineBlockKind), typeof(Momos.Host.Domain.OutlineBlockKind))]
+    [InlineData(typeof(Momos.Worker.Execution.ExamVerdict), typeof(Momos.Host.Domain.ExamVerdict))]
+    [InlineData(typeof(Momos.Worker.Execution.FollowUpSeverity), typeof(Momos.Host.Domain.FollowUpSeverity))]
+    [InlineData(typeof(Momos.Worker.Execution.FollowUpGrade), typeof(Momos.Host.Domain.FollowUpGrade))]
     public void MirroredEnums_HaveTheHostsMembersInTheHostsOrder(Type workerEnum, Type hostEnum)
     {
         // Enums travel by name, so a renamed or missing member would only fail at runtime on the
@@ -215,10 +223,6 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     [Fact]
     public async Task ClaimNextAsync_CarriesACheckupsLanguageToTheWorker()
     {
-        while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
-        {
-        }
-
         var httpClient = _factory.CreateAuthorizedClient();
         var project = await httpClient.PostAsJsonAsync("/projects",
             new CreateProjectRequest("acme-checkup", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
@@ -235,10 +239,6 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     [Fact]
     public async Task SubmitModelAsync_CompletesAClaimedAnalysisRequest()
     {
-        while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
-        {
-        }
-
         var httpClient = _factory.CreateAuthorizedClient();
         var project = await httpClient.PostAsJsonAsync("/projects",
             new CreateProjectRequest("acme-model", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
@@ -265,10 +265,6 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
     [Fact]
     public async Task SubmitModelAsync_EveryFieldAndEnumValue_RoundTripsThroughTheHostUnchanged()
     {
-        while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
-        {
-        }
-
         var httpClient = _factory.CreateAuthorizedClient();
         var project = await httpClient.PostAsJsonAsync("/projects",
             new CreateProjectRequest("acme-contract", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
@@ -368,10 +364,6 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>
 
     private async Task<(Guid ProjectId, ClaimedInspectionRequest AnalysisRequest)> ClaimAnalysisAsync(string projectName)
     {
-        while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
-        {
-        }
-
         var httpClient = _factory.CreateAuthorizedClient();
         var project = await httpClient.PostAsJsonAsync("/projects",
             new CreateProjectRequest(projectName, "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));

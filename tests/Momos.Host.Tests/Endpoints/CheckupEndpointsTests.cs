@@ -15,7 +15,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task ACheckup_QueuesOneDesignAnalysisRequest_InItsLanguage()
+    public async Task ACheckup_QueuesOneRequestPerProgram_AtTheNamedCommit()
     {
         var client = factory.CreateAuthorizedClient();
         var projectId = await ProjectAsync(client, reportLanguage: "ko");
@@ -26,15 +26,14 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
         Assert.Equal("ko", checkup.Language);
         Assert.Equal(CheckupStatus.Running, checkup.Status);
-        var exam = Assert.Single(checkup.Exams);
-        Assert.Equal(ExamProgram.DesignAnalysis, exam.Program);
-        Assert.Equal(ExamRunStatus.Pending, exam.Status);
+        Assert.Equal([ExamProgram.DesignAnalysis, ExamProgram.StaticQuality], checkup.Exams.Select(e => e.Program));
+        Assert.All(checkup.Exams, e => Assert.Equal(ExamRunStatus.Pending, e.Status));
 
         await using var db = factory.CreateDbContext();
-        var request = await db.InspectionRequests.SingleAsync(r => r.Id == exam.RequestId);
-        Assert.Equal(InspectionRequestKind.Analysis, request.Kind);
-        Assert.Equal("abc1234", request.CommitRef);
-        Assert.Equal("ko", request.Language);
+        var analysis = await db.InspectionRequests.SingleAsync(r => r.Id == checkup.Exams[0].RequestId);
+        var quality = await db.InspectionRequests.SingleAsync(r => r.Id == checkup.Exams[1].RequestId);
+        Assert.Equal((InspectionRequestKind.Analysis, "abc1234", "ko"), (analysis.Kind, analysis.CommitRef, analysis.Language));
+        Assert.Equal((InspectionRequestKind.StaticQuality, "abc1234"), (quality.Kind, quality.CommitRef));
     }
 
     [Fact]
@@ -100,11 +99,30 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
         var projectId = await ProjectAsync(client);
         var checkup = (await (await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
-        var claim = await (await worker.PostAsJsonAsync("/inspection-requests/claim-next", claimNext))
-            .Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value);
-        Assert.Equal(checkup.Exams[0].RequestId, claim!.Request!.Id);
+        var claimed = new List<Guid>();
+        for (var i = 0; i < checkup.Exams.Count; i++)
+        {
+            claimed.Add((await (await worker.PostAsJsonAsync("/inspection-requests/claim-next", claimNext))
+                .Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value))!.Request!.Id);
+        }
+
+        Assert.Equal(checkup.Exams.Select(e => e.RequestId).Order(), claimed.Order());
         return (client, worker, checkup);
     }
+
+    private static readonly string Commit = new('a', 40);
+
+    private static SubmitExamResultsRequest Results(string? commit = null, params ExamResultDto[] results) => new(
+        commit ?? Commit,
+        results.Length > 0 ? results :
+        [
+            new(ExamAxis.LargeFiles, ExamVerdict.Normal, 0, null, [new("git ls-tree", "3 files")]),
+            new(ExamAxis.Secrets, ExamVerdict.Normal, 0, null, [new("gitleaks dir .", "no matches")]),
+        ],
+        [], []);
+
+    private static Task<HttpResponseMessage> SubmitQualityAsync(HttpClient worker, CheckupResponse checkup, SubmitExamResultsRequest? results = null) =>
+        worker.PostAsJsonAsync($"/exam-requests/{checkup.Exams[1].RequestId}/results", results ?? Results(), TestJsonOptions.Value);
 
     [Fact]
     public async Task AnExamAWorkerHasClaimed_IsShownAsRunning()
@@ -115,15 +133,17 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         var one = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value);
         var list = await client.GetFromJsonAsync<List<CheckupResponse>>($"/projects/{checkup.ProjectId}/checkups", TestJsonOptions.Value);
 
-        Assert.Equal(ExamRunStatus.Running, Assert.Single(one!.Exams).Status);
-        Assert.Equal(ExamRunStatus.Running, Assert.Single(list!.Single(c => c.Id == checkup.Id).Exams).Status);
-        Assert.Equal(ExamRunStatus.Pending, Assert.Single(list!.Single(c => c.Id == waiting.Id).Exams).Status);
+        Assert.All(one!.Exams, e => Assert.Equal(ExamRunStatus.Running, e.Status));
+        Assert.All(list!.Single(c => c.Id == checkup.Id).Exams, e => Assert.Equal(ExamRunStatus.Running, e.Status));
+        Assert.All(list!.Single(c => c.Id == waiting.Id).Exams, e => Assert.Equal(ExamRunStatus.Pending, e.Status));
     }
 
     [Fact]
-    public async Task SubmittingTheModel_EndsTheExam_AndTheCheckup()
+    public async Task SubmittingTheLastExam_EndsTheCheckup()
     {
         var (client, worker, checkup) = await StartCheckupAsync();
+        Assert.Equal(HttpStatusCode.Created, (await SubmitQualityAsync(worker, checkup)).StatusCode);
+        Assert.Equal(CheckupStatus.Running, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.Status);
 
         var submitted = await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value);
         Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
@@ -149,6 +169,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
         var failed = await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value);
         Assert.Equal(HttpStatusCode.OK, failed.StatusCode);
+        await SubmitQualityAsync(worker, checkup);
 
         var after = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value);
         Assert.Equal(CheckupStatus.Completed, after!.Status);
@@ -178,6 +199,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         var running = await client.GetAsync($"/checkups/{checkup.Id}/report");
         Assert.Equal(HttpStatusCode.Conflict, running.StatusCode);
         Assert.Contains("The checkup is still running.", await running.Content.ReadAsStringAsync());
+        await SubmitQualityAsync(worker, checkup);
 
         await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value);
         var report = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value);
@@ -204,9 +226,71 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     {
         var (client, worker, checkup) = await StartCheckupAsync();
         await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value);
+        await SubmitQualityAsync(worker, checkup);
 
         var report = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value);
 
         Assert.Contains("clone failed", report!.Documents.Single(d => d.Path == "manual/index.md").Content);
+    }
+
+    [Fact]
+    public async Task ExamResults_AreInTheReport_EvenWhenTheOtherProgramFailed()
+    {
+        var (client, worker, checkup) = await StartCheckupAsync();
+        var submitted = Results(null,
+            new(ExamAxis.LargeFiles, ExamVerdict.Watch, 1, null, [new("git ls-tree -r", "9 files")]),
+            new(ExamAxis.Secrets, ExamVerdict.NotExamined, 0, "the scanner did not finish", [])) with
+        {
+            FollowUps = [new(ExamAxis.LargeFiles, "file-over-50-mb", FollowUpSeverity.Minor, FollowUpGrade.Observed, null, [new("data/large.bin", Note: "60.0 MB")], 1)],
+            Measurements = [new("tracked-files", "9")],
+        };
+
+        Assert.Equal(HttpStatusCode.Created, (await SubmitQualityAsync(worker, checkup, submitted)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SubmitQualityAsync(worker, checkup, submitted)).StatusCode);
+        await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value);
+
+        var after = (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!;
+        Assert.Equal((ExamRunStatus.Partial, "repository.secrets: the scanner did not finish"), (after.Exams[1].Status, after.Exams[1].Reason));
+        Assert.Equal(Commit, after.BaseCommit);
+        var report = (await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value))!.Documents;
+        Assert.Contains("1 file over 50 MB", report.Single(d => d.Path == "results.md").Content);
+        Assert.Contains("data/large.bin", report.Single(d => d.Path == $"followups/{FollowUp.KeyOf(ExamProgram.StaticQuality, ExamAxis.LargeFiles, "file-over-50-mb")}.md").Content);
+        Assert.Contains("9 files", report.Single(d => d.Path == "exams/static-quality.md").Content);
+    }
+
+    [Fact]
+    public async Task AnExamThatExaminedNothing_DidNotRun()
+    {
+        var (client, worker, checkup) = await StartCheckupAsync();
+
+        await SubmitQualityAsync(worker, checkup, Results(null, [.. ExamAxis.Of(ExamProgram.StaticQuality).Select(a => new ExamResultDto(a, ExamVerdict.NotExamined, 0, "no", []))]));
+
+        Assert.Equal(ExamRunStatus.NotRun, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.Exams[1].Status);
+    }
+
+    [Fact]
+    public async Task TheFirstProgramToCheckOut_SettlesTheCommitForTheOther()
+    {
+        var (client, worker, checkup) = await StartCheckupAsync();
+        async Task<string> SettleAsync(int exam, char commit) => (await (await worker.PostAsJsonAsync(
+            $"/inspection-requests/{checkup.Exams[exam].RequestId}/commit", new RequestCommit(new string(commit, 40)), TestJsonOptions.Value))
+            .Content.ReadFromJsonAsync<RequestCommit>(TestJsonOptions.Value))!.Commit;
+
+        Assert.Equal(new string('b', 40), await SettleAsync(1, 'b'));
+        Assert.Equal(new string('b', 40), await SettleAsync(0, 'c'));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SubmitQualityAsync(worker, checkup, Results(new string('c', 40)))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await SubmitQualityAsync(worker, checkup, Results(new string('b', 40)))).StatusCode);
+        Assert.Equal(new string('b', 40), (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.BaseCommit);
+    }
+
+    [Fact]
+    public async Task AnAnalysisRequest_DoesNotCompleteWithExamResults()
+    {
+        var (_, worker, checkup) = await StartCheckupAsync();
+
+        var answer = await worker.PostAsJsonAsync($"/exam-requests/{checkup.Exams[0].RequestId}/results", Results(), TestJsonOptions.Value);
+
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
     }
 }

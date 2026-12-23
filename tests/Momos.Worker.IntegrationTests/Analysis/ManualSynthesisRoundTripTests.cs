@@ -228,5 +228,11 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
 
         public Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task SubmitExamResultsAsync(ClaimedInspectionRequest request, ExamResultsPayload results, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<string> SettleCommitAsync(ClaimedInspectionRequest request, string checkedOut, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

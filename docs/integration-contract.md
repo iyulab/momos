@@ -44,7 +44,7 @@
 | `GET` | `/inspection-requests/{id}/report` | 검사 신청서에 대한 검사 결과서를 조회한다. |
 | `POST` | `/projects/{id}/analysis-requests` | 프로젝트 모델을 만들 분석을 요청한다(`commitRef` 선택). |
 | `GET` | `/analysis-requests/{id}` | 분석 요청과 그 현재 상태를 조회한다. |
-| `POST` | `/projects/{projectId}/checkups` | 프로젝트의 검진을 시작한다 — 설계 분석 요청 하나를 큐에 올린다. |
+| `POST` | `/projects/{projectId}/checkups` | 프로젝트의 검진을 시작한다 — 검사 프로그램(설계 분석 · 정적 품질)마다 요청 하나를 큐에 올린다. |
 | `GET` | `/checkups/{id}` | 검진과 검진 항목별 진행 상태를 조회한다. |
 | `GET` | `/checkups/{id}/report` | 끝난 검진의 결과지를 마크다운 문서 트리로 조회한다. |
 | `GET` | `/projects/{projectId}/checkups` | 프로젝트의 검진 목록을 최신순으로 조회한다. |
@@ -102,6 +102,7 @@ JSON 필드 이름은 camelCase이고, enum 값은 PascalCase 문자열로 오�
   없으면 `404`. 성공하면 `201 Created`와 검진(`id`·`language`·`status`·`exams` 포함), `Location: /checkups/{id}`.
   검진의 `status`는 `Running`(아직 진행 중)·`Completed`(모든 검진 항목이 끝남), 검진 항목(`exams[]`)의 `status`는 `Pending`(아직 실행 전)·
   `Running`(Worker가 실행 중)·`Completed`(끝까지 실행됨)·`Partial`(결과는 냈지만 예산 등으로 일부가 잘림, 이유는 `reason`)·`NotRun`(결과 없음, 이유는 `reason`)이다.
+  `baseCommit`은 이 검진의 모든 검사가 읽는 커밋이다 — 먼저 체크아웃한 검사가 정한다.
   `GET /checkups/{id}`는 검진 하나(없으면 `404`), `GET /projects/{projectId}/checkups`는 최신순 목록(프로젝트가 없으면 `404`)이다.
   `GET /checkups/{id}/report`는 결과지 `{checkupId, language, documents: [{path, content}]}`(첫 문서가 `index.md`, 경로는 서로
   상대 링크로 이어진다)이고, 검진이 아직 진행 중이면 `409`, 없으면 `404`다. 설계 분석이 실행되지 않은 검진도 결과지가 있다 —
@@ -207,15 +208,26 @@ Worker 전용 엔드포인트는 `Authorization: Bearer`로 보내는 그 Worker
   빠뜨리거나 `baseCommit`이 비어 있으면 `400`이고(보고할 것이 없으면 빈 목록을 보낸다), 진술의 `tier`·`confidence`·
   `origin`이나 블록의 `kind`를 빠뜨려도 `400`이다. 근거 규칙을 어긴 진술도 `400`이다. 요청이 `Running`이 아니거나 검사 신청서의 id면 `409`,
   성공하면 `201 Created`로 요청이 `Completed`가 된다. 반대로 분석 요청의 id로 검사 결과서를 제출하면 `409`다.
+- 검진에 속한 검사(`Analysis` · `StaticQuality`)를 가져간 Worker는 체크아웃한 뒤 `POST /inspection-requests/{id}/commit`에 `{commit}`(온전한
+  커밋 id)을 보내고, 응답의 `{commit}`을 읽는다. 같은 검진의 다른 검사가 먼저 정한 커밋이 있으면 그것이 돌아온다 — 그 사이 브랜치가
+  움직여도 한 결과지가 두 커밋을 말하지 않는다. 검진에 속하지 않은 요청이면 보낸 값이 그대로 돌아온다.
+- 정적 품질 검사를 마친 Worker는 `POST /exam-requests/{id}/results`로 제출한다: `{baseCommit, results, followUps, measurements}`.
+  - `results[]`는 [검사 축](checkup-axes.md)마다 정확히 하나 — `{axisKey, verdict, count, reason, evidence: [{command, excerpt}]}`. `verdict`는
+    `Normal`·`Watch`·`Abnormal`·`NotExamined`. 판정에는 근거가, `NotExamined`에는 이유가 있어야 한다.
+  - `followUps[]`는 규칙마다 하나 — `{axisKey, ruleId, severity, grade, statement, locations: [{path, startLine, endLine, note}], locationCount}`.
+    위치는 리포 안의 상대 경로로 1~20곳이고, 더 있으면 `locationCount`에 전체 수를 적는다. 최대 200건.
+  - 규칙을 어기거나 검진이 읽는 커밋과 다르면 `400`, 본문이 1 MB를 넘으면 `413`, 요청이 `Running`이 아니거나 정적 품질 요청이 아니면 `409`, 성공하면 `201`.
+  - 축이 하나라도 `NotExamined`면 그 검사는 `Partial`, 모두 그러면 `NotRun`으로 끝난다.
 - 분석이 실패하면 검사와 같은 `POST /inspection-requests/{id}/fail`로 보고한다.
 - 실패 보고의 본문은 `{reason, toolCalls, cause}`이다. `cause`는 위 `failureCause`의 값 중 하나이고, 생략하면 `Unclassified`로 기록된다.
-- 와이어 프로토콜 버전은 **6**이다. 프로토콜 4는 모델 제출에 `flows`·`invariants`·`outline`·`coverage`를 필수로
+- 와이어 프로토콜 버전은 **7**이다. 프로토콜 4는 모델 제출에 `flows`·`invariants`·`outline`·`coverage`를 필수로
   더했다 — 그것을 보내지 않는 프로토콜 3 Worker는 분석을 다 마친 뒤 제출에서야 거부되므로, 이 Host는 프로토콜 4
   미만 Worker에게 일을 넘기지 않고 업데이트가 필요하다는 신호(`updateRequired: true`)만 돌려준다. (프로토콜 3은
   `claim-next` 응답에 요청 종류 `kind`를 더했었다.) 프로토콜 5는 `claim-next` 응답의 요청에 `language`(`en`·`ko`,
   분석 요청에서 생략되면 `null`)를 더했다 — Worker는 매뉴얼을 그 언어로 쓴다. 프로토콜 4 Worker는 언제나 영어로 쓰므로
   그때부터 프로토콜 5 미만 Worker에게는 일을 넘기지 않았다. 프로토콜 6은 `claim-next` 본문에 `repositories`·`origins`를, 응답의 요청에 `claim`을 더하고
-  그 뒤의 호출에 `claim`을 요구한다 — 프로토콜 5 Worker는 첫 알림부터 거부되므로 이 Host는 프로토콜 6 미만 Worker에게 일을 넘기지 않는다.
+  그 뒤의 호출에 `claim`을 요구한다 — 프로토콜 5 Worker는 첫 알림부터 거부된다. 프로토콜 7은 정적 품질 검사(`kind: "StaticQuality"`)를
+  더했다 — 프로토콜 6 Worker는 그 요청을 읽지 못하므로 이 Host는 프로토콜 7 미만 Worker에게 일을 넘기지 않는다.
 
 ## 안정성 약속
 

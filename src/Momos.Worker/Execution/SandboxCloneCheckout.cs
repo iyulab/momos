@@ -35,6 +35,14 @@ public sealed class SandboxCloneCheckout(
 /// <summary>Moves a checked-out repository to the commit a request names.</summary>
 internal static class CommitCheckout
 {
+    public static async Task<string> HeadAsync(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, CancellationToken cancellationToken)
+    {
+        var head = await runtime.ExecuteAsync(session, new ExecutionCommand("git", ["rev-parse", "HEAD"]), cancellationToken);
+        return head.Success && !string.IsNullOrWhiteSpace(head.Output)
+            ? head.Output.Trim()
+            : throw new InvalidOperationException($"The checked-out commit could not be read: {head.Error}");
+    }
+
     public static async Task SwitchToAsync(
         IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, string? commitRef, CancellationToken cancellationToken)
     {

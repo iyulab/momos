@@ -133,11 +133,14 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
             .Content.ReadFromJsonAsync<ProjectResponse>();
         var created = await _client.PostAsJsonAsync($"/projects/{project!.Id}/checkups", new { });
         var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
-        Assert.Equal(checkup.Exams[0].RequestId, (await ClaimNextAsync()).Request!.Id);
-        for (var claim = 2; claim <= 3; claim++)
+        for (var claim = 1; claim <= 3; claim++)
         {
-            await StaleAsync();
-            Assert.NotNull((await ClaimNextAsync()).Request);
+            var claimed = new[] { (await ClaimNextAsync()).Request!.Id, (await ClaimNextAsync()).Request!.Id };
+            Assert.Equal(checkup.Exams.Select(e => e.RequestId).Order(), claimed.Order());
+            if (claim < 3)
+            {
+                await StaleAsync();
+            }
         }
 
         await StaleAsync();
@@ -145,9 +148,11 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
 
         var ended = (await _client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!;
         Assert.Equal(CheckupStatus.Completed, ended.Status);
-        var exam = Assert.Single(ended.Exams);
-        Assert.Equal(ExamRunStatus.NotRun, exam.Status);
-        Assert.StartsWith("Abandoned after 3 attempts", exam.Reason, StringComparison.Ordinal);
+        Assert.All(ended.Exams, exam =>
+        {
+            Assert.Equal(ExamRunStatus.NotRun, exam.Status);
+            Assert.StartsWith("Abandoned after 3 attempts", exam.Reason, StringComparison.Ordinal);
+        });
     }
 
     [Fact]

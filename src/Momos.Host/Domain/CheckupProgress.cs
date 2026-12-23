@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Momos.Host.Contracts;
 using Momos.Host.Data;
 
 namespace Momos.Host.Domain;
@@ -35,9 +36,58 @@ public static class CheckupProgress
         exam.Reason = reason;
         exam.ProjectModelId = model.Id;
         var checkup = await LockedCheckupAsync(db, exam.CheckupId, ct);
-        checkup.BaseCommit = model.BaseCommit;
+        checkup.BaseCommit ??= model.BaseCommit;
         checkup.ModelVersion = model.ModelVersion;
         Advance(checkup, time);
+    }
+
+    /// <summary>Records what an exam that judges axes found. An axis it could not examine leaves the exam
+    /// partial; when it examined none, it did not run.</summary>
+    public static async Task OnExamSubmittedAsync(MomosDbContext db, ExamRun exam, SubmitExamResultsRequest submitted, TimeProvider time, CancellationToken ct)
+    {
+        var skipped = submitted.Results.Where(r => r.Verdict == ExamVerdict.NotExamined).ToList();
+        exam.Status = skipped.Count == 0 ? ExamRunStatus.Completed
+            : skipped.Count < submitted.Results.Count ? ExamRunStatus.Partial : ExamRunStatus.NotRun;
+        exam.Reason = skipped.Count == 0 ? null : Truncate(string.Join("; ", skipped.Select(r => $"{r.AxisKey}: {r.Reason}")));
+        exam.Measurements = [.. submitted.Measurements];
+
+        // Added to the sets, not to the exam's lists: their keys are already set, and an entity found
+        // through a tracked parent with its key set is taken for an existing row.
+        db.AddRange(submitted.Results.Select(r => new ExamResult
+        {
+            ExamRunId = exam.Id,
+            AxisKey = r.AxisKey,
+            Verdict = r.Verdict,
+            Count = r.Count,
+            Reason = r.Reason,
+            Evidence = [.. r.Evidence],
+        }));
+        db.AddRange(submitted.FollowUps.Select(f => new FollowUp
+        {
+            ExamRunId = exam.Id,
+            Key = FollowUp.KeyOf(exam.Program, f.AxisKey, f.RuleId),
+            AxisKey = f.AxisKey,
+            RuleId = f.RuleId,
+            Severity = f.Severity,
+            Grade = f.Grade,
+            Statement = f.Statement,
+            Locations = [.. f.Locations],
+            LocationCount = f.LocationCount,
+        }));
+
+        var checkup = await LockedCheckupAsync(db, exam.CheckupId, ct);
+        checkup.BaseCommit ??= submitted.BaseCommit;
+        Advance(checkup, time);
+    }
+
+    /// <summary>The commit the request must read: the one its checkup already reads, else
+    /// <paramref name="commit"/>, which its checkup reads from now on. A request outside a checkup reads
+    /// what it checked out.</summary>
+    public static async Task<string> SettleCommitAsync(MomosDbContext db, Guid requestId, string commit, CancellationToken ct)
+    {
+        var checkups = db.Checkups.Where(c => c.Exams.Any(e => e.RequestId == requestId));
+        await checkups.Where(c => c.BaseCommit == null).ExecuteUpdateAsync(s => s.SetProperty(c => c.BaseCommit, commit), ct);
+        return await checkups.Select(c => c.BaseCommit).SingleOrDefaultAsync(ct) ?? commit;
     }
 
     public static async Task OnRequestFailedAsync(MomosDbContext db, InspectionRequest request, string? reason, TimeProvider time, CancellationToken ct)
@@ -52,7 +102,7 @@ public static class CheckupProgress
         Advance(await LockedCheckupAsync(db, exam.CheckupId, ct), time);
     }
 
-    private static Task<ExamRun?> ExamOfAsync(MomosDbContext db, Guid requestId, CancellationToken ct) =>
+    public static Task<ExamRun?> ExamOfAsync(MomosDbContext db, Guid requestId, CancellationToken ct) =>
         db.ExamRuns.SingleOrDefaultAsync(e => e.RequestId == requestId, ct);
 
     private static async Task<Checkup> LockedCheckupAsync(MomosDbContext db, Guid checkupId, CancellationToken ct)

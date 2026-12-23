@@ -71,7 +71,7 @@ public static class AnalysisRequestEndpoints
                 return analysisRequest is null
                     ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Analysis request not found.")
                     : Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Wrong completion contract.",
-                        detail: "An inspection request completes with an inspection report, not a project model.");
+                        detail: $"A request of kind {analysisRequest.Kind} does not complete with a project model.");
             }
 
             if (analysisRequest.Status != InspectionRequestStatus.Running)

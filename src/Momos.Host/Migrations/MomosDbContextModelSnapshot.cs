@@ -17,7 +17,7 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222154732_WorkerIdentity";
+    public override string LastMigrationId => "20261223141810_ExamResults";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -67,6 +67,41 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Checkups");
             });
 
+        modelBuilder.Entity("Momos.Host.Domain.ExamResult", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("AxisKey")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Evidence")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<Guid>("ExamRunId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Reason")
+                    .HasColumnType("text");
+
+                b.Property<string>("Verdict")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExamRunId", "AxisKey")
+                    .IsUnique();
+
+                b.ToTable("ExamResults");
+            });
+
         modelBuilder.Entity("Momos.Host.Domain.ExamRun", b =>
             {
                 b.Property<Guid>("Id")
@@ -75,6 +110,10 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("CheckupId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("Measurements")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
 
                 b.Property<string>("Program")
                     .IsRequired()
@@ -134,6 +173,53 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("InspectionReportId");
 
                 b.ToTable("Findings");
+            });
+
+        modelBuilder.Entity("Momos.Host.Domain.FollowUp", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("AxisKey")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid>("ExamRunId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Grade")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("LocationCount")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Locations")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("RuleId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Severity")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Statement")
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExamRunId", "Key")
+                    .IsUnique();
+
+                b.ToTable("FollowUps");
             });
 
         modelBuilder.Entity("Momos.Host.Domain.InspectionReport", b =>
@@ -492,6 +578,15 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Momos.Host.Domain.ExamResult", b =>
+            {
+                b.HasOne("Momos.Host.Domain.ExamRun", null)
+                    .WithMany("Results")
+                    .HasForeignKey("ExamRunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Momos.Host.Domain.ExamRun", b =>
             {
                 b.HasOne("Momos.Host.Domain.Checkup", null)
@@ -517,6 +612,15 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Momos.Host.Domain.InspectionReport", null)
                     .WithMany("Findings")
                     .HasForeignKey("InspectionReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Momos.Host.Domain.FollowUp", b =>
+            {
+                b.HasOne("Momos.Host.Domain.ExamRun", null)
+                    .WithMany("FollowUps")
+                    .HasForeignKey("ExamRunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
@@ -590,6 +694,13 @@ partial class MomosDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Momos.Host.Domain.Checkup", b =>
             {
                 b.Navigation("Exams");
+            });
+
+        modelBuilder.Entity("Momos.Host.Domain.ExamRun", b =>
+            {
+                b.Navigation("FollowUps");
+
+                b.Navigation("Results");
             });
 
         modelBuilder.Entity("Momos.Host.Domain.InspectionReport", b =>

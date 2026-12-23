@@ -49,6 +49,8 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
         ["GET /checkups/{checkup}/report"] = Integration,
         ["POST /inspection-requests/claim-next"] = Callers.Worker,
         ["POST /inspection-requests/{request}/heartbeat"] = Callers.Worker,
+        ["POST /inspection-requests/{request}/commit"] = Callers.Worker,
+        ["POST /exam-requests/{request}/results"] = Callers.Worker,
         ["POST /inspection-requests/{request}/report"] = Callers.Worker,
         ["POST /inspection-requests/{request}/fail"] = Callers.Worker,
         ["POST /analysis-requests/{request}/model"] = Callers.Worker,

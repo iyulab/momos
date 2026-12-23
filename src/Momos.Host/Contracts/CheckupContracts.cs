@@ -33,6 +33,7 @@ public sealed record CheckupResponse(
         checkup.CreatedAt,
         checkup.CompletedAt,
         checkup.Exams
+            .OrderBy(e => ExamProgram.All.ToList().IndexOf(e.Program))
             .Select(e => new ExamRunResponse(
                 e.Program,
                 e.RequestId,

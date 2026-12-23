@@ -61,6 +61,32 @@ internal sealed record ReportText
     public required Func<int, int, string> ChaptersWritten { get; init; }
 
     public required string NoFollowUps { get; init; }
+    public required string FollowUpsIntro { get; init; }
+    public required string VerdictsHeading { get; init; }
+    public required string AxisColumn { get; init; }
+    public required string VerdictColumn { get; init; }
+    public required string RuleColumn { get; init; }
+    public required Func<ExamVerdict, string> Verdict { get; init; }
+    public required Func<FollowUpSeverity, string> Severity { get; init; }
+    public required Func<FollowUpGrade, string> Grade { get; init; }
+    public required string SeverityColumn { get; init; }
+    public required string FollowUpColumn { get; init; }
+    public required string PlacesColumn { get; init; }
+    public required string ProblemHeading { get; init; }
+    public required string PlacesHeading { get; init; }
+
+    /// <summary>Places not listed, of a follow-up that has more than the report carries.</summary>
+    public required Func<int, string> MorePlaces { get; init; }
+
+    public required string WhyHeading { get; init; }
+    public required string SuggestionHeading { get; init; }
+
+    /// <summary>The scanner's own words, already escaped.</summary>
+    public required Func<string, string> ToolSays { get; init; }
+
+    public required string BackToFollowUps { get; init; }
+    public required string EvidenceHeading { get; init; }
+    public required string MeasurementsHeading { get; init; }
 
     public required string RequestLabel { get; init; }
     public required string ReasonLabel { get; init; }
@@ -97,6 +123,11 @@ internal sealed record ReportText
         (new Regex(@"Language-model analysis is turned off by configuration; this model holds deterministic facts only", RegexOptions.CultureInvariant), "설정에서 언어 모델 분석을 껐다. 이 모델에는 기계로 뽑은 사실만 있다"),
         (new Regex(@"Language-model analysis did not run \((\w+)\); this model holds deterministic facts only", RegexOptions.CultureInvariant), "언어 모델 분석이 돌지 않았다($1). 이 모델에는 기계로 뽑은 사실만 있다"),
         (new Regex(@"The overview pass did not finish \((.+)\); no chapters were written", RegexOptions.CultureInvariant), "개관이 끝나지 않아($1) 장을 쓰지 못했다"),
+        (new Regex(@"the scanner could not be fetched into the sandbox", RegexOptions.CultureInvariant), "스캐너를 샌드박스에 내려받지 못했다"),
+        (new Regex(@"the scanner did not finish", RegexOptions.CultureInvariant), "스캐너가 끝나지 않았다"),
+        (new Regex(@"the scanner's answer could not be read", RegexOptions.CultureInvariant), "스캐너의 답을 읽지 못했다"),
+        (new Regex(@"the files of the commit could not be listed", RegexOptions.CultureInvariant), "커밋의 파일 목록을 얻지 못했다"),
+        (new Regex(@"the check failed \((\w+)\)", RegexOptions.CultureInvariant), "검사가 실패했다($1)"),
         (new Regex(@"\bpartial — ", RegexOptions.CultureInvariant), "일부만 작성 — "),
     ];
 
@@ -143,7 +174,33 @@ internal sealed record ReportText
             _ => "Not finished",
         },
         ChaptersWritten = (written, total) => $"{written} of {total} chapters written",
-        NoFollowUps = "No follow-ups — the programs in this checkup do not raise findings.",
+        NoFollowUps = "No follow-ups: the programs that ran raised none. What they did not look at is under the limits in the summary.",
+        FollowUpsIntro = "What to look at again, most severe first. The same cause in many places is one follow-up.",
+        VerdictsHeading = "Verdicts",
+        AxisColumn = "Axis",
+        VerdictColumn = "Verdict",
+        RuleColumn = "Rule",
+        Verdict = v => v switch
+        {
+            ExamVerdict.Normal => "Normal",
+            ExamVerdict.Watch => "Watch",
+            ExamVerdict.Abnormal => "Abnormal",
+            _ => "Not examined",
+        },
+        Severity = s => s.ToString(),
+        Grade = g => g.ToString(),
+        SeverityColumn = "Severity",
+        FollowUpColumn = "Follow-up",
+        PlacesColumn = "Places",
+        ProblemHeading = "What is wrong",
+        PlacesHeading = "Where",
+        MorePlaces = n => $"and {n} more",
+        WhyHeading = "Why it matters",
+        SuggestionHeading = "Suggestion",
+        ToolSays = text => $"The tool's own words: {text}",
+        BackToFollowUps = "Back to the [follow-ups](index.md).",
+        EvidenceHeading = "Commands and their answers",
+        MeasurementsHeading = "Measurements",
         RequestLabel = "Request",
         ReasonLabel = "Reason",
         ModelVersionLabel = "Project model version",
@@ -195,7 +252,39 @@ internal sealed record ReportText
             _ => "미완",
         },
         ChaptersWritten = (written, total) => $"장 {total}개 중 {written}개 작성",
-        NoFollowUps = "재검 권고 없음 — 이 검진의 프로그램은 지적을 내지 않는다.",
+        NoFollowUps = "재검 권고 없음 — 실행된 검사가 지적한 것이 없다. 보지 않은 것은 요약의 «이번 검진의 한계»에 있다.",
+        FollowUpsIntro = "다시 볼 것을 심한 것부터 적는다. 같은 원인이 여러 곳에 있으면 한 건으로 묶는다.",
+        VerdictsHeading = "판정",
+        AxisColumn = "축",
+        VerdictColumn = "판정",
+        RuleColumn = "기준",
+        Verdict = v => v switch
+        {
+            ExamVerdict.Normal => "정상",
+            ExamVerdict.Watch => "주의",
+            ExamVerdict.Abnormal => "이상",
+            _ => "미시행",
+        },
+        Severity = s => s switch
+        {
+            FollowUpSeverity.Critical => "치명",
+            FollowUpSeverity.Major => "중대",
+            FollowUpSeverity.Minor => "경미",
+            _ => "사소",
+        },
+        Grade = g => g == FollowUpGrade.Reproduced ? "재현됨" : "관찰됨",
+        SeverityColumn = "심각도",
+        FollowUpColumn = "재검 권고",
+        PlacesColumn = "곳",
+        ProblemHeading = "무엇이 문제인가",
+        PlacesHeading = "위치",
+        MorePlaces = n => $"그 밖에 {n}곳",
+        WhyHeading = "왜 문제인가",
+        SuggestionHeading = "제안",
+        ToolSays = text => $"도구의 원문: {text}",
+        BackToFollowUps = "[재검 권고](index.md)로 돌아가기.",
+        EvidenceHeading = "명령과 그 답",
+        MeasurementsHeading = "측정값",
         RequestLabel = "요청",
         ReasonLabel = "사유",
         ModelVersionLabel = "프로젝트 모델 버전",

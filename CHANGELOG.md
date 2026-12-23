@@ -13,6 +13,18 @@ momos는 `0.x` 단계다. 공개 계약은 아직 고정되지 않았고, 더 �
 
 ## [Unreleased]
 
+⚠ **Host와 함께 올린다.** 프로토콜 7을 쓰는 Host는 0.2.0 Worker에게 일을 주지 않는다.
+
+### Added
+
+- 검진이 정적 품질 검사를 함께 돌린다 — 추적되는 큰 파일과 커밋된 비밀([gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1)을 언어
+  모델 없이 판정하고, 결과지에 판정 · 기준 · 근거와 재검 권고를 싣는다. 기준은 [검사 축](docs/checkup-axes.md).
+  스캐너는 샌드박스 안에서 GitHub 릴리스에서 내려받아 체크섬이 맞을 때만 실행한다. 비밀 값은 보고에 남지 않는다.
+
+### Changed
+
+- **Host 프로토콜 7** — 정적 품질 요청(`kind: "StaticQuality"`)을 받고, 한 검진의 검사들이 같은 커밋을 읽도록 Host와 맞춘다.
+
 ## [0.2.0]
 
 ⚠ **Host와 함께 올린다.** 프로토콜 6을 쓰는 Host는 0.1.0 Worker에게 일을 주지 않고, 이 판의 Worker는 그 앞 세대의 Host에 붙지 않는다.

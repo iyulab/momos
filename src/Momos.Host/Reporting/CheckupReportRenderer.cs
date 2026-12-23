@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Momos.Host.Domain;
+using Momos.Host.Security;
 using static Momos.Host.Reporting.DeepReportRenderer;
 
 namespace Momos.Host.Reporting;
@@ -47,8 +48,9 @@ public static class CheckupReportRenderer
         {
             new(Summary, Index(projectName, checkup, model, t)),
             new(Results, ResultsPage(checkup, model, t)),
-            new(FollowUps, FollowUpsPage(t)),
+            new(FollowUps, FollowUpsPage(checkup, t)),
         };
+        documents.AddRange(Raised(checkup).Select(f => new ReportDocument(FollowUpPath(f), FollowUpPage(checkup.Language, f, t))));
         documents.AddRange(checkup.Exams.Select(e => new ReportDocument(ExamRecord(e.Program), ExamPage(checkup, e, model, t))));
 
         if (!hasChapters)
@@ -80,6 +82,10 @@ public static class CheckupReportRenderer
         {
             var exam = checkup.Exams.FirstOrDefault(e => e.Program == program);
             md.Line($"- `{program}` — {(exam is null ? t.NotIncluded : $"**{t.Status(exam.Status)}**")}");
+            foreach (var r in InOrder(exam))
+            {
+                md.Line($"  - {AxisText.For(checkup.Language, r.AxisKey).Name} — {VerdictWithCount(checkup.Language, r, t)}");
+            }
         }
 
         md.Line().Line($"[{t.ResultsTitle}]({Results})").Line();
@@ -206,16 +212,98 @@ public static class CheckupReportRenderer
             md.Line($"| [`{program}`]({ExamRecord(program)}) | {t.Status(exam.Status)} | {Cell(string.Join(" · ", detail))} |");
         }
 
+        if (checkup.Exams.Any(e => e.Results.Count > 0))
+        {
+            md.Line().Line($"## {t.VerdictsHeading}").Line()
+              .Line($"| {t.AxisColumn} | {t.VerdictColumn} | {t.RuleColumn} |").Line("|---|---|---|");
+            foreach (var r in checkup.Exams.SelectMany(InOrder))
+            {
+                var axis = AxisText.For(checkup.Language, r.AxisKey);
+                md.Line($"| {axis.Name} `{r.AxisKey}` | {Cell(VerdictWithCount(checkup.Language, r, t))} | {axis.Rule} |");
+            }
+        }
+
         return md.ToString();
     }
 
-    private static string FollowUpsPage(ReportText t) => new StringBuilder()
-        .Line($"# {t.FollowUpsTitle}")
-        .Line()
-        .Line(t.BackToSummary(Relative("followups/", Summary)))
-        .Line()
-        .Line(t.NoFollowUps)
-        .ToString();
+    private static IEnumerable<ExamResult> InOrder(ExamRun? exam) =>
+        exam is null ? [] : ExamAxis.Of(exam.Program).SelectMany(axis => exam.Results.Where(r => r.AxisKey == axis));
+
+    private static string VerdictWithCount(string language, ExamResult r, ReportText t) => r.Verdict switch
+    {
+        ExamVerdict.Normal => $"**{t.Verdict(r.Verdict)}**",
+        ExamVerdict.NotExamined => $"**{t.Verdict(r.Verdict)}** · {Inline(t.TranslateReason(r.Reason ?? ""))}",
+        _ => $"**{t.Verdict(r.Verdict)}** · {AxisText.For(language, r.AxisKey).Found(r.Count)}",
+    };
+
+    private static List<FollowUp> Raised(Checkup checkup) =>
+        [.. checkup.Exams.SelectMany(e => e.FollowUps).OrderBy(f => f.Severity).ThenByDescending(f => f.LocationCount).ThenBy(f => f.Key, StringComparer.Ordinal)];
+
+    private static string FollowUpPath(FollowUp f) => $"followups/{f.Key}.md";
+
+    private static string FollowUpsPage(Checkup checkup, ReportText t)
+    {
+        var md = new StringBuilder()
+            .Line($"# {t.FollowUpsTitle}")
+            .Line()
+            .Line(t.BackToSummary(Relative("followups/", Summary)))
+            .Line();
+        var raised = Raised(checkup);
+        if (raised.Count == 0)
+        {
+            return md.Line(t.NoFollowUps).ToString();
+        }
+
+        md.Line(t.FollowUpsIntro).Line()
+          .Line($"| {t.SeverityColumn} | {t.FollowUpColumn} | {t.PlacesColumn} |").Line("|---|---|---|");
+        foreach (var f in raised)
+        {
+            var title = AxisText.For(checkup.Language, f.AxisKey).Title(LinkText(f.RuleId));
+            md.Line($"| {t.Severity(f.Severity)} | [{title}]({f.Key}.md) | {f.LocationCount.ToString(CultureInfo.InvariantCulture)} |");
+        }
+
+        return md.ToString();
+    }
+
+    /// <summary>One follow-up, written so that its page can be filed as an issue as it is. The last line is
+    /// how a later checkup recognises it.</summary>
+    private static string FollowUpPage(string language, FollowUp f, ReportText t)
+    {
+        var axis = AxisText.For(language, f.AxisKey);
+        var md = new StringBuilder()
+            .Line($"# [{t.Severity(f.Severity)} · {t.Grade(f.Grade)}] {axis.Title(Inline(f.RuleId))}")
+            .Line()
+            .Line(t.BackToFollowUps)
+            .Line()
+            .Line($"## {t.ProblemHeading}").Line()
+            .Line(axis.Problem).Line();
+        if (!string.IsNullOrWhiteSpace(f.Statement))
+        {
+            md.Line(t.ToolSays(Inline(f.Statement))).Line();
+        }
+
+        md.Line($"## {t.PlacesHeading}").Line();
+        foreach (var l in f.Locations)
+        {
+            var lines = l.StartLine is not { } start ? ""
+                : l.EndLine is { } end && end != start ? string.Create(CultureInfo.InvariantCulture, $":{start}-{end}")
+                : string.Create(CultureInfo.InvariantCulture, $":{start}");
+            md.Line($"- {Code(l.Path + lines)}{(l.Note is null ? "" : $" — {Inline(l.Note)}")}");
+        }
+
+        if (f.LocationCount > f.Locations.Count)
+        {
+            md.Line($"- {t.MorePlaces(f.LocationCount - f.Locations.Count)}");
+        }
+
+        return md.Line()
+            .Line($"## {t.WhyHeading}").Line()
+            .Line(axis.Why).Line()
+            .Line($"## {t.SuggestionHeading}").Line()
+            .Line(axis.Suggestion).Line()
+            .Line($"`momos-finding:{f.Key}`")
+            .ToString();
+    }
 
     private static string ExamPage(Checkup checkup, ExamRun exam, ProjectModel? model, ReportText t)
     {
@@ -244,6 +332,21 @@ public static class CheckupReportRenderer
         md.Line();
         if (exam.Program != ExamProgram.DesignAnalysis)
         {
+            foreach (var evidence in InOrder(exam).SelectMany(r => r.Evidence.Select(e => (r.AxisKey, e.Command, e.Excerpt))).ToLookup(e => e.AxisKey))
+            {
+                md.Line($"## {t.EvidenceHeading}: `{evidence.Key}`").Line();
+                foreach (var (_, command, excerpt) in evidence)
+                {
+                    Fenced(md, $"$ {command}\n{excerpt}");
+                }
+            }
+
+            if (exam.Measurements.Count > 0)
+            {
+                md.Line($"## {t.MeasurementsHeading}").Line();
+                List(md, exam.Measurements.Select(m => $"{Code(m.Name)} — {Inline(m.Value)}").ToList(), t);
+            }
+
             return md.ToString();
         }
 
@@ -278,6 +381,21 @@ public static class CheckupReportRenderer
         }
 
         return md.ToString();
+    }
+
+    // The fence is longer than any run of backticks in the text, so the text cannot close it.
+    private static void Fenced(StringBuilder md, string text)
+    {
+        var content = SecretMasker.Mask(text).ReplaceLineEndings("\n").Trim('\n');
+        var longest = 0;
+        for (int i = 0, run = 0; i < content.Length; i++)
+        {
+            run = content[i] == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+
+        var fence = new string('`', Math.Max(3, longest + 1));
+        md.Line($"{fence}text").Line(content).Line(fence).Line();
     }
 
     private static void List(StringBuilder md, IReadOnlyList<string> items, ReportText t)

@@ -3,11 +3,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Momos.Worker.Analysis;
 using Momos.Worker.Inspection;
+using Momos.Worker.Quality;
 
 namespace Momos.Worker.Execution;
 
 /// <summary>
-/// Polls Host for the next Pending request — an inspection or an analysis — checks the target
+/// Polls Host for the next Pending request — an inspection or a checkup's exam — checks the target
 /// repository out into a fresh execution session's workspace, and reports the outcome back.
 /// An analysis builds the project model from the checkout — deterministic extraction, then
 /// language-model passes that propose only what they can cite — and submits it. An inspection runs the agent in passes
@@ -21,6 +22,7 @@ public sealed class PullExecutionBackgroundService(
     IInspector inspector,
     IExecutionRuntimeProvider executionRuntimeProvider,
     IProjectAnalyzer analyzer,
+    IStaticQualityExam staticQuality,
     IRepositoryCheckout repositoryCheckout,
     IWebRuntimeProvider webRuntime,
     IWorkerSelfUpdater selfUpdater,
@@ -220,6 +222,23 @@ public sealed class PullExecutionBackgroundService(
             }
             // No RepositoryUrl declared — an honest "nothing to check out" case, not a
             // failure: momos never assumes a repo it wasn't told about.
+
+            if (request.Kind != InspectionRequestKind.Inspection)
+            {
+                // The programs of one checkup must read one commit, whichever of them got here first.
+                var checkedOut = await CommitCheckout.HeadAsync(executionRuntimeProvider, session, cancellationToken);
+                var settled = await hostApiClient.SettleCommitAsync(request, checkedOut, cancellationToken);
+                if (settled != checkedOut)
+                {
+                    await CommitCheckout.SwitchToAsync(executionRuntimeProvider, session, settled, cancellationToken);
+                }
+            }
+
+            if (request.Kind == InspectionRequestKind.StaticQuality)
+            {
+                await hostApiClient.SubmitExamResultsAsync(request, await staticQuality.ExamineAsync(session, cancellationToken), cancellationToken);
+                return;
+            }
 
             if (request.Kind == InspectionRequestKind.Analysis)
             {

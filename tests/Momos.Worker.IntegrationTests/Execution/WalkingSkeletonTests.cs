@@ -10,6 +10,7 @@ using Momos.Worker.Analysis;
 using Momos.Worker.Analysis.Synthesis;
 using Momos.Worker.Execution;
 using Momos.Worker.Inspection;
+using Momos.Worker.Quality;
 using HostClaimStatus = Momos.Host.Domain.ClaimStatus;
 using HostRequestStatus = Momos.Host.Domain.InspectionRequestStatus;
 
@@ -84,6 +85,46 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         Assert.Equal(CorrectionText, carried.Correction);
         await WaitKnowledgeIndexedAsync(http, projectId, version: 2);
         await AssertKnowledgeCarriesCorrectionAsync(host, projectId);
+
+        // A checkup of the same repository, now with a file too large for one: both programs run, and the
+        // report carries the verdicts and the follow-up.
+        await CommitLargeFileAsync();
+        var report2 = await CheckUpAsync(http, host, projectId);
+        AssertEveryLinkResolves(report2);
+        Assert.Contains("| Large files `repository.large-files` | **Watch** · 1 file over 50 MB |", report2.Single(d => d.Path == "results.md").Content);
+        Assert.Contains("**Not examined** · the scanner did not finish", report2.Single(d => d.Path == "results.md").Content);
+        var followUp = Assert.Single(report2, d => d.Path.StartsWith("followups/", StringComparison.Ordinal) && d.Path != "followups/index.md");
+        Assert.Contains("- `data/large.bin` — 51.0 MB", followUp.Content);
+    }
+
+    private async Task CommitLargeFileAsync()
+    {
+        Directory.CreateDirectory(Path.Combine(_repository, "data"));
+        await using (var file = File.Create(Path.Combine(_repository, "data", "large.bin")))
+        {
+            file.SetLength(51L * 1024 * 1024);
+        }
+
+        foreach (var args in new[] { new[] { "add", "." }, ["commit", "-q", "-m", "large"] })
+        {
+            Assert.True((await LocalProcessExecutionRuntimeProvider.RunAsync(_repository, new ExecutionCommand("git", args))).Success);
+        }
+    }
+
+    private async Task<IReadOnlyList<ReportDocumentDto>> CheckUpAsync(HttpClient http, HostApiClient host, Guid projectId)
+    {
+        var created = await http.PostAsJsonAsync($"/projects/{projectId}/checkups", new { language = "en" });
+        created.EnsureSuccessStatusCode();
+        var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
+        await RunWorkerUntilAsync(host, async () =>
+        {
+            checkup = (await http.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!;
+            return checkup.Status == Momos.Host.Domain.CheckupStatus.Completed;
+        });
+        Assert.Equal(Momos.Host.Domain.CheckupStatus.Completed, checkup.Status);
+        // No language model wrote the manual, and no scanner finished: each program ran in part.
+        Assert.Equal([Momos.Host.Domain.ExamRunStatus.Partial, Momos.Host.Domain.ExamRunStatus.Partial], checkup.Exams.Select(e => e.Status));
+        return (await http.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value))!.Documents;
     }
 
     private async Task CreateRepositoryAsync()
@@ -107,11 +148,25 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         requested.EnsureSuccessStatusCode();
         var requestId = (await requested.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value))!.Id;
 
+        InspectionRequestResponse? status = null;
+        await RunWorkerUntilAsync(host, async () =>
+        {
+            status = await http.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value);
+            return status!.Status is HostRequestStatus.Completed or HostRequestStatus.Failed;
+        });
+
+        Assert.True(status?.Status == HostRequestStatus.Completed,
+            $"Analysis ended as {status?.Status}: {status?.FailureReason}");
+    }
+
+    private async Task RunWorkerUntilAsync(HostApiClient host, Func<Task<bool>> done)
+    {
         var worker = new PullExecutionBackgroundService(
             host,
             new AnalysisMustNotRunTheAgent(),
             _runtime,
             DeterministicAnalyzer(_runtime),
+            new StaticQualityExam(_runtime, [new LargeFilesAxis(_runtime), new NoScanner()], NullLogger<StaticQualityExam>.Instance),
             new SandboxCloneCheckout(_runtime, new NoGitCredentials(), NullLogger<SandboxCloneCheckout>.Instance),
             new NoBrowser(),
             new NoSelfUpdate(),
@@ -119,18 +174,11 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
             NullLogger<PullExecutionBackgroundService>.Instance);
 
         await worker.StartAsync(CancellationToken.None);
-        InspectionRequestResponse? status = null;
         try
         {
             var deadline = DateTimeOffset.UtcNow.AddSeconds(60);
-            while (DateTimeOffset.UtcNow < deadline)
+            while (DateTimeOffset.UtcNow < deadline && !await done())
             {
-                status = await http.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value);
-                if (status!.Status is HostRequestStatus.Completed or HostRequestStatus.Failed)
-                {
-                    break;
-                }
-
                 await Task.Delay(100);
             }
         }
@@ -138,9 +186,6 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         {
             await worker.StopAsync(CancellationToken.None);
         }
-
-        Assert.True(status?.Status == HostRequestStatus.Completed,
-            $"Analysis ended as {status?.Status}: {status?.FailureReason}");
     }
 
     // Generous on purpose: with the in-memory embedding fallback and every test class booting its
@@ -218,6 +263,15 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         public Task InspectAsync(
             ExecutionSessionHandle session, ProjectInfo project, string? focus, IWebRuntimeSession? browser, InspectionRecord record, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An analysis request reached the inspection.");
+    }
+
+    /// <summary>The real one is fetched from the internet, which a test must not need.</summary>
+    private sealed class NoScanner : IQualityAxis
+    {
+        public string Key => "repository.secrets";
+
+        public Task<AxisOutcome> ExamineAsync(ExecutionSessionHandle session, CancellationToken cancellationToken) =>
+            Task.FromResult(AxisOutcome.NotExamined("the scanner did not finish"));
     }
 
     private sealed class NoSelfUpdate : IWorkerSelfUpdater

@@ -24,7 +24,7 @@ public static class ExamProgram
     /// <summary>The design analysis: the project model and its engineering manual.</summary>
     public const string DesignAnalysis = "design-analysis";
 
-    /// <summary>Static quality: findings from linters and analyzers. No checkup runs it yet.</summary>
+    /// <summary>Static quality: axes judged from the output of tools, without a language model.</summary>
     public const string StaticQuality = "static-quality";
 
     /// <summary>Convention conformance: the code checked against the project's own conventions. No checkup runs it yet.</summary>
@@ -46,7 +46,7 @@ public sealed class Checkup
     public required string Language { get; init; }
     public string? CommitRef { get; init; }
 
-    /// <summary>The commit the design analysis read; known once it has submitted its model.</summary>
+    /// <summary>The commit every program of this checkup reads: the one the first of them checked out.</summary>
     public string? BaseCommit { get; set; }
 
     /// <summary>The project model version the design analysis produced.</summary>
@@ -70,4 +70,10 @@ public sealed class ExamRun
     public ExamRunStatus Status { get; set; } = ExamRunStatus.Pending;
     public string? Reason { get; set; }
     public Guid? ProjectModelId { get; set; }
+
+    /// <summary>One per axis, for a program that judges axes; empty for the design analysis.</summary>
+    public List<ExamResult> Results { get; init; } = [];
+
+    public List<FollowUp> FollowUps { get; init; } = [];
+    public List<ExamMeasurement> Measurements { get; set; } = [];
 }

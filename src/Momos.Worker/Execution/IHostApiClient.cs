@@ -16,6 +16,13 @@ public interface IHostApiClient
     /// the analysis counterpart of <see cref="SubmitReportAsync"/>.</summary>
     Task SubmitModelAsync(ClaimedInspectionRequest request, ProjectModelPayload model, CancellationToken cancellationToken);
 
+    /// <summary>Completes a claimed static quality request.</summary>
+    Task SubmitExamResultsAsync(ClaimedInspectionRequest request, ExamResultsPayload results, CancellationToken cancellationToken);
+
+    /// <summary>Tells the Host which commit this Worker checked out for a request, and gets the one to read: another
+    /// program of the same checkup may have settled it already.</summary>
+    Task<string> SettleCommitAsync(ClaimedInspectionRequest request, string checkedOut, CancellationToken cancellationToken);
+
     Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
 
     /// <summary>Renews the claim on a request this Worker is still running. False when the request is no

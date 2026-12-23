@@ -70,6 +70,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -150,6 +151,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -181,6 +183,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -212,6 +215,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -244,6 +248,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -269,6 +274,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -299,6 +305,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, credentials, logger),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -334,6 +341,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -365,6 +373,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -394,6 +403,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -420,6 +430,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -448,6 +459,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -510,6 +522,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -554,6 +567,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -592,6 +606,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -629,6 +644,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -654,6 +670,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -693,6 +710,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
@@ -718,6 +736,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             selfUpdater,
@@ -750,6 +769,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             selfUpdater,
@@ -784,6 +804,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(throwsForFirstNCalls: 5),
@@ -828,7 +849,7 @@ public sealed class PullExecutionBackgroundServiceTests
             _ => new(false, null, $"unexpected command: {string.Join(' ', command.Args)}", 1),
         };
         var service = new PullExecutionBackgroundService(
-            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider),
+            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider), new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -861,7 +882,7 @@ public sealed class PullExecutionBackgroundServiceTests
             ? new(false, null, "not a git repository", 1)
             : new(true, "", null, 1);
         var service = new PullExecutionBackgroundService(
-            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider),
+            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider), new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -875,6 +896,39 @@ public sealed class PullExecutionBackgroundServiceTests
         var failure = Assert.Single(hostClient.SubmittedFailures);
         Assert.Equal(requestId, failure.Id);
         Assert.Contains("not a git repository", failure.Reason);
+        Assert.Single(executionProvider.ClosedSessions);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("def456")]
+    public async Task ExecuteAsync_AStaticQualityRequest_IsExaminedAtTheCommitTheHostSettled(string? settled)
+    {
+        var requestId = Guid.NewGuid();
+        var hostClient = new FakeHostApiClient(
+            [new ClaimedInspectionRequest(requestId, Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null, InspectionRequestKind.StaticQuality)],
+            repositoryUrl: "https://example.invalid/acme.git")
+        {
+            SettledCommit = settled,
+        };
+        var chat = new FakeChatClientProvider("should never be asked");
+        var (inspector, executionProvider) = BuildInspector(chat);
+        executionProvider.Respond = command => new(true, command.Args is ["rev-parse", ..] ? "abc123\n" : "", null, 1);
+        var service = new PullExecutionBackgroundService(
+            hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider), new FakeStaticQualityExam(),
+            CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
+            new FakeWorkerSelfUpdater(),
+            Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
+            NullLogger<PullExecutionBackgroundService>.Instance);
+
+        await service.StartAsync(CancellationToken.None);
+        await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(requestId, Assert.Single(hostClient.SubmittedExamResults).Id);
+        var checkouts = executionProvider.ExecutedCommands.Where(c => c.Command.Args is ["checkout", ..]).Select(c => c.Command.Args[^1]);
+        Assert.Equal(settled is null ? [] : [settled], checkouts);
+        Assert.Null(chat.LastClient);
         Assert.Single(executionProvider.ClosedSessions);
     }
 
@@ -892,6 +946,7 @@ public sealed class PullExecutionBackgroundServiceTests
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
+            new FakeStaticQualityExam(),
             CloneWith(executionProvider, new FakeGitCredentialSource()),
             webRuntime,
             new FakeWorkerSelfUpdater(),

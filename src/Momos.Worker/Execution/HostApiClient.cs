@@ -47,6 +47,22 @@ public sealed class HostApiClient(HttpClient httpClient, WorkerCapabilities capa
         await EnsureAcceptedAsync(response, cancellationToken);
     }
 
+    public async Task SubmitExamResultsAsync(ClaimedInspectionRequest request, ExamResultsPayload results, CancellationToken cancellationToken)
+    {
+        var response = await httpClient.PostAsJsonAsync(
+            $"/exam-requests/{request.Id}/results?claim={request.Claim}", results, JsonOptions, cancellationToken);
+        await EnsureAcceptedAsync(response, cancellationToken);
+    }
+
+    public async Task<string> SettleCommitAsync(ClaimedInspectionRequest request, string checkedOut, CancellationToken cancellationToken)
+    {
+        var response = await httpClient.PostAsJsonAsync(
+            $"/inspection-requests/{request.Id}/commit?claim={request.Claim}", new RequestCommit(checkedOut), JsonOptions, cancellationToken);
+        await EnsureAcceptedAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<RequestCommit>(JsonOptions, cancellationToken))?.Commit
+            ?? throw new InvalidOperationException("Host returned an empty body for the request's commit.");
+    }
+
     public async Task SubmitFailureAsync(ClaimedInspectionRequest request, string reason, FailureCause cause, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         var response = await httpClient.PostAsJsonAsync(

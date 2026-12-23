@@ -45,6 +45,6 @@ public sealed partial class RoleKeyHandler : DelegatingHandler
         return response;
     }
 
-    [GeneratedRegex("^/(inspection-requests/(claim-next|[^/]+/(report|fail|heartbeat))|analysis-requests/[^/]+/model)$")]
+    [GeneratedRegex("^/(inspection-requests/(claim-next|[^/]+/(report|fail|heartbeat|commit))|analysis-requests/[^/]+/model|exam-requests/[^/]+/results)$")]
     private static partial Regex WorkerRoute();
 }

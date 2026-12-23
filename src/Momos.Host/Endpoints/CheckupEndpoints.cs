@@ -46,7 +46,14 @@ public static class CheckupEndpoints
             };
             var checkup = new Checkup { ProjectId = projectId, Language = language, CommitRef = (request?.CommitRef).TrimmedOrNull() };
             checkup.Exams.Add(new ExamRun { Program = ExamProgram.DesignAnalysis, RequestId = analysis.Id });
-            db.InspectionRequests.Add(analysis);
+            var quality = new InspectionRequest
+            {
+                ProjectId = projectId,
+                Kind = InspectionRequestKind.StaticQuality,
+                CommitRef = analysis.CommitRef,
+            };
+            checkup.Exams.Add(new ExamRun { Program = ExamProgram.StaticQuality, RequestId = quality.Id });
+            db.InspectionRequests.AddRange(analysis, quality);
             db.Checkups.Add(checkup);
             await db.SaveChangesAsync(cancellationToken);
 
@@ -91,7 +98,10 @@ public static class CheckupEndpoints
 
         app.MapGet("/checkups/{id:guid}/report", async (Guid id, MomosDbContext db, CancellationToken cancellationToken) =>
         {
-            var checkup = await db.Checkups.AsNoTracking().Include(c => c.Exams).SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+            var checkup = await db.Checkups.AsNoTracking().AsSplitQuery()
+                .Include(c => c.Exams).ThenInclude(e => e.Results)
+                .Include(c => c.Exams).ThenInclude(e => e.FollowUps)
+                .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
             if (checkup is null)
             {
                 return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Checkup not found.");

@@ -18,9 +18,10 @@ public sealed class WorkerCompatibilityOptions
     /// Worker would be refused only at submission, after the whole analysis. Protocol 5 added the
     /// request <c>Language</c> to claim-next: a protocol-4 Worker would write every manual in English.
     /// Protocol 6 made every call about a claimed request carry the claim's number: a protocol-5 Worker would be
-    /// refused at its first heartbeat.
+    /// refused at its first heartbeat. Protocol 7 added the static quality exam: a protocol-6 Worker cannot
+    /// read the kind of such a request.
     /// </summary>
-    public int MinSupportedProtocolVersion { get; set; } = 6;
+    public int MinSupportedProtocolVersion { get; set; } = 7;
 
     /// <summary>Soft update hint returned only when it differs from the Worker's reported
     /// WorkerVersion. Null (the default) means "unset" — an operator sets this when cutting a

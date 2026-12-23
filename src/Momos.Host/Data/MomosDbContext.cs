@@ -111,6 +111,22 @@ public sealed class MomosDbContext(DbContextOptions<MomosDbContext> options) : D
         exam.HasIndex(e => e.RequestId).IsUnique();
         exam.HasOne<InspectionRequest>().WithMany().HasForeignKey(e => e.RequestId).OnDelete(DeleteBehavior.Restrict);
         exam.HasOne<ProjectModel>().WithMany().HasForeignKey(e => e.ProjectModelId).OnDelete(DeleteBehavior.Restrict);
+        exam.Property(e => e.Measurements).HasJsonColumn();
+        exam.HasMany(e => e.Results).WithOne().HasForeignKey(r => r.ExamRunId).OnDelete(DeleteBehavior.Cascade);
+        exam.HasMany(e => e.FollowUps).WithOne().HasForeignKey(f => f.ExamRunId).OnDelete(DeleteBehavior.Cascade);
+
+        var result = modelBuilder.Entity<ExamResult>();
+        result.ToTable("ExamResults");
+        result.Property(r => r.Verdict).HasConversion<string>();
+        result.Property(r => r.Evidence).HasJsonColumn();
+        result.HasIndex(r => new { r.ExamRunId, r.AxisKey }).IsUnique();
+
+        var followUp = modelBuilder.Entity<FollowUp>();
+        followUp.ToTable("FollowUps");
+        followUp.Property(f => f.Severity).HasConversion<string>();
+        followUp.Property(f => f.Grade).HasConversion<string>();
+        followUp.Property(f => f.Locations).HasJsonColumn();
+        followUp.HasIndex(f => new { f.ExamRunId, f.Key }).IsUnique();
 
         // Access, not history: removing either side simply withdraws the grant.
         modelBuilder.Entity<IntegrationClient>().HasIndex(c => c.TokenHash).IsUnique();

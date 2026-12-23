@@ -54,9 +54,10 @@ public sealed partial class CheckupReportRendererTests
             .Concat(model.Invariants.SelectMany(i => new[] { i.Statement, i.Kind }))
             .Concat(model.Intents.Select(i => i.Statement))
             .Concat(model.Decisions.SelectMany(d => d.Alternatives.Append(d.Summary).Append(d.Rationale)))
-            .Append("acme").OfType<string>().Where(t => t.Length > 0).OrderByDescending(t => t.Length).ToList();
+            .Append("acme").Append("Uncovered &lt;b&gt;a token&lt;/b&gt;").OfType<string>().Where(t => t.Length > 0).OrderByDescending(t => t.Length).ToList();
 
         foreach (var page in CheckupReportRenderer.Render("acme", Checkup("ko", ExamRunStatus.Partial, "token budget reached"), model)
+            .Concat(CheckupReportRenderer.Render("acme", WithFollowUps("ko"), model))
             .Where(d => !d.Path.StartsWith("exams/", StringComparison.Ordinal))) // the raw record keeps the Worker's words
         {
             var own = CodeOrLinkTarget().Replace(page.Content, "");
@@ -80,6 +81,58 @@ public sealed partial class CheckupReportRendererTests
         Assert.Contains("clone failed", docs.Single(d => d.Path == "results.md").Content);
     }
 
+    private static Checkup WithFollowUps(string language)
+    {
+        var checkup = Checkup(language, ExamRunStatus.Completed);
+        checkup.Exams.Add(new ExamRun
+        {
+            Program = ExamProgram.StaticQuality,
+            RequestId = Guid.NewGuid(),
+            Status = ExamRunStatus.Partial,
+            Reason = "repository.large-files: the files of the commit could not be listed",
+            Results =
+            [
+                new ExamResult { AxisKey = ExamAxis.Secrets, Verdict = ExamVerdict.Watch, Count = 22, Evidence = [new("gitleaks dir .", "github-pat: 22\n```\nnot the end")] },
+                new ExamResult { AxisKey = ExamAxis.LargeFiles, Verdict = ExamVerdict.NotExamined, Count = 0, Reason = "the files of the commit could not be listed" },
+            ],
+            FollowUps =
+            [
+                new FollowUp
+                {
+                    Key = "0123456789ab", AxisKey = ExamAxis.Secrets, RuleId = "github-pat", Severity = FollowUpSeverity.Major, Grade = FollowUpGrade.Observed,
+                    Statement = "Uncovered <b>a token</b>", Locations = [new("src/a.cs", 3, 3), new("src/b.cs", 5, 9)], LocationCount = 22,
+                },
+            ],
+            Measurements = [new("gitleaks-version", "8.30.1")],
+        });
+        return checkup;
+    }
+
+    [Fact]
+    public void AFollowUp_HasAPageThatCanBeFiledAsItIs()
+    {
+        var docs = CheckupReportRenderer.Render("acme", WithFollowUps("en"), DeepReportRendererTests.SampleModel());
+        var page = Doc(docs, "followups/0123456789ab.md");
+
+        Assert.StartsWith("# [Major · Observed] Text that looks like a credential is committed (github-pat)\n", page);
+        Assert.Contains("- `src/a.cs:3`\n- `src/b.cs:5-9`\n- and 20 more\n", page);
+        Assert.Contains("&lt;b&gt;a token", page);
+        Assert.EndsWith("`momos-finding:0123456789ab`\n", page);
+        Assert.Contains("(0123456789ab.md) | 22 |", Doc(docs, "followups/index.md"));
+        Assert.Contains("  - Committed secrets — **Watch** · 22 places", Doc(docs, "index.md"));
+        // Evidence that holds a fence of its own cannot end the one around it.
+        Assert.Contains("````text\n$ gitleaks dir .\n", Doc(docs, "exams/static-quality.md"));
+    }
+
+    [Fact]
+    public void EveryAxis_HasTextInEveryLanguage()
+    {
+        foreach (var axis in ExamProgram.All.SelectMany(ExamAxis.Of))
+        {
+            Assert.All(ReportLanguage.Supported, language => Assert.NotEmpty(AxisText.For(language, axis).Name));
+        }
+    }
+
     [Fact]
     public void ProgramsThisCheckupDidNotInclude_AreSaidToBeNotIncluded_NotNormal()
     {
@@ -94,10 +147,11 @@ public sealed partial class CheckupReportRendererTests
     private static ProjectModel WithAChapterNotAnalyzed() => DeepReportRendererTests.WithCoverage(DeepReportRendererTests.SampleModel(), new ModelCoverage(
         [], [new CoverageGap("manual-chapter", "risks.md: token budget reached")], [], null));
 
-    public static TheoryData<string> Trees => ["en completed", "ko completed", "en partial", "not run", "no outline"];
+    public static TheoryData<string> Trees => ["follow-ups", "en completed", "ko completed", "en partial", "not run", "no outline"];
 
     private static IReadOnlyList<ReportDocument> Tree(string name) => name switch
     {
+        "follow-ups" => CheckupReportRenderer.Render("acme", WithFollowUps("ko"), DeepReportRendererTests.SampleModel()),
         "en completed" => CheckupReportRenderer.Render("acme", Checkup("en", ExamRunStatus.Completed), DeepReportRendererTests.SampleModel()),
         "ko completed" => CheckupReportRenderer.Render("acme", Checkup("ko", ExamRunStatus.Completed), DeepReportRendererTests.SampleModel()),
         "en partial" => CheckupReportRenderer.Render("acme", Checkup("en", ExamRunStatus.Partial, "token budget reached"), WithAChapterNotAnalyzed()),

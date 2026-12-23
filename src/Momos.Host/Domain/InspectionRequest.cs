@@ -29,14 +29,17 @@ public enum FailureCause
 }
 
 /// <summary>
-/// What a claimed request asks a Worker to do. Both kinds share one queue — claim-next's
+/// What a claimed request asks a Worker to do. All kinds share one queue — claim-next's
 /// compare-and-swap, reclaim lease, worker auth and protocol gate don't depend on the kind —
-/// but each kind has its own completion contract (an inspection report vs. a project model).
+/// but each kind has its own completion contract (an inspection report, a project model, or exam results).
 /// </summary>
 public enum InspectionRequestKind
 {
     Inspection,
     Analysis,
+
+    /// <summary>The static quality exam of a checkup.</summary>
+    StaticQuality,
 }
 
 /// <summary>

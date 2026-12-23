@@ -22,6 +22,7 @@ using Momos.Worker.Analysis;
 using Momos.Worker.Analysis.Synthesis;
 using Momos.Worker.Execution;
 using Momos.Worker.Inspection;
+using Momos.Worker.Quality;
 using Momos.Worker.SelfUpdate;
 using YEnclave;
 using YEnclave.Client;
@@ -71,6 +72,11 @@ public static partial class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IManualSynthesizer, ManualSynthesizer>();
         services.AddSingleton<IProjectAnalyzer, ProjectAnalyzer>();
+
+        // The cheap axes first.
+        services.AddSingleton<IQualityAxis, LargeFilesAxis>();
+        services.AddSingleton<IQualityAxis, SecretsAxis>();
+        services.AddSingleton<IStaticQualityExam, StaticQualityExam>();
         services
             .AddOptions<GitCredentialOptions>()
             .Bind(configuration.GetSection(GitCredentialOptions.SectionName))
