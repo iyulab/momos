@@ -36,6 +36,12 @@ public static class InspectionPrompts
     public const string CheckWrapUp =
         "Stop running things. If an output you already have shows the defect, call ReportFinding and quote it; otherwise call DropSuspicion and say what you saw.";
 
+    /// <summary>Asked once of a tester who stopped without a verdict: what it did is lost unless it says what it showed.</summary>
+    public const string CheckUnsettled =
+        "You stopped without settling the suspicion. If an output you have shows the defect, call ReportFinding and quote it. " +
+        "If you ran it and the project did the right thing, call DropSuspicion and say what you saw. " +
+        "If you have not run it yet, run it once now and then decide; if it cannot be run here, call DropSuspicion with cannotBeRun.";
+
     public static string Survey(ProjectInfo project, string? focus, int maxAreas, IReadOnlyList<string> services, string? browser)
     {
         var text = new StringBuilder()

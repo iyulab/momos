@@ -84,6 +84,7 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
 
     private async Task FollowUpAsync(IAgentLoop loop, string reminder, CancellationToken cancellationToken)
     {
+        logger.LogInformation("The pass stopped still owing something; asking once more");
         try
         {
             await loop.RunAsync(reminder, cancellationToken);

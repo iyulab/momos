@@ -82,7 +82,8 @@ public sealed class Inspector(
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
             await RunAsync($"check: {title}", [.. tools.All(), .. startService], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], browserText),
-                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / (suspicions.Count - i));
+                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / (suspicions.Count - i),
+                missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null);
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
             record.ToolCalls.Add(new ToolCallEntry(
                 $"Suspicion{tools.Outcome}", title, tools.Outcome is SuspicionOutcome.Confirmed or SuspicionOutcome.Dropped or SuspicionOutcome.AlreadyReported, (int)(time.GetUtcNow() - checkedFrom).TotalMilliseconds));
@@ -101,14 +102,14 @@ public sealed class Inspector(
         TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
 
         async Task<PassOutcome> RunAsync(
-            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice)
+            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
             var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp));
             var outcome = await runner.RunAsync(
                 token => loops.CreateInspectionLoopAsync(session, project.Id, tools, browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
-                prompt, new PassLimits(budget, slice));
+                prompt, new PassLimits(budget, slice), missing);
             logger.LogInformation(
                 "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s); tool calls: {Calls}",
                 pass, outcome.Failure ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, monitor.Summary());

@@ -165,6 +165,20 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task ATesterWhoStopsWithoutAVerdict_IsAskedForOneOnce()
+    {
+        var asked = Pass(Try(), Done(), Drop());
+        var silent = Pass(Try());
+        var settled = Pass(Try(), Drop());
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2"), Suspect("a3")), asked, silent, settled);
+
+        Assert.Equal(["SuspicionDropped a1 True", "SuspicionUnsettled a2 False", "SuspicionDropped a3 True"], Outcomes(record));
+        Assert.Single(silent.LastMessages!, m => m.Text.Contains("without settling", StringComparison.Ordinal));
+        Assert.DoesNotContain("without settling", Prompt(settled));
+    }
+
+    [Fact]
     public async Task ASuspicionThatWasOnlyReadAbout_IsNotDropped()
     {
         var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Read(), Drop()));
