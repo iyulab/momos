@@ -22,11 +22,12 @@ public sealed class InspectionOptions
     /// <summary>Tokens the pass over one area may spend.</summary>
     public long MaxAreaTokens { get; set; } = 400_000;
 
-    /// <summary>Tokens the pass that tries one suspicion may spend.</summary>
-    public long MaxCheckTokens { get; set; } = 400_000;
+    /// <summary>Tokens the pass that tries one suspicion may spend. Passes left to finish on their own took up
+    /// to 870,000, and half of them more than 400,000.</summary>
+    public long MaxCheckTokens { get; set; } = 1_000_000;
 
     /// <summary>Tokens all passes of one inspection may spend together.</summary>
-    public long MaxTotalTokens { get; set; } = 8_000_000;
+    public long MaxTotalTokens { get; set; } = 16_000_000;
 
     /// <summary>Reading calls in a row after which a pass that has to write something down is reminded to.</summary>
     public int ReadsBeforeNudge { get; set; } = 8;
