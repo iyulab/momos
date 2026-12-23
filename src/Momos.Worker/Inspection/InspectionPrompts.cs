@@ -159,7 +159,7 @@ public static class InspectionPrompts
         text.AppendLine("</data>");
         if (reported.Count > 0)
         {
-            text.AppendLine().AppendLine("Already reported in this inspection. If yours is the same defect, drop it with sameAsFinding set to its number, without trying it again. Findings of earlier inspections that the project knowledge shows do not count: try those.").AppendLine("<data>");
+            text.AppendLine().AppendLine("Already reported in this inspection. If yours is the same defect, call SameAsFinding with its number, without trying it again. Findings of earlier inspections that the project knowledge shows do not count: try those.").AppendLine("<data>");
             for (var n = 0; n < reported.Count; n++)
             {
                 var description = reported[n].Description;

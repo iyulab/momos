@@ -142,7 +142,13 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
     /// <summary>Findings offered that were refused, most often because the quoted output did not hold up.</summary>
     public int Refused => _reporting.Refused;
 
-    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion)];
+    public IReadOnlyList<AIFunction> All() =>
+    [
+        AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion),
+        // Offered as a choice of its own, and only when there is something to be the same as: as an argument of
+        // the other one it was filled in for suspicions that were simply wrong.
+        .. _before > 0 ? [AIFunctionFactory.Create(SameAsFinding)] : Array.Empty<AIFunction>(),
+    ];
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
     public string? RefuseCommand(CommandKind kind) =>
@@ -150,30 +156,27 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
             ? $"Not run: {MaxReadsInARow} commands in a row only read files. Write the test with what you know and run it; its errors will tell you what is missing."
             : null;
 
+    [Description("The suspicion is a real defect, and this inspection has already reported it.")]
+    public string SameAsFinding(
+        [Description("Its number in the list of what this inspection already reported. Findings of earlier inspections do not count.")] int number)
+    {
+        if (number < 1 || number > _before)
+        {
+            return $"Rejected: this inspection's findings are numbered 1 to {_before}. Earlier inspections' findings do not count: try the suspicion.";
+        }
+
+        (_ended, Reason) = (SuspicionOutcome.AlreadyReported, $"same as finding {number}");
+        return "Noted. Finish now.";
+    }
+
     [Description("Drop the suspicion because you ran it and the project did the right thing.")]
     public string DropSuspicion(
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
-        [Description("True only if there is no way to run it in this sandbox.")] bool cannotBeRun = false,
-        [Description("The number of the finding in the list of what this inspection already reported, if it is the same defect. " +
-            "Leave it out when the project did the right thing. " +
-            "Earlier inspections' findings in the project knowledge do not count.")] int? sameAsFinding = null)
+        [Description("True only if there is no way to run it in this sandbox.")] bool cannotBeRun = false)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {
             return "Rejected: Reason must not be empty.";
-        }
-
-        if (sameAsFinding is { } number)
-        {
-            if (number < 1 || number > _before)
-            {
-                return _before == 0
-                    ? "Rejected: this inspection has reported nothing yet. Try the suspicion."
-                    : $"Rejected: this inspection's findings are numbered 1 to {_before}. Earlier inspections' findings do not count: try the suspicion.";
-            }
-
-            (_ended, Reason) = (SuspicionOutcome.AlreadyReported, $"same as finding {number}: {reason.Trim()}");
-            return "Noted. Finish now.";
         }
 
         if (cannotBeRun)

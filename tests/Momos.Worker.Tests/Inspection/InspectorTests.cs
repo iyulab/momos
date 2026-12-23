@@ -216,7 +216,7 @@ public sealed class InspectorTests
     [Fact]
     public async Task ASuspicionThatIsAlreadyAFinding_IsNotTriedAgain()
     {
-        var second = Pass(Call("DropSuspicion", new() { ["reason"] = "Same as the first.", ["sameAsFinding"] = 1 }));
+        var second = Pass(Call("SameAsFinding", new() { ["number"] = 1 }));
 
         var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Report()), second);
 
@@ -228,7 +228,7 @@ public sealed class InspectorTests
     public async Task WithNothingReported_ASuspicionCannotBeAlreadyReported()
     {
         var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")),
-            Pass(Call("DropSuspicion", new() { ["reason"] = "Known.", ["sameAsFinding"] = 1 })));
+            Pass(Call("SameAsFinding", new() { ["number"] = 1 })));
 
         Assert.Equal(["SuspicionUnsettled a1 False"], Outcomes(record));
     }
@@ -237,7 +237,7 @@ public sealed class InspectorTests
     public async Task ASuspicionCanOnlyBeTheSameAsAFindingOfThisInspection()
     {
         var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Report()),
-            Pass(Call("DropSuspicion", new() { ["reason"] = "In the knowledge from last week.", ["sameAsFinding"] = 2 })));
+            Pass(Call("SameAsFinding", new() { ["number"] = 2 })));
 
         Assert.Equal(["SuspicionConfirmed a1 True", "SuspicionUnsettled a2 False"], Outcomes(record));
     }
