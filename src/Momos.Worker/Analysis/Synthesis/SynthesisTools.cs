@@ -39,7 +39,7 @@ public sealed record ProposedFlowStep(
 /// Each rejection is logged by tool and reason (the coverage keeps only the counts) — the message
 /// itself only where it cannot echo repository text back into the Worker's log.
 /// </summary>
-public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, int maxChapters, ILogger? logger = null, int stuckAfter = SynthesisTools.DefaultStuckAfter)
+public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, int maxChapters, ILogger? logger = null, int stuckAfter = SynthesisTools.DefaultStuckAfter, string language = "en")
 {
     /// <summary>Rejections in a row, from one tool for one reason, after which the pass is given up.</summary>
     public const int DefaultStuckAfter = 5;
@@ -51,6 +51,7 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
 
     private (string Tool, string Reason, int? Round)? _lastRejection;
     private int _rejectionsInARow;
+    private readonly HashSet<string> _sentBack = new(StringComparer.Ordinal);
 
     /// <summary>Called once, when the agent keeps sending proposals that are rejected for the same
     /// reason and the pass should end instead of spending the rest of its time on them.</summary>
@@ -79,6 +80,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         {
             return Reject(RejectionReason.ChapterLimit,
                 $"The chapter plan is full ({maxChapters} of {maxChapters}); merge this into one of them, propose no more chapters and finish the overview.");
+        }
+
+        if (AskToRewrite(guide ?? "", [title, purpose]) is { } rewrite)
+        {
+            return rewrite;
         }
 
         var recorded = Recorded(stage.AddSection(title.Trim(), purpose.Trim(), string.IsNullOrWhiteSpace(guide) ? null : guide.Trim()).Path);
@@ -133,6 +139,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             verified.Add(normalized);
         }
 
+        if (AskToRewrite(key, [statement]) is { } rewrite)
+        {
+            return rewrite;
+        }
+
         var capped = DraftRules.CapConfidence(claim with { Evidence = verified }, stage.FindClaim);
         stage.AddClaim(capped);
         return capped.Confidence == claim.Confidence
@@ -169,6 +180,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         if (DraftRules.CheckClaimRefs(claimKeys, stage.FindClaim) is { Accepted: false } refs)
         {
             return Reject(refs);
+        }
+
+        if (AskToRewrite(componentId, [responsibility]) is { } rewrite)
+        {
+            return rewrite;
         }
 
         stage.DescribeComponent(componentId, responsibility.Trim(), claimKeys);
@@ -300,6 +316,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return Reject(refs, tool);
         }
 
+        if (AskToRewrite(id, [text], tool) is { } rewrite)
+        {
+            return rewrite;
+        }
+
         add(id);
         return Recorded(id);
     }
@@ -340,6 +361,19 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         _lastRejection = null;
         _rejectionsInARow = 0;
         return $"Recorded as {id}.";
+    }
+
+    /// <summary>Sends an otherwise acceptable proposal back for words of another language in it, once: a second
+    /// attempt is taken as it comes, since what it says matters more than a stray word.</summary>
+    private string? AskToRewrite(string about, string[] texts, [CallerMemberName] string tool = "")
+    {
+        if (ForeignScript.In(language, texts) is not { Count: > 0 } found || !_sentBack.Add($"{tool} {about}"))
+        {
+            return null;
+        }
+
+        logger?.LogInformation("{Tool} proposal sent back for words that are not Korean", tool);
+        return $"Not recorded yet: the text has words that are not Korean ({string.Join(", ", found)}). Send the same proposal again with those words in Korean. A name quoted from the repository belongs in quotation marks.";
     }
 
     private const string PassClosed =

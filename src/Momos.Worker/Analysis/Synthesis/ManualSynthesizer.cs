@@ -49,7 +49,7 @@ public sealed class ManualSynthesizer(
         var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, logger);
 
         var overview = draft.Stage(section: null);
-        var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger);
+        var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger, language: language ?? "en");
         var failure = await RunPassAsync("overview", overviewTools, overviewTools.ForOverview(),
             AnalysisPrompts.Overview(project, skeleton, o.MaxChapters, o.MaxOverviewTokens), o.MaxOverviewTokens, AnalysisPrompts.OverviewWrapUp);
         // Only planned chapters make a plan worth keeping; a claim the overview verified on its
@@ -86,7 +86,7 @@ public sealed class ManualSynthesizer(
                 // settles cannot starve the ones after it.
                 var remaining = o.MaxDuration - (time.GetUtcNow() - started);
                 var share = remaining / (sections.Count - i);
-                var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger);
+                var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger, language: language ?? "en");
                 var chapterFailure = await RunPassAsync(section.Path, chapterTools, chapterTools.ForChapter(),
                     AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, AnalysisPrompts.ChapterWrapUp, share,
                     () => stage.LacksOwnerSummary ? AnalysisPrompts.SummaryMissing : null);

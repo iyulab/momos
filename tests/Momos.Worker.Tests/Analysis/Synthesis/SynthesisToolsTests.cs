@@ -12,7 +12,7 @@ public sealed class SynthesisToolsTests
 
     private static readonly ProposedEvidence QueueCode = new(ProposedEvidenceKind.Code, Path: "src/App/Queue.cs", Symbol: "sealed class Queue");
 
-    private static (SynthesisTools Tools, DraftStage Stage) Tools(DraftSection? section = null, SynthesisDraft? draft = null, int maxChapters = 12)
+    private static (SynthesisTools Tools, DraftStage Stage) Tools(DraftSection? section = null, SynthesisDraft? draft = null, int maxChapters = 12, string language = "en")
     {
         draft ??= new SynthesisDraft(SynthesisDraftTests.Skeleton());
         var runtime = new FakeExecutionRuntimeProvider
@@ -25,7 +25,7 @@ public sealed class SynthesisToolsTests
             },
         };
         var stage = draft.Stage(section);
-        return (new SynthesisTools(stage, new EvidenceVerifier(runtime, new ExecutionSessionHandle("s"), Base), maxChapters), stage);
+        return (new SynthesisTools(stage, new EvidenceVerifier(runtime, new ExecutionSessionHandle("s"), Base), maxChapters, language: language), stage);
     }
 
     [Fact]
@@ -40,6 +40,31 @@ public sealed class SynthesisToolsTests
         var claim = stage.FindClaim(key)!;
         Assert.Equal(ClaimOrigin.Synthesized, claim.Origin);
         Assert.Equal("src/App/Queue.cs", Assert.Single(claim.Evidence).Path);
+    }
+
+    [Fact]
+    public async Task KoreanProseWithChineseWords_IsSentBackOnce_AndNotCountedAsARejection()
+    {
+        var (tools, stage) = Tools(language: "ko");
+        Task<string> ProposeAsync(string statement) => tools.ProposeClaim("queue", ClaimTier.Fact, statement, ClaimConfidence.High, [QueueCode], CancellationToken.None);
+
+        var first = await ProposeAsync("요청은 自己在 큐에 쌓인다.");
+
+        Assert.StartsWith("Not recorded yet: ", first);
+        Assert.Contains("(自己在)", first);
+        Assert.Equal(0, stage.StagedClaimCount);
+        Assert.Empty(stage.Draft.Rejections);
+        Assert.StartsWith("Recorded as ", await ProposeAsync("요청은 因此 큐에 쌓인다."));
+    }
+
+    [Theory]
+    [InlineData("ko", "상태 이름은 `完了`와 «待機»이다.")]
+    [InlineData("en", "The queue holds 待機 requests.")]
+    public async Task WordsQuotedFromTheRepository_OrInAnotherReportLanguage_AreLeftAlone(string language, string statement)
+    {
+        var (tools, _) = Tools(language: language);
+
+        Assert.StartsWith("Recorded as ", await tools.ProposeClaim("queue", ClaimTier.Fact, statement, ClaimConfidence.High, [QueueCode], CancellationToken.None));
     }
 
     [Fact]
