@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Momos.Worker.Execution;
 
@@ -11,7 +12,7 @@ namespace Momos.Worker.Inspection;
 /// and a test that uses it are made in two passes, so that the first is not lost when the second fails and leaves
 /// its long way there out of the second one's conversation.
 /// </summary>
-public sealed class DatabaseTools(
+public sealed partial class DatabaseTools(
     IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, SourceExcerpts sources, ServiceTools services, ToolCallTraceSink trace, RunOutputLedger outputs)
 {
     private const int MaxOutput = 3_000;
@@ -20,13 +21,15 @@ public sealed class DatabaseTools(
     // Starting the project and signing in is what makes the test long, and what the testers after this one copy.
     private const int MaxTest = 16_000;
 
+    private bool _refusalSaid;
+
     /// <summary>The database as it was proved to work, with the test once that ran too; null until then.</summary>
     public PreparedDatabase? Prepared { get; private set; }
 
     /// <summary>Why there is none, or no test for it, in the tester's own words; null when it gave no reason.</summary>
     public string? Without { get; private set; }
 
-    public IReadOnlyList<AIFunction> ForDatabase() => [AIFunctionFactory.Create(RecordDatabase), AIFunctionFactory.Create(GiveUpDatabase)];
+    public IReadOnlyList<AIFunction> ForDatabase() => [AIFunctionFactory.Create(RecordDatabase), AIFunctionFactory.Create(GiveUpBeforeDatabase, nameof(GiveUpDatabase))];
 
     public IReadOnlyList<AIFunction> ForTest() => [AIFunctionFactory.Create(RecordDatabaseTest), AIFunctionFactory.Create(GiveUpDatabase)];
 
@@ -100,10 +103,27 @@ public sealed class DatabaseTools(
             return $"Rejected: command failed.\n{output}";
         }
 
+        // Written to pass whatever comes back, a test that was turned away at the door looks as good as one that
+        // stored something, and every tester who copies it is turned away too.
+        var refused = Refusal().Match(output) is { Success: true } refusal ? refusal.Value : null;
+        if (refused is not null && !_refusalSaid)
+        {
+            _refusalSaid = true;
+            return $"Rejected: it ran, but the project answered \"{refused}\", so nothing was stored and the testers after you could not get in either. "
+                + "Sign in the way the project's existing tests or its first start do, or store the user and the role it needs, and print the record that came back. "
+                + $"If a refusal is only a part of what it shows, or you cannot get further, call this again as it is.\n{output}";
+        }
+
+        notes = refused is null ? notes : $"{notes}\nIts output has \"{refused}\" in it: it may not get past the sign-in, which you then have to settle first.".Trim();
         Prepared = Prepared with { Test = new DatabaseTest(test.Trim(), content, command.Trim(), notes?.Trim()) };
         // A test runner told to run a test it does not find often calls that a success.
         return $"It ran. Recorded. If this output does not show what your test printed, the test did not run: correct it and call this again. Otherwise finish now.\n{output}";
     }
+
+    [Description("Stop here: the project keeps no data in one of the services, or you could not get further.")]
+    public string GiveUpBeforeDatabase([Description("Why, and what you tried.")] string reason) =>
+        // Some call it to say that they are done; taken as a reason, it would excuse the next pass from its test.
+        Prepared is null ? GiveUpDatabase(reason) : "There is nothing to give up: the database is recorded. Finish now.";
 
     [Description("Stop here: the project keeps no data in one of the services, or you could not get further. What you recorded before stays.")]
     public string GiveUpDatabase([Description("Why, and what you tried.")] string reason)
@@ -116,6 +136,9 @@ public sealed class DatabaseTools(
         Without = reason.Trim();
         return "Noted. Finish now.";
     }
+
+    [GeneratedRegex(@"\b40[13]\b[^\r\n]{0,40}|\b(Unauthorized|Forbidden)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Refusal();
 
     // The commands and their output stay out of the trace: they carry the connection.
     private async Task<(bool Success, string Output)> RunAsync(string tool, string what, string line, CancellationToken cancellationToken)

@@ -95,6 +95,31 @@ public sealed class DatabaseToolsTests
     }
 
     [Fact]
+    public async Task ATestThatWasTurnedAway_IsSentBackOnce_AndThenHandedOnWithAWarning()
+    {
+        var tools = await ToolsAsync();
+        await Record(tools);
+        _shell = _ => new(true, "POST /orders: 401 Unauthorized\nPassed!", null, 1);
+
+        Assert.StartsWith("Rejected: it ran, but the project answered \"401 Unauthorized\"", await RecordTest(tools), StringComparison.Ordinal);
+        Assert.Null(tools.Prepared!.Test);
+
+        await RecordTest(tools);
+        Assert.StartsWith("An order needs a customer.\n", tools.Prepared.Test!.Notes, StringComparison.Ordinal);
+        Assert.Contains("401 Unauthorized", tools.Prepared.Test.Notes);
+    }
+
+    [Fact]
+    public async Task GivingUpAfterTheDatabaseIsRecorded_IsNoReasonToGoWithoutATest()
+    {
+        var tools = await ToolsAsync();
+        await Record(tools);
+
+        Assert.Contains("nothing to give up", tools.GiveUpBeforeDatabase("Not applicable, it is done."));
+        Assert.Null(tools.Without);
+    }
+
+    [Fact]
     public async Task ATestThatFails_DoesNotCostTheDatabase()
     {
         var tools = await ToolsAsync();
