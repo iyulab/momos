@@ -25,8 +25,10 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
         {
             var result = await base.InvokeCoreAsync(arguments, cancellationToken);
             trace.Add(new ToolCallEntry(Name, summary, !IsError(result), (int)stopwatch.ElapsedMilliseconds));
-            outputs.AddBrowserCall(Name, summary, Text(result));
-            return result;
+            var text = Text(result);
+            outputs.AddBrowserCall(Name, summary, text);
+            // As text, not as the JSON around it: what the agent reads is what it has to quote.
+            return text;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

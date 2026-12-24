@@ -103,6 +103,12 @@ public sealed class PassToolMonitorTests
         Assert.Equal(2, monitor.Nudges);
     }
 
+    [Theory]
+    [InlineData("RunCommand", true)]
+    [InlineData("browser_click", true)]
+    [InlineData("ProposeSuspicion", false)]
+    public void UsingTheApplication_CountsAsReading(string tool, bool reading) => Assert.Equal(reading, PassToolMonitor.IsReading(tool));
+
     [Fact]
     public async Task ABudgetNearlySpent_IsAnnounced_AndReadingStops()
     {

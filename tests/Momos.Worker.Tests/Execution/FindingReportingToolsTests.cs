@@ -100,12 +100,26 @@ public class FindingReportingToolsTests
     }
 
     [Fact]
+    public async Task WhatSeveralBrowserCallsShowed_IsOneQuote_EachPartUnderItsCall()
+    {
+        _outputs.AddBrowserCall("browser_snapshot", "", "- cell \"2\"\n- cell \"Cancelled\"");
+        _outputs.AddBrowserCall("browser_network_requests", "", "7. [POST] /cancel/2 => [303] See Other");
+        _outputs.AddCommand("cat", ["notes.txt"], "a line of a file", null);
+
+        Assert.StartsWith("Rejected: Output was not returned", await Report("- cell \"Cancelled\"\n...\na line of a file"));
+        Assert.StartsWith("Rejected: Output was not returned", await Report("- cell \"Cancelled\"\n...\nthe order is gone"));
+        Assert.Equal("Recorded.", await Report("- cell \"Cancelled\"\n...\n[POST] /cancel/2 => [303] See Other"));
+        Assert.EndsWith("$ browser_snapshot\n- cell \"Cancelled\"\n\n$ browser_network_requests\n[POST] /cancel/2 => [303] See Other", Assert.Single(_sink.Findings).Evidence);
+    }
+
+    [Fact]
     public async Task WhatTheBrowserShowed_IsEvidence_EvenWhenTheRepositoryHasTheText()
     {
         var result = JsonSerializer.SerializeToElement(new { content = new[] { new { type = "text", text = "- alert: quantity < 0" } } });
         var tool = new TracedBrowserTool(
             AIFunctionFactory.Create((string element) => result, "browser_click"), new ToolCallTraceSink(), _outputs);
-        await tool.InvokeAsync(new AIFunctionArguments { ["element"] = "Save" }, TestContext.Current.CancellationToken);
+        // The agent gets the text itself, to quote as it stands.
+        Assert.Equal("- alert: quantity < 0", await tool.InvokeAsync(new AIFunctionArguments { ["element"] = "Save" }, TestContext.Current.CancellationToken));
 
         Assert.Equal("Recorded.", await Report("alert: quantity < 0"));
         Assert.Contains("$ browser_click Save\n", Assert.Single(_sink.Findings).Evidence);

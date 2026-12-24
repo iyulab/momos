@@ -36,8 +36,10 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
     /// analysis pass costs 2 to 4% of a default chapter budget, so a fifth leaves room for several.</summary>
     private const double WrapUpShare = 0.2;
 
-    /// <summary>Tools that read the repository or the knowledge index and change nothing.</summary>
-    public static IReadOnlySet<string> ReadingTools { get; } = new HashSet<string>(StringComparer.Ordinal) { "RunCommand", "QueryProjectKnowledge" };
+    /// <summary>Whether a tool looks at the project instead of writing down what was found. Using the application in
+    /// the browser counts: a pass that only clicks through it leaves as little behind as one that only reads.</summary>
+    public static bool IsReading(string tool) =>
+        tool is "RunCommand" or "QueryProjectKnowledge" || tool.StartsWith("browser_", StringComparison.Ordinal);
 
     private readonly ConcurrentDictionary<string, (int Calls, int Failed)> _counts = new(StringComparer.Ordinal);
     private int _readsInARow;
@@ -80,7 +82,7 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
     /// when the call may run.</summary>
     private string? RefusedRead(string tool)
     {
-        if (!ReadingTools.Contains(tool) || WrapUpNotice() is not { } notice)
+        if (!IsReading(tool) || WrapUpNotice() is not { } notice)
         {
             return null;
         }
@@ -101,7 +103,7 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
     private object? WithNudge(string tool, object? result)
     {
         _counts.AddOrUpdate(tool, (1, 0), (_, c) => (c.Calls + 1, c.Failed));
-        if (!ReadingTools.Contains(tool))
+        if (!IsReading(tool))
         {
             Interlocked.Exchange(ref _readsInARow, 0);
             return result;

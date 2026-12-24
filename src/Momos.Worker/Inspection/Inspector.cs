@@ -131,6 +131,11 @@ public sealed class Inspector(
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
                 missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null);
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
+            foreach (var why in tools.Refusals)
+            {
+                logger.LogInformation("Refused because: {Why}", why);
+            }
+
             record.ToolCalls.Add(new ToolCallEntry(
                 $"Suspicion{tools.Outcome}", title, tools.Outcome is SuspicionOutcome.Confirmed or SuspicionOutcome.Dropped or SuspicionOutcome.AlreadyReported, (int)(time.GetUtcNow() - checkedFrom).TotalMilliseconds));
         }

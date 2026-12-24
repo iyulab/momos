@@ -145,6 +145,8 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
     /// <summary>Findings offered that were refused, most often because the quoted output did not hold up.</summary>
     public int Refused => _reporting.Refused;
 
+    public IEnumerable<string> Refusals => _reporting.Refusals;
+
     public IReadOnlyList<AIFunction> All() =>
     [
         AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion),

@@ -64,8 +64,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         var matches = _entries.Where(e => texts.TrueForAll(t => e.Output.Contains(t, StringComparison.Ordinal))).ToList();
         if (matches.Count == 0)
         {
-            return (null, "Output was not returned by any call of this run. Copy it exactly from one call's output, without your own words or changes; "
-                + "use a line with only ... where you leave something out. If that output is no longer in front of you, run the command again and quote it.");
+            return AcrossBrowserCalls(parts, texts) is { } across ? (across, null)
+                : (null, "Output was not returned by any call of this run. Copy it exactly from one call's output, without your own words or changes; "
+                + "use a line with only ... where you leave something out, and between what different browser calls returned. If that output is no longer in front of you, make the call again and quote it.");
         }
 
         // The latest one: after a correction the same text may come from a better reproduction.
@@ -92,6 +93,25 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
 
         return (null, "Every line of Output is text from the repository or from your own command, so it does not show that anything happened. "
             + "Include the part that only running it could produce: the failed assertion with its values, the status code, the exception.");
+    }
+
+    /// <summary>What a user sees go wrong is often spread over calls: the page in one, the request behind it in another.
+    /// Each part must then stand in a browser call of its own, and is shown under that call.</summary>
+    private QuotedOutput? AcrossBrowserCalls(List<List<string>> parts, List<string> texts)
+    {
+        var sources = texts.ConvertAll(t => _entries.FindLast(e => !e.IsCommand && e.Output.Contains(t, StringComparison.Ordinal))?.Source);
+        if (sources.Contains(null))
+        {
+            return null;
+        }
+
+        var quote = string.Join('\n', parts[0]);
+        for (var i = 1; i < parts.Count; i++)
+        {
+            quote += (sources[i] == sources[i - 1] ? "\n...\n" : $"\n\n$ {sources[i]}\n") + string.Join('\n', parts[i]);
+        }
+
+        return new QuotedOutput(sources[0]!, quote);
     }
 
     private async Task<bool> IsInRepositoryAsync(string line, CancellationToken cancellationToken) =>

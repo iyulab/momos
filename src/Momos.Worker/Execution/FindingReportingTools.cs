@@ -12,7 +12,18 @@ namespace Momos.Worker.Execution;
 public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outputs)
 {
     /// <summary>How many calls were answered with a rejection.</summary>
-    public int Refused { get; private set; }
+    public int Refused => _refusals.Count;
+
+    /// <summary>Why, once each. The words are the tool's own and quote nothing of the project.</summary>
+    public IEnumerable<string> Refusals => _refusals.Distinct(StringComparer.Ordinal);
+
+    private readonly List<string> _refusals = [];
+
+    private string Refuse(string why)
+    {
+        _refusals.Add(why);
+        return $"Rejected: {why}";
+    }
 
     [Description(
         "Report one concrete finding (a functional defect or a UX inconsistency) you reproduced " +
@@ -23,27 +34,24 @@ public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outp
         FindingCategory category,
         [Description("The defect: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
-        [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
+        [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out, and separates what different browser calls returned.")] string output,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(steps))
         {
-            Refused++;
-            return "Rejected: Description and Steps must not be empty.";
+            return Refuse("Description and Steps must not be empty.");
         }
 
         var (found, problem) = await outputs.FindAsync(output ?? string.Empty, cancellationToken);
         if (found is null)
         {
-            Refused++;
-            return $"Rejected: {problem}";
+            return Refuse(problem!);
         }
 
         var shown = $"\n\n$ {found.Source}\n{found.Quote}";
         if (sink.Findings.Any(f => f.Evidence.EndsWith(shown, StringComparison.Ordinal)))
         {
-            Refused++;
-            return "Rejected: a finding with this same output is already reported. If it is the same defect, it needs no second finding.";
+            return Refuse("a finding with this same output is already reported. If it is the same defect, it needs no second finding.");
         }
 
         sink.Add(new FindingPayload(category, description.Trim(), $"{steps.Trim()}{shown}"));
