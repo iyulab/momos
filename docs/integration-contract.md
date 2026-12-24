@@ -109,9 +109,10 @@ JSON 필드 이름은 camelCase이고, enum 값은 PascalCase 문자열로 오�
   실행되지 않은 이유를 적는다. 페이지 구성은 [아키텍처](architecture.md)의 「검진 결과지」 참고.
   분석·검사 요청 응답에는 그 요청이 쓸 리포트 언어 `language`(없으면 `null`)가 함께 담긴다.
 - **지식 문서 등록** — `POST /projects/{id}/knowledge/documents`: `{title, content}`. 성공하면 `201 Created`와
-  `{documentId}` — 문서 하나를 다시 읽는 경로는 없으므로 `Location`은 없다. 둘 중 하나라도 비었으면 `400`, 프로젝트가 없으면 `404`.
+  `{documentId}` — 문서 하나를 다시 읽는 경로는 없으므로 `Location`은 없다. 둘 중 하나라도 비었으면 `400`, 프로젝트가 없으면 `404`,
+  임베딩 서비스가 답하지 않으면 `503`(나중에 다시 부른다).
 - **지식 검색** — `POST /projects/{id}/knowledge/query`: `{query, maxResults}`(`maxResults` 기본 5). `200`과
-  `{snippets: [{content, score}]}`. 프로젝트가 없으면 `404`.
+  `{snippets: [{content, score}]}`. 프로젝트가 없으면 `404`, 임베딩 서비스가 답하지 않으면 `503`.
 
 ## 프로젝트 모델
 

@@ -2,6 +2,7 @@ using FluxIndex.Providers.OpenAI.Services;
 using FluxIndex.SDK;
 using FluxIndex.SDK.Services;
 using FluxIndex.Storage.PostgreSQL;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Momos.Host.Data;
@@ -63,6 +64,7 @@ public static class KnowledgeServiceCollectionExtensions
         services.AddSingleton<IKnowledgeIndex, FluxIndexKnowledgeIndex>();
         services.AddSingleton<IValidateOptions<KnowledgeOptions>, KnowledgeOptionsValidator>();
         services.AddHostedService<KnowledgeIndexInitializer>();
+        services.AddExceptionHandler<KnowledgeUnavailableHandler>();
         return services;
     }
 }
@@ -80,11 +82,15 @@ public interface IKnowledgeIndex
 
 public sealed record KnowledgeSearchHit(string Content, double Score);
 
+/// <summary>The index cannot be used for now, because the service that embeds text for it does not answer.</summary>
+public sealed class KnowledgeUnavailableException(Exception inner)
+    : Exception("The embedding service the knowledge index depends on does not answer.", inner);
+
 // The context is shared by every request and by the model projection service, which call in parallel.
 internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnowledgeIndex
 {
     public Task IndexAsync(string content, string documentId, Dictionary<string, object> metadata, CancellationToken cancellationToken) =>
-        context.Indexer.IndexDocumentAsync(content, documentId, metadata, cancellationToken);
+        EmbeddingAsync(() => context.Indexer.IndexDocumentAsync(content, documentId, metadata, cancellationToken), cancellationToken);
 
     // DeleteByDocumentIdAsync removes the vector chunks and the keyword postings together; its
     // bool result only says whether anything existed, which callers don't need.
@@ -99,10 +105,53 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
         // semantically meaningful and can miss an exact-term match entirely. HybridSearchAsync's
         // keyword leg is unaffected by embedding quality, so it catches what pure vector search
         // would drop while still counting toward relevance when a real embedding IS configured.
-        var results = await context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, cancellationToken);
+        var results = await EmbeddingAsync(
+            () => context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, cancellationToken), cancellationToken);
         return results
             .OrderByDescending(r => r.Score)
             .Select(r => new KnowledgeSearchHit(r.DocumentChunk.Content, r.Score))
             .ToList();
+    }
+
+    // The embedding service is the only thing the index reaches over HTTP; its client gives up with a
+    // cancellation of its own when an answer takes too long.
+    private static async Task<T> EmbeddingAsync<T>(Func<Task<T>> call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await call();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && Causes(ex).Any(c => c is HttpRequestException or OperationCanceledException))
+        {
+            throw new KnowledgeUnavailableException(ex);
+        }
+    }
+
+    private static IEnumerable<Exception> Causes(Exception exception)
+    {
+        for (var cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            yield return cause;
+        }
+    }
+}
+
+/// <summary>Tells the caller that it may try again, rather than that the Host is broken.</summary>
+internal sealed class KnowledgeUnavailableHandler(IProblemDetailsService problems, ILogger<KnowledgeUnavailableHandler> logger) : IExceptionHandler
+{
+    public ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        if (exception is not KnowledgeUnavailableException)
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        logger.LogWarning(exception, "The knowledge index could not be used");
+        httpContext.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return problems.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = { Status = StatusCodes.Status503ServiceUnavailable, Title = "The knowledge index is not available right now.", Detail = "The embedding service does not answer. Try again later." },
+        });
     }
 }

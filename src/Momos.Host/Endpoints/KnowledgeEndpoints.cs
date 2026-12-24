@@ -47,7 +47,8 @@ public static class KnowledgeEndpoints
             .RequireProjectAccess()
             .Produces<RegisterKnowledgeDocumentResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         app.MapPost("/projects/{projectId:guid}/knowledge/query", async (
             Guid projectId, QueryKnowledgeRequest request,
@@ -71,7 +72,8 @@ public static class KnowledgeEndpoints
             .WithName("QueryProjectKnowledge")
             .RequireProjectAccess(allowWorker: true)
             .Produces<QueryKnowledgeResponse>()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         return app;
     }

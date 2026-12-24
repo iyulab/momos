@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
 using Momos.Host.Contracts;
 
 namespace Momos.Host.Tests.Endpoints;
@@ -7,9 +8,11 @@ namespace Momos.Host.Tests.Endpoints;
 public sealed class KnowledgeEndpointsTests : IClassFixture<MomosHostFactory>
 {
     private readonly HttpClient _client;
+    private readonly MomosHostFactory _factory;
 
     public KnowledgeEndpointsTests(MomosHostFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateAuthorizedClient();
     }
 
@@ -48,6 +51,25 @@ public sealed class KnowledgeEndpointsTests : IClassFixture<MomosHostFactory>
         var response = await _client.PostAsJsonAsync($"/projects/{Guid.NewGuid()}/knowledge/documents", new RegisterKnowledgeDocumentRequest("PRD", "content"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task WhenTheEmbeddingServiceDoesNotAnswer_TheCallerIsToldToTryLater()
+    {
+        // Nothing listens on port 1.
+        await using var host = _factory.WithWebHostBuilder(b => b
+            .UseSetting("Momos:Host:Knowledge:EmbeddingEndpoint", "http://127.0.0.1:1/v1")
+            .UseSetting("Momos:Host:Knowledge:EmbeddingApiKey", "key"));
+        using var client = host.CreateDefaultClient(new RoleKeyHandler());
+        var project = await client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-outage", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var created = await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+
+        var registered = await client.PostAsJsonAsync($"/projects/{created!.Id}/knowledge/documents", new RegisterKnowledgeDocumentRequest("PRD", "Single sign-on."), cancellationToken: TestContext.Current.CancellationToken);
+        var queried = await client.PostAsJsonAsync($"/projects/{created.Id}/knowledge/query", new QueryKnowledgeRequest("sign-on", MaxResults: 5), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, registered.StatusCode);
+        Assert.Contains("Try again later", await registered.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, queried.StatusCode);
     }
 
     [Fact]
