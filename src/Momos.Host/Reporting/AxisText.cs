@@ -36,10 +36,34 @@ internal sealed record AxisText
         ("ko", ExamAxis.Build) => BuildKorean,
         ("en", ExamAxis.Tests) => TestsEnglish,
         ("ko", ExamAxis.Tests) => TestsKorean,
+        ("en", ExamAxis.Security) => SecurityEnglish,
+        ("ko", ExamAxis.Security) => SecurityKorean,
         _ => throw new ArgumentOutOfRangeException(nameof(axisKey), $"{language}/{axisKey}", "No report text for this axis."),
     };
 
     private static string Plural(int n, string one, string many) => $"{n.ToString(CultureInfo.InvariantCulture)} {(n == 1 ? one : many)}";
+
+    private static readonly AxisText SecurityEnglish = new()
+    {
+        Name = "Security rules",
+        Rule = "Watch: a security rule of the .NET analyzers reports a place outside the test projects. This axis never says abnormal: the rules follow a value through the code and do not know what it can hold. They read C# and Visual Basic, and miss what they do not know, so normal does not mean safe.",
+        Found = n => Plural(n, "place a security rule reports", "places a security rule reports"),
+        Title = rule => $"A security rule reports {rule}",
+        Problem = "The .NET analyzers, run with all their security rules on, report this rule at the places below.",
+        Why = "The rule names a pattern that is a weakness when the value comes from outside. Whether it does here, this checkup does not know.",
+        Suggestion = "Follow the value at each place. If someone else can choose it, pass it as a parameter, check it or use the safe call the rule names. If not, suppress the rule there with the reason, and the next checkup leaves it out.",
+    };
+
+    private static readonly AxisText SecurityKorean = new()
+    {
+        Name = "보안 규칙",
+        Rule = "주의: .NET 분석기의 보안 규칙이 시험 프로젝트 밖의 자리를 지적한다. 규칙은 값이 코드를 따라 흐르는 길만 보고 그 값에 무엇이 들 수 있는지는 모르므로 이 축은 «이상»을 내지 않는다. C#과 Visual Basic만 읽고, 규칙이 모르는 꼴은 놓친다 — 정상이 안전하다는 뜻은 아니다.",
+        Found = n => $"보안 규칙이 지적한 곳 {n.ToString(CultureInfo.InvariantCulture)}군데",
+        Title = rule => $"보안 규칙 {rule}에 걸리는 곳이 있다",
+        Problem = "보안 규칙을 모두 켠 .NET 분석기가 아래 자리에서 이 규칙을 지적한다.",
+        Why = "규칙은 값이 밖에서 올 때 약점이 되는 꼴을 가리킨다. 여기서 그런지는 이 검진이 알지 못한다.",
+        Suggestion = "한 곳씩 값이 어디서 오는지 따라간다. 남이 정할 수 있는 값이면 매개변수로 넘기거나 검사하거나 규칙이 권하는 안전한 호출로 바꾼다. 아니면 까닭을 적어 그 자리에서만 규칙을 끈다 — 다음 검진부터 빠진다.",
+    };
 
     private static readonly AxisText TestsEnglish = new()
     {

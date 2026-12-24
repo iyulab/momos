@@ -21,6 +21,7 @@ public sealed class DotNetCheckTests
         public string Deprecated { get; init; } = Report();
         public bool Builds { get; init; } = true;
         public string Log { get; init; } = "";
+        public string SecurityLog { get; init; } = "";
         public string TestsEnded { get; init; } = "ended";
         public string TestLog { get; init; } = "Passed!  - Failed:     0, Passed:    57, Skipped:     1, Total:    58, Duration: 281 ms - App.Tests.dll (net10.0)";
         public List<ExecutionCommand> Commands { get; } = [];
@@ -54,6 +55,8 @@ public sealed class DotNetCheckTests
                 ["list", _, _, "--deprecated", ..] => Ok(Deprecated),
                 ["list", _, _, "--outdated", ..] => Ok(Report(Package("A.Pack", "1.0.0"), Package("a.pack", "1.0.0"))),
                 ["build", ..] => Builds ? Ok() : Failed,
+                ["msbuild", var project, "-getProperty:IsTestProject,IsTestingPlatformApplication"] => Ok($$$"""{"Properties":{"IsTestProject": "","IsTestingPlatformApplication": "{{{(project.Contains("Tests", StringComparison.Ordinal) ? "true" : "")}}}" } }"""),
+                _ when command.Args[1].Contains("CA[0-9]+", StringComparison.Ordinal) => Ok(SecurityLog),
                 [_, "--solution" or "--project", ..] => Ok(TestsEnded + "\n"),
                 _ => Ok(command.Args[1].Contains("/tests-", StringComparison.Ordinal) ? TestLog : Log),
             };
@@ -91,7 +94,7 @@ public sealed class DotNetCheckTests
         var outcomes = await sandbox.ExamineAsync();
 
         Assert.All(outcomes.Values, o => Assert.Equal((ExamVerdict.Normal, 0, null), (o.Verdict, o.Count, o.Reason)));
-        Assert.Equal(["dependencies.vulnerable", "dependencies.deprecated", "build", "tests"], outcomes.Keys);
+        Assert.Equal(["dependencies.vulnerable", "dependencies.deprecated", "build", "tests", "security.code"], outcomes.Keys);
         Assert.Equal("dotnet build App.slnx --no-restore -nologo -tl:off", Assert.Single(outcomes["build"].Evidence).Command);
         Assert.Contains(new ExamMeasurementPayload("packages-behind-latest", "1"), outcomes["build"].Measurements);
         // The SDK looks for global.json from the working directory up.
@@ -181,13 +184,38 @@ public sealed class DotNetCheckTests
         var outcome = (await new Sandbox { Log = Warnings }.ExamineAsync())["build"];
 
         Assert.Equal((ExamVerdict.Watch, 4), (outcome.Verdict, outcome.Count));
-        Assert.Equal("0 errors, 4 warnings\n1 CA2100\n2 CS0169\n1 NU1510", Assert.Single(outcome.Evidence).Excerpt);
-        Assert.Equal([("CA2100", FollowUpSeverity.Major), ("CS0169", FollowUpSeverity.Minor), ("NU1510", FollowUpSeverity.Minor)], outcome.FollowUps.Select(f => (f.RuleId, f.Severity)));
-        Assert.Equal(new("src/App/Data (old).cs", 7, 7), Assert.Single(outcome.FollowUps[0].Locations));
+        Assert.Equal("0 errors, 4 warnings\n2 CS0169\n1 CA2100\n1 NU1510", Assert.Single(outcome.Evidence).Excerpt);
+        // A security rule the project itself has on is told by the axis of those rules.
+        Assert.Equal([("CS0169", FollowUpSeverity.Minor), ("NU1510", FollowUpSeverity.Minor)], outcome.FollowUps.Select(f => (f.RuleId, f.Severity)));
         // A generated file is no place to fix anything.
-        Assert.Equal([new("src/App/C.cs", 1, 1), new("src/App/App.csproj")], outcome.FollowUps[1].Locations);
-        Assert.Equal("The field 'C._a[0]' is never used", outcome.FollowUps[1].Statement);
+        Assert.Equal([new("src/App/C.cs", 1, 1), new("src/App/App.csproj")], outcome.FollowUps[0].Locations);
+        Assert.Equal("The field 'C._a[0]' is never used", outcome.FollowUps[0].Statement);
     }
+
+    [Fact]
+    public async Task ASecurityRule_IsSomethingToWatch_OutsideTheTests()
+    {
+        const string Log = """
+            /work/repo/src/App/Data.cs(7,5): warning CA2100: Review the query [/work/repo/src/App/App.csproj::TargetFramework=net10.0]
+            /work/repo/src/App/Data.cs(7,5): warning CA2100: Review the query [/work/repo/src/App/App.csproj::TargetFramework=net8.0]
+            /work/repo/src/App/Data.cs(7,5): warning CA3001: Potential SQL injection [/work/repo/src/App/App.csproj]
+            /work/repo/src/App/Native.cs(3,1): warning CA5392: No DefaultDllImportSearchPaths [/work/repo/src/App/App.csproj]
+            /work/repo/src/App/C.cs(3,1): warning CA1822: Can be static [/work/repo/src/App/App.csproj]
+            /work/repo/tests/App.Tests/T.cs(3,1): warning CA5394: Random is insecure [/work/repo/tests/App.Tests/App.Tests.csproj]
+            """;
+
+        var outcome = (await new Sandbox { SecurityLog = Log }.ExamineAsync())["security.code"];
+
+        Assert.Equal((ExamVerdict.Watch, 2, null), (outcome.Verdict, outcome.Count, outcome.Reason));
+        Assert.Equal("1 CA3001\n1 CA2100", Assert.Single(outcome.Evidence).Excerpt);
+        Assert.Equal([("CA3001", FollowUpSeverity.Major), ("CA2100", FollowUpSeverity.Minor)], outcome.FollowUps.Select(f => (f.RuleId, f.Severity)));
+        Assert.Equal(new("src/App/Data.cs", 7, 7), Assert.Single(outcome.FollowUps[0].Locations));
+    }
+
+    [Fact]
+    public async Task CodeTheSecurityRulesDoNotRead_IsNotCalledNormal() => Assert.Equal(
+        (ExamVerdict.NotExamined, "the security rules read C# and Visual Basic only"),
+        (await new Sandbox { Files = ["App.slnx", "src/App/App.fsproj"] }.ExamineAsync())["security.code"] is var o ? (o.Verdict, o.Reason) : default);
 
     [Fact]
     public async Task ACompilerError_IsAbnormal()
@@ -195,7 +223,7 @@ public sealed class DotNetCheckTests
         var outcome = (await new Sandbox { Builds = false, Log = Warnings + "\n/work/repo/src/App/a.fs(5,15): error FS0001: This expression was expected to have type 'int' [/work/repo/src/App/App.fsproj]" }.ExamineAsync())["build"];
 
         Assert.Equal((ExamVerdict.Abnormal, 5), (outcome.Verdict, outcome.Count));
-        Assert.Equal(("FS0001", FollowUpSeverity.Major), (outcome.FollowUps[1].RuleId, outcome.FollowUps[1].Severity));
+        Assert.Equal(("FS0001", FollowUpSeverity.Major), (outcome.FollowUps[0].RuleId, outcome.FollowUps[0].Severity));
     }
 
     [Fact]
@@ -251,7 +279,8 @@ public sealed class DotNetCheckTests
     {
         var sandbox = new Sandbox { Builds = false, Log = "/work/repo/a.cs(1,1): error CS0029: no [/work/repo/a.csproj]" };
 
-        Assert.Equal("the code does not build here", (await sandbox.ExamineAsync())["tests"].Reason);
+        var outcomes = await sandbox.ExamineAsync();
+        Assert.Equal(("the code does not build here", "the code does not build here"), (outcomes["tests"].Reason, outcomes["security.code"].Reason));
         Assert.DoesNotContain(sandbox.Commands, c => c.Args.Contains("--solution"));
     }
 
@@ -262,7 +291,7 @@ public sealed class DotNetCheckTests
         {
             var outcomes = await sandbox.ExamineAsync();
             Assert.All(outcomes.Values, o => Assert.Equal(ExamVerdict.NotExamined, o.Verdict));
-            Assert.Equal(4, outcomes.Count);
+            Assert.Equal(5, outcomes.Count);
             return outcomes["build"].Reason;
         }
 

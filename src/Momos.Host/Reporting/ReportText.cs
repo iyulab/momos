@@ -145,6 +145,7 @@ internal sealed record ReportText
         (new Regex(@"the tests did not end in the time they have", RegexOptions.CultureInvariant), "시험이 주어진 시간 안에 끝나지 않았다"),
         (new Regex(@"a test run was aborted", RegexOptions.CultureInvariant), "시험 실행이 중간에 멈췄다"),
         (new Regex(@"the tests could not be run", RegexOptions.CultureInvariant), "시험을 돌리지 못했다"),
+        (new Regex(@"the security rules read C# and Visual Basic only", RegexOptions.CultureInvariant), "보안 규칙은 C#과 Visual Basic만 읽는다"),
         (new Regex(@"no test ran", RegexOptions.CultureInvariant), "돌아간 시험이 없다"),
         (new Regex(@"the Worker does not know this axis", RegexOptions.CultureInvariant), "이 검사를 돌린 Worker가 이 항목을 모르는 판이다"),
         (new Regex(@"nuget\.org is not among the package sources, and it is where the answer comes from", RegexOptions.CultureInvariant), "패키지 소스에 답의 출처인 nuget.org가 없다"),

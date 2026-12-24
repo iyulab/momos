@@ -48,8 +48,11 @@ public static class ExamAxis
     /// <summary>What the repository's own tests say when they run in the sandbox.</summary>
     public const string Tests = "tests";
 
+    /// <summary>What the security rules of the SDK's analyzers say of the code.</summary>
+    public const string Security = "security.code";
+
     public static IReadOnlyList<string> Of(string program) =>
-        program == ExamProgram.StaticQuality ? [Build, Tests, Vulnerable, Deprecated, Secrets, LargeFiles] : [];
+        program == ExamProgram.StaticQuality ? [Build, Tests, Security, Vulnerable, Deprecated, Secrets, LargeFiles] : [];
 }
 
 /// <summary>A command a verdict rests on, and as much of its answer as shows why.</summary>

@@ -29,6 +29,33 @@ public sealed class DotNetCheckTests
         Assert.Equal((ExamVerdict.Normal, null), (outcomes["dependencies.vulnerable"].Verdict, outcomes["dependencies.vulnerable"].Reason));
     }
 
+    [Fact]
+    public async Task ASecurityRuleAProjectHasOff_IsReadAllTheSame()
+    {
+        using var runtime = new LocalProcessExecutionRuntimeProvider();
+        var session = await runtime.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
+        const string Project = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net11.0</TargetFramework><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>";
+        const string Source = """
+            var app = Microsoft.AspNetCore.Builder.WebApplication.Create(args);
+            app.Run();
+            public class FilesController : Microsoft.AspNetCore.Mvc.ControllerBase
+            {
+                [Microsoft.AspNetCore.Mvc.HttpGet] public string Get([Microsoft.AspNetCore.Mvc.FromQuery] string name) => System.IO.File.ReadAllText("/data/" + name);
+            }
+            """;
+        var created = await runtime.ExecuteAsync(session, new ExecutionCommand(
+            "sh", ["-ec", "git init -q; printf '%s' \"$1\" > App.csproj; printf '%s' \"$2\" > C.cs; git add .", "sh", Project, Source]), TestContext.Current.CancellationToken);
+        Assert.True(created.Success, created.Error);
+        var outcomes = new Dictionary<string, AxisOutcome>();
+
+        await new DotNetCheck(runtime, Options.Create(new StaticQualityOptions()), TimeProvider.System).ExamineAsync(session, outcomes.Add, CancellationToken.None);
+
+        Assert.Equal(ExamVerdict.Normal, outcomes["build"].Verdict);
+        var security = outcomes["security.code"];
+        Assert.Equal((ExamVerdict.Watch, 1, null), (security.Verdict, security.Count, security.Reason));
+        Assert.Equal(("CA3003", FollowUpSeverity.Major, 5), (security.FollowUps[0].RuleId, security.FollowUps[0].Severity, security.FollowUps[0].Locations[0].StartLine));
+    }
+
     [Theory]
     [InlineData("""<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" /><PackageReference Include="xunit" Version="2.9.3" /><PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />""", "{}")]
     [InlineData("""<PackageReference Include="xunit.v3" Version="4.0.4" />""", """{"test":{"runner":"Microsoft.Testing.Platform"}}""")]

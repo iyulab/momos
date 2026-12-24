@@ -6,8 +6,8 @@ using Momos.Worker.Execution;
 namespace Momos.Worker.Quality;
 
 /// <summary>
-/// The axes the .NET SDK answers: known vulnerabilities and deprecations of the packages, the build and the
-/// tests. They share one restore and one build, which is why they are one check.
+/// The axes the .NET SDK answers: known vulnerabilities and deprecations of the packages, the build, the tests and
+/// the security rules of the SDK's analyzers. They share one restore, which is why they are one check.
 /// </summary>
 /// <remarks>
 /// A failed restore is no verdict: a private feed the sandbox may not read is not the repository's fault. When only
@@ -19,6 +19,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
     public const string Deprecated = "dependencies.deprecated";
     public const string Build = "build";
     public const string Tests = "tests";
+    public const string Security = "security.code";
 
     private const int MaxTargets = 10;
     private const int MaxDiagnosticBytes = 4_000_000;
@@ -52,7 +53,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
         ["MSBUILDDISABLENODEREUSE"] = "1",
     };
 
-    public IReadOnlyList<string> Axes => [Vulnerable, Deprecated, Build, Tests];
+    public IReadOnlyList<string> Axes => [Vulnerable, Deprecated, Build, Tests, Security];
 
     public async Task ExamineAsync(ExecutionSessionHandle session, Action<string, AxisOutcome> judged, CancellationToken cancellationToken)
     {
@@ -118,6 +119,10 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
         measured.Add(new("packages-behind-latest", Number(outdated.Select(e => e.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count())));
         judged(Build, await BuildAsync(run, restored, measured, cancellationToken));
         judged(Tests, await TestsAsync(run, restored, cancellationToken));
+        // Last: it compiles again with settings that are not the repository's, over the output the tests ran on.
+        judged(Security, projects.Output!.Split('\0').Any(f => !f.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase) && f.Length > 0)
+            ? await SecurityAsync(run, restored, cancellationToken)
+            : AxisOutcome.NotExamined("the security rules read C# and Visual Basic only"));
     }
 
     /// <summary>The SDK's version, after fetching the one the repository pins when the sandbox has no match.</summary>
@@ -201,19 +206,12 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
         string[] options = ["--no-restore", "-nologo", "-tl:off"];
         var diagnostics = new List<BuildDiagnostic>();
         var unread = new List<string>(run.Unread);
-        var file = $"{Directory}/build-{Guid.NewGuid():N}.txt";
         foreach (var target in targets)
         {
-            // The output goes to a file first, so that however much a build says, only its diagnostics are carried over.
-            var built = await ShellAsync(run, target, $"mkdir -p {Directory} && dotnet \"$@\" > {file} 2>&1", ["build", target.File, .. options], cancellationToken);
-            var log = await runtime.ExecuteAsync(
-                run.Session,
-                new ExecutionCommand("sh", ["-c", $"grep -aE ': (error|warning) [A-Za-z]+[0-9]+: ' {file} | sort -u | head -c {MaxDiagnosticBytes}"]),
-                cancellationToken);
-            var said = BuildDiagnostic.Parse(log.Output);
-            diagnostics.AddRange(said);
-            target.Builds = built.Success;
-            if (!log.Success || (!built.Success && !said.Any(d => d.IsError && d.IsAboutCode)))
+            var (built, said) = await CompileAsync(run, target, options, "[A-Za-z]+[0-9]+", cancellationToken);
+            diagnostics.AddRange(said ?? []);
+            target.Builds = built;
+            if (said is null || (!built && !said.Any(d => d.IsError && d.IsAboutCode)))
             {
                 unread.Add(run.About(target, "the build did not finish"));
             }
@@ -234,8 +232,79 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
                     Said("dotnet build", targets, options),
                     Lines([$"{Number(errors)} {(errors == 1 ? "error" : "errors")}, {Number(counted.Count - errors)} {(counted.Count - errors == 1 ? "warning" : "warnings")}", .. rules.Select(r => $"{Number(r.Places.Count)} {r.Rule}")])),
             ],
-            [.. rules.Select(r => FollowUp(run, Build, r.Rule, r.Severity, r.Places[0].Message, r.Places.Select(d => (d.Path, d.Line, d.Project, (string?)null)))).OfType<FollowUpPayload>()],
+            // What a security rule warns of is a follow-up of the axis that asks for all of those rules.
+            [.. rules.Where(r => r.Places[0].IsError || !SecurityRule().IsMatch(r.Rule))
+                .Select(r => FollowUp(run, Build, r.Rule, r.Severity, r.Places[0].Message, r.Places.Select(d => (d.Path, d.Line, d.Project, (string?)null)))).OfType<FollowUpPayload>()],
             measured);
+    }
+
+    /// <summary>
+    /// The security rules that come with the SDK and that a project has off unless it asks for them. What they find is
+    /// something to watch and never abnormal: they follow a value through the code and do not know what it can hold.
+    /// </summary>
+    private async Task<AxisOutcome> SecurityAsync(Run run, List<Target> targets, CancellationToken cancellationToken)
+    {
+        // The project's own .editorconfig still decides: a rule it turns off stays off.
+        string[] options =
+        [
+            "--no-restore", "--no-incremental", "-nologo", "-tl:off", "-p:AnalysisLevelSecurity=latest-all", "-p:EnableNETAnalyzers=true",
+            "-p:RunAnalyzers=true", "-p:TreatWarningsAsErrors=false", "-p:CodeAnalysisTreatWarningsAsErrors=false",
+        ];
+        var found = new List<BuildDiagnostic>();
+        var unread = new List<string>(run.Unread);
+        var read = new List<Target>();
+        foreach (var target in targets)
+        {
+            if (!target.Builds)
+            {
+                unread.Add(run.About(target, "the code does not build here"));
+                continue;
+            }
+
+            read.Add(target);
+            var (built, said) = await CompileAsync(run, target, options, "CA[0-9]+", cancellationToken);
+            if (!built || said is null)
+            {
+                unread.Add(run.About(target, "the build did not finish"));
+            }
+
+            foreach (var project in (said ?? []).Where(d => SecurityRule().IsMatch(d.Rule)).GroupBy(d => d.Project, StringComparer.Ordinal))
+            {
+                // What only the tests do reaches nobody who could misuse it. Each of the two test platforms marks its projects its own way.
+                var isTest = await DotNetAsync(run, target, ["msbuild", project.Key, "-getProperty:IsTestProject,IsTestingPlatformApplication"], cancellationToken);
+                if (isTest.Output?.Contains(": \"true\"", StringComparison.OrdinalIgnoreCase) != true)
+                {
+                    found.AddRange(project);
+                }
+            }
+        }
+
+        var places = found.DistinctBy(d => (d.Path, d.Line, d.Rule)).ToList();
+        var rules = places.GroupBy(d => d.Rule, StringComparer.Ordinal)
+            .Select(g => (Rule: g.Key, Severity: GraveRule().IsMatch(g.Key) ? FollowUpSeverity.Major : FollowUpSeverity.Minor, Places: g.OrderBy(d => d.Path, StringComparer.Ordinal).ThenBy(d => d.Line).ToList()))
+            .OrderBy(r => r.Severity).ThenBy(r => r.Rule, StringComparer.Ordinal).ToList();
+        return Judged(
+            places.Count > 0 ? ExamVerdict.Watch : ExamVerdict.Normal,
+            places.Count,
+            unread,
+            read.Count == 0
+                ? []
+                : [new ExamEvidencePayload(Said("dotnet build", read, options), rules.Count == 0 ? "no security rule reports anything outside the tests" : Lines(rules.Select(r => $"{Number(r.Places.Count)} {r.Rule}")))],
+            [.. rules.Select(r => FollowUp(run, Security, r.Rule, r.Severity, r.Places[0].Message, r.Places.Select(d => (d.Path, d.Line, d.Project, (string?)null)))).OfType<FollowUpPayload>()],
+            []);
+    }
+
+    /// <summary>Whether the build succeeded, and what it says of the rules asked for; null when that could not be read.</summary>
+    private async Task<(bool Built, IReadOnlyList<BuildDiagnostic>? Said)> CompileAsync(Run run, Target target, string[] options, string rules, CancellationToken cancellationToken)
+    {
+        // The output goes to a file first, so that however much a build says, only its diagnostics are carried over.
+        var file = $"{Directory}/build-{Guid.NewGuid():N}.txt";
+        var built = await ShellAsync(run, target, $"mkdir -p {Directory} && dotnet \"$@\" > {file} 2>&1", ["build", target.File, .. options], cancellationToken);
+        var log = await runtime.ExecuteAsync(
+            run.Session,
+            new ExecutionCommand("sh", ["-c", $"grep -aE ': (error|warning) {rules}: ' {file} | sort -u | head -c {MaxDiagnosticBytes}"]),
+            cancellationToken);
+        return (built.Success, log.Success ? BuildDiagnostic.Parse(log.Output) : null);
     }
 
     /// <summary>A failing test is something to watch and no follow-up: what it needs, such as a database, may be
@@ -334,8 +403,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
             _ => FollowUpSeverity.Minor,
         }).DefaultIfEmpty(FollowUpSeverity.Minor).Min();
 
-    private static FollowUpSeverity SeverityOf(BuildDiagnostic d) =>
-        d.IsError || SecurityRule().IsMatch(d.Rule) ? FollowUpSeverity.Major : FollowUpSeverity.Minor;
+    private static FollowUpSeverity SeverityOf(BuildDiagnostic d) => d.IsError ? FollowUpSeverity.Major : FollowUpSeverity.Minor;
 
     private Task<ExecutionCommandResult> DotNetAsync(Run run, Target target, string[] args, CancellationToken cancellationToken) =>
         ShellAsync(run, target, "exec dotnet \"$@\"", args, cancellationToken);
@@ -369,8 +437,14 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
     [GeneratedRegex(@"^Requested SDK version: (?<version>[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex AskedFor();
 
-    [GeneratedRegex("^(?:CA2100|CA3[0-9]{3}|CA5[0-9]{3})$", RegexOptions.CultureInvariant)]
+    // CA5392 and CA5393 ask for an attribute on every native call and say nothing of a weakness.
+    [GeneratedRegex("^(?!CA539[23]$)(?:CA2100|CA23[0-9]{2}|CA3[0-9]{3}|CA5[0-9]{3})$", RegexOptions.CultureInvariant)]
     private static partial Regex SecurityRule();
+
+    // Input of a request that reaches a query, a command, a path or a page; objects made from untrusted data; broken
+    // cryptography and a certificate check that is switched off.
+    [GeneratedRegex("^(?:CA23[0-9]{2}|CA30[0-9]{2}|CA535[0-9])$", RegexOptions.CultureInvariant)]
+    private static partial Regex GraveRule();
 
     [GeneratedRegex("^[A-Za-z0-9._-]{1,100}$", RegexOptions.CultureInvariant)]
     private static partial Regex RuleName();
