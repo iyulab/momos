@@ -68,6 +68,7 @@ public sealed class InspectorTests
     }
 
     private ISessionServices? _services;
+    private ProjectInfo _project = Project;
     private TimeProvider _clock = TimeProvider.System;
 
     /// <summary>The pass over the stored data, which every inspection of a repository has right after the survey.</summary>
@@ -81,7 +82,7 @@ public sealed class InspectorTests
 
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
-        passes = _services is null ? [passes[0], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], _storedData, .. passes[1..]];
+        passes = _project.RepositoryUrl is null ? passes : _services is null ? [passes[0], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], _storedData, .. passes[1..]];
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -93,7 +94,7 @@ public sealed class InspectorTests
             Options.Create(options ?? new InspectionOptions()), _clock, NullLogger<Inspector>.Instance, _services);
         var session = new ExecutionSessionHandle("s");
         var record = new InspectionRecord(_runtime, session);
-        await inspector.InspectAsync(session, Project, "orders first", browser: null, record, CancellationToken.None);
+        await inspector.InspectAsync(session, _project, "orders first", browser: null, record, CancellationToken.None);
         return record;
     }
 
@@ -121,6 +122,22 @@ public sealed class InspectorTests
         Assert.Contains("3:     Submit();", Prompt(first));
         Assert.Contains("Suspected: empty order", Prompt(first));
         Assert.DoesNotContain("Suspected: empty order", Prompt(second));
+    }
+
+    [Fact]
+    public async Task AProjectWithoutARepository_IsTriedByUsingIt()
+    {
+        _project = Project with { RepositoryUrl = null };
+        _services = new Database();
+        FakeChatClient survey = Pass(Area("ordering")), area = Pass(Suspect("a negative quantity")), check = Pass(Try(), Drop());
+
+        var record = await InspectAsync(null, survey, area, check);
+
+        Assert.Equal(["SuspicionDropped a negative quantity True"], Outcomes(record));
+        Assert.Contains("there are no files to look for", Prompt(survey));
+        Assert.Contains("a negative number", Prompt(area));
+        Assert.Contains("There is no code to read", Prompt(check));
+        Assert.All([survey, area, check], p => Assert.DoesNotMatch("existing tests|example test|read the code", Prompt(p).ToLowerInvariant()));
     }
 
     private static ChatResponse Records(params string[] names) => Call("NameRecords", new() { ["records"] = names });

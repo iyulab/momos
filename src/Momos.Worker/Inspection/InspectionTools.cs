@@ -17,6 +17,9 @@ public sealed class SurveyTools(int maxAreas, SourceExcerpts sources)
 
     public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(RecordSetup), AIFunctionFactory.Create(ProposeArea)];
 
+    /// <summary>What there is to write down when there is no code to run in the sandbox.</summary>
+    public IReadOnlyList<AIFunction> ForUse() => [AIFunctionFactory.Create(ProposeArea)];
+
     [Description("Record how to run this project's code in the sandbox, for the testers who come after you and see nothing else of what you did. " +
         "Call it again to replace what you recorded.")]
     public async Task<string> RecordSetup(

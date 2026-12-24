@@ -112,8 +112,24 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
+    /// <summary>Whether there is code to read. Without it the application is all there is, and it is tried by using it.</summary>
+    private static bool HasCode(ProjectInfo project) => !string.IsNullOrEmpty(project.RepositoryUrl);
+
     public static string Survey(ProjectInfo project, string? focus, int maxAreas, IReadOnlyList<string> services, string? browser)
     {
+        if (!HasCode(project))
+        {
+            var use = new StringBuilder()
+                .AppendLine("Prepare the test of this application. Its code is not given: the sandbox is empty, so there are no files to look for.")
+                .AppendLine("Open the application, sign in if it asks for that, and go through its pages once. Then name the areas worth testing with")
+                .AppendLine(CultureInfo.InvariantCulture, $"ProposeArea, at most {maxAreas}: what its users do most and what would hurt them most if it went wrong. Follow each from")
+                .AppendLine("where something is entered to where it is shown again. For files give the addresses of the pages it goes through.")
+                .AppendLine()
+                .AppendLine("Do not look for defects yet.");
+            AppendProject(use, project, focus, browser);
+            return use.ToString();
+        }
+
         var text = new StringBuilder()
             .AppendLine("Prepare the test of this project. Two things are needed from you.")
             .AppendLine()
@@ -177,7 +193,7 @@ public static class InspectionPrompts
 
     public static string Area(ProjectInfo project, string? focus, InspectionArea area, SandboxSetup? setup, IReadOnlyList<Suspicion> earlier, int max, string? browser)
     {
-        var text = new StringBuilder()
+        var text = HasCode(project) ? new StringBuilder()
             .AppendLine("Read the code of one area and write down what may go wrong in it. Another tester will try each suspicion, so it needs")
             .AppendLine(CultureInfo.InvariantCulture, $"an exact trigger. Write down at most {max}, the most likely and most harmful first; none is a valid answer.")
             .AppendLine()
@@ -194,7 +210,20 @@ public static class InspectionPrompts
             .AppendLine("its trigger, then read on. Do not run anything: that is the next tester's part. That tester has only what runs in this")
             .AppendLine("sandbox: spend your suspicions on what can be shown with it, at the layer where it can be shown, and leave out what")
             .AppendLine("needs something the notes say is missing here.")
+            : new StringBuilder()
+            .AppendLine("Go through one area of the application and write down what may go wrong in it. Another tester will try each suspicion, so")
+            .AppendLine(CultureInfo.InvariantCulture, $"it needs exact steps. Write down at most {max}, the most likely and most harmful first; none is a valid answer.")
             .AppendLine()
+            .AppendLine("Open the area's pages and look at every field, button and number on them. At each ask what the application takes for")
+            .AppendLine("granted, and then where that is not so:")
+            .AppendLine("- For each field, the values at and beyond the edges: zero, a negative number, a very large one, nothing at all, text")
+            .AppendLine("  where a number belongs, a date that is past or does not exist. One suspicion for each field that matters.")
+            .AppendLine("- For each number shown, what it is made of: does a total follow the quantities, a count the rows, a report the entries?")
+            .AppendLine("- For each action, take it twice, take it late, take it back, and take it when what it acts on is finished or gone.")
+            .AppendLine("- For each link and button, whether it leads somewhere; for each failure, what the user gets to see.")
+            .AppendLine("Put first what a single user runs into during ordinary work. Write a suspicion down as soon as you have its steps, then go")
+            .AppendLine("on. Do not change anything yet: that is the next tester's part. For file give the address of the page, and leave lines empty.");
+        text.AppendLine()
             .AppendLine("The area:")
             .AppendLine("<data>")
             .AppendLine(CultureInfo.InvariantCulture, $"Area: {area.Name}")
@@ -219,7 +248,7 @@ public static class InspectionPrompts
 
     public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, IReadOnlyList<string> services, string? browser)
     {
-        var text = new StringBuilder()
+        var text = HasCode(project) ? new StringBuilder()
             .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
             .AppendLine()
             .AppendLine("1. Start from the code and the example test below. Read further only what you need to write the test.")
@@ -240,6 +269,18 @@ public static class InspectionPrompts
             .AppendLine("  database or a script of yours refused or accepted something says nothing about what the project does then;")
             .AppendLine("- you had to call inside the project past a check that every real caller goes through;")
             .AppendLine("- no user, caller or stored record is worse off for it.")
+            .AppendLine()
+            : new StringBuilder()
+            .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
+            .AppendLine()
+            .AppendLine("1. Open the application and take the steps the trigger says, as a user would. There is no code to read.")
+            .AppendLine("2. Look at what the page shows afterwards, and open the place where the result is shown again: what was accepted or")
+            .AppendLine("   refused, which numbers came out, what the console and the network say.")
+            .AppendLine("3. If the application did the wrong thing, call ReportFinding and quote the output that shows it. If it did the right thing,")
+            .AppendLine("   or the steps cannot be taken, call DropSuspicion. Remove what you entered if the application lets you, then finish.")
+            .AppendLine()
+            .AppendLine("Only what the application showed decides. If its purpose or its own text says the behavior is intended, drop the suspicion.")
+            .AppendLine("It is not a defect when no user or stored record is worse off for it.")
             .AppendLine();
         if (setup?.Database is { } prepared)
         {

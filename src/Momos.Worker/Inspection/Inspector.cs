@@ -46,11 +46,12 @@ public sealed class Inspector(
         var browserText = browser is null ? null : InspectionPrompts.Browser(project.DeploymentUrl!, browser.SecretNames);
         Exception? failure = null;
 
+        var hasSources = !string.IsNullOrEmpty(project.RepositoryUrl);
         var sources = new SourceExcerpts(runtime, session);
         var survey = new SurveyTools(o.MaxAreas, sources);
-        var services = sessionServices is null ? null : new ServiceTools(sessionServices, session, record.ToolCalls);
+        var services = sessionServices is null || !hasSources ? null : new ServiceTools(sessionServices, session, record.ToolCalls);
         var startService = services?.All() ?? [];
-        var surveyed = await RunAsync("survey", survey.All(), InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText),
+        var surveyed = await RunAsync("survey", hasSources ? survey.All() : survey.ForUse(), InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText),
             o.MaxSurveyTokens, InspectionPrompts.SurveyWrapUp, o.ReadsBeforeNudge * 2, slice: o.MaxDuration / 3);
         if (surveyed.ModelCallFailed is { } surveyFailure && survey.Areas.Count == 0)
         {
@@ -59,7 +60,7 @@ public sealed class Inspector(
 
         // On its own, not as part of the survey: a survey with this among its tasks left it for last and gave it up.
         PreparedDatabase? database = null;
-        if (services is not null && !string.IsNullOrEmpty(project.RepositoryUrl))
+        if (services is not null)
         {
             var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
             var loaders = await SchemaLoader.PlaceAsync(runtime, session, cancellationToken);
@@ -87,7 +88,6 @@ public sealed class Inspector(
 
         // The passes that only write down get half of the time that is left; trying what they found gets the other half.
         var found = new List<(int Rank, Suspicion Suspicion)>();
-        var hasSources = !string.IsNullOrEmpty(project.RepositoryUrl);
         if (hasSources)
         {
             var rules = new StoredRuleTools(o.MaxStoredRulesTried, sources);
