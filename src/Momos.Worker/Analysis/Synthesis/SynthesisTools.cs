@@ -88,7 +88,15 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return rewrite;
         }
 
-        var recorded = Recorded(stage.AddSection(title.Trim(), purpose.Trim(), string.IsNullOrWhiteSpace(guide) ? null : guide.Trim()).Path);
+        guide = string.IsNullOrWhiteSpace(guide) ? null : guide.Trim();
+        // Two chapters under one guide chapter are told to answer the same questions. A deliberate split goes through.
+        if (guide is not null && stage.SectionsFor(guide).LastOrDefault() is { } planned && _sentBack.Add($"{nameof(ProposeChapter)} again {guide}"))
+        {
+            return $"Not recorded yet: \"{planned.Title}\" already follows the guide chapter {guide}, and both would answer the same questions. "
+                + "If one chapter can hold it, do not propose this one. If they are different parts, propose it again with a purpose that says what only this one covers.";
+        }
+
+        var recorded = Recorded(stage.AddSection(title.Trim(), purpose.Trim(), guide).Path);
         // Told nothing, an agent keeps planning past the limit and spends its budget on rejections.
         return stage.SectionCount >= maxChapters
             ? $"{recorded} The chapter plan is now full ({maxChapters} of {maxChapters}). Do not propose more chapters; finish the overview."

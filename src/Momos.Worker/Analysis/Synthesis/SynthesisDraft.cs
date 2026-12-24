@@ -142,6 +142,9 @@ public sealed class DraftStage(SynthesisDraft draft, DraftSection? section)
 
     public int SectionCount => Draft.Sections.Count + _sections.Count;
 
+    /// <summary>The chapters planned so far that follow this guide chapter.</summary>
+    public IEnumerable<DraftSection> SectionsFor(string guide) => Draft.Sections.Concat(_sections).Where(s => s.Guide == guide);
+
     public ClaimPayload? FindClaim(string key) => Draft.FindClaim(key) ?? _claims.FirstOrDefault(c => c.Key == key);
 
     public ClaimPayload? FindClaimByStatement(string statement) =>

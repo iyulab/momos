@@ -306,6 +306,20 @@ public sealed class SynthesisToolsTests
     }
 
     [Fact]
+    public void ASecondChapterForOneGuideChapter_IsAskedAboutOnce()
+    {
+        var (tools, stage) = Tools();
+        tools.ProposeChapter("Overview", "What it is for.", "purpose-and-boundaries");
+
+        var asked = tools.ProposeChapter("Identity", "What it is.", "purpose-and-boundaries");
+        Assert.StartsWith("Not recorded yet: \"Overview\" already follows", asked, StringComparison.Ordinal);
+        Assert.StartsWith("Recorded as ", tools.ProposeChapter("Limits", "What it refuses to do.", "purpose-and-boundaries"), StringComparison.Ordinal);
+        Assert.StartsWith("Recorded as ", tools.ProposeChapter("Commands", "Each command.", null), StringComparison.Ordinal);
+        Assert.StartsWith("Recorded as ", tools.ProposeChapter("Settings", "Each setting.", ""), StringComparison.Ordinal);
+        Assert.Empty(stage.Draft.Rejections);
+    }
+
+    [Fact]
     public void AnOverlongChapterTitleOrPurpose_IsRejected()
     {
         var (tools, _) = Tools();
