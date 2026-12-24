@@ -20,15 +20,17 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly HashSet<string> _covered = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _known = [];
     private readonly List<string> _rules = [];
-    private readonly List<(bool Ordinary, int Rank, Suspicion Suspicion)> _unenforced = [];
+    private readonly HashSet<string> _constraintsShown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, Suspicion Suspicion)> _unenforced = [];
 
     /// <summary>The rules written down, each with what was named as enforcing it.</summary>
     public IReadOnlyList<string> Rules => _rules;
 
-    /// <summary>The rules nothing enforces: those that ordinary work breaks first, and of these one of every record
-    /// before the second of any.</summary>
+    /// <summary>The rules nothing enforces: those that ordinary work breaks first, and of these the ones about what may exist
+    /// only once — an area's tester, who follows what the code does, does not come across a check that is not there —
+    /// and then one of every record before the second of any.</summary>
     public IReadOnlyList<Suspicion> Suspicions =>
-        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
+        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
 
     /// <summary>The records that were named and have no rule yet.</summary>
     public IReadOnlyList<string> WithoutRule => [.. _records.Where(r => !_covered.Contains(r))];
@@ -67,6 +69,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             "A constraint in the schema or a check in the code that you have read. Empty if you looked and there is none.")] string? enforcedAt = null,
         [Description("Only if there is none: the exact action that breaks the rule, step by step.")] string? brokenBy = null,
         [Description("Only if there is none: true if one user gets there during ordinary work; false if it takes a race, an attack or a rare size.")] bool ordinaryWork = false,
+        [Description("True if the rule says that something may exist only once: which two of these records must not both be stored.")] bool onlyOnce = false,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(record) || string.IsNullOrWhiteSpace(rule) || string.IsNullOrWhiteSpace(file))
@@ -111,11 +114,19 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             return $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
         }
 
+        // Shown once for a record: a rule the schema holds all the time was written down as held by nothing, and a tester
+        // then spent its whole turn finding that out.
+        if (_constraintsShown.Add(record.Trim()) && await sources.ConstraintsOnAsync(record, cancellationToken) is { Count: > 0 } constraints)
+        {
+            return $"Not recorded yet. The repository has these constraints on {record.Trim()}:\n{string.Join('\n', constraints)}\n"
+                + "If one of them holds the rule, give it as EnforcedAt. If none does, send the same rule again.";
+        }
+
         _known.Add(key);
         _rules.Add($"{record.Trim()}: {rule.Trim()} — nothing");
         Cover(record);
         var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record.Trim()}:", StringComparison.OrdinalIgnoreCase));
-        _unenforced.Add((ordinaryWork, rank, new Suspicion(
+        _unenforced.Add((ordinaryWork, onlyOnce, rank, new Suspicion(
             $"{record.Trim()}: nothing enforces that {rule.Trim()}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
             $"The action is refused, or the stored data still follows the rule: {rule.Trim()}", code)));
         return "Recorded. A tester will try it." + StillOpen();

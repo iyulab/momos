@@ -16,7 +16,8 @@ momos는 `0.x` 단계다. 공개 계약은 아직 고정되지 않았고, 더 �
 ### Added
 
 - 검사가 영역을 읽기 전에, 저장되는 데이터에서 늘 지켜져야 하는 것과 그것을 지키는 자리(스키마의 제약 · 코드의 검사)를 적는다. 지키는
-  자리가 없는 규칙은 의심으로 올라가 실행으로 확인된다. 토큰 한도는 `Momos:Worker:Inspection:MaxStoredRulesTokens`(기본 1000000).
+  자리가 없는 규칙은 의심으로 올라가 실행으로 확인된다. 토큰 한도는 `Momos:Worker:Inspection:MaxStoredRulesTokens`(기본 1000000). 지키는 자리가
+  없다고 적기 전에 Worker가 그 레코드에 걸린 제약을 리포에서 찾아 한 번 보여 준다.
 
 - 정적 품질 검사가 리포 자신의 시험도 돌린다(축 `tests`). 실패한 시험이 있으면 «주의»이고 재검 권고는 만들지 않는다. 시험의 시간 상한은
   `Momos:Worker:StaticQuality:MaxTestDuration`(기본 10분). ⚠ Host를 먼저 올린다 — 앞 판의 Host는 모르는 축이 든 결과를 거부한다.

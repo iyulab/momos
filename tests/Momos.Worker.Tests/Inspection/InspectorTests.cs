@@ -125,7 +125,7 @@ public sealed class InspectorTests
 
     private static ChatResponse Records(params string[] names) => Call("NameRecords", new() { ["records"] = names });
 
-    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false, string on = "Order") => Call("RecordRule", new()
+    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false, string on = "Order", bool onlyOnce = false) => Call("RecordRule", new()
     {
         ["record"] = on,
         ["rule"] = rule,
@@ -134,6 +134,7 @@ public sealed class InspectorTests
         ["enforcedAt"] = enforcedAt,
         ["brokenBy"] = brokenBy,
         ["ordinaryWork"] = ordinary,
+        ["onlyOnce"] = onlyOnce,
     });
 
     [Fact]
@@ -173,6 +174,16 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task OfTheRulesOrdinaryWorkBreaks_WhatMayExistOnlyOnceComesFirst()
+    {
+        _storedData = Pass(Records("Order", "Proof"), Rule("r1", ordinary: true), Rule("r2", ordinary: true, on: "Proof"), Rule("r3", ordinary: true, on: "Proof", onlyOnce: true));
+
+        var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 1 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
+    }
+
+    [Fact]
     public async Task ARecordLeftWithoutARule_IsAskedForOnce()
     {
         _storedData = new FakeChatClient([Records("Order", "OrderItem", "Proof"), Rule("r1", "Order.cs 2", on: "dbo.Order"), Done(), Rule("r2", "Order.cs 2", on: "Proof (table)")], Done());
@@ -188,6 +199,26 @@ public sealed class InspectorTests
         await InspectAsync(null, Pass(Area("a")), Pass());
 
         Assert.Contains(InspectionPrompts.StoredRulesNotBegun, Prompt(_storedData));
+    }
+
+    [Fact]
+    public async Task ARuleSaidToBeHeldByNothing_IsHeldAgainstTheRepositorysConstraintsOnce()
+    {
+        const string index = "db/Order.sql:14:    CONSTRAINT UK_No UNIQUE (OrderNo)";
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c is { Name: "git", Args: ["grep", ..] }
+            ? new ExecutionCommandResult(true, $"HEAD:{index}\nHEAD:db/OrderItem.sql:3: UNIQUE (LineNo)\nHEAD:src/Context.cs:9: Entity<Order>().HasIndex(o => o.No)\nHEAD:src/Other.cs:1: check(Ordering)\n", null, 1)
+            : respond(c);
+        _storedData = Pass(Records("Order"), Rule("numbers differ", on: "dbo.Order"), Rule("numbers differ", "db/Order.sql 14", on: "dbo.Order"), Rule("r2", on: "dbo.Order"));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
+
+        var shown = string.Join('\n', _storedData.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString()));
+        Assert.Contains(index, shown);
+        Assert.Contains("src/Context.cs:9:", shown);
+        Assert.DoesNotContain("LineNo", shown);
+        Assert.DoesNotContain("Ordering", shown);
+        Assert.Equal(["SuspicionDropped dbo.Order: nothing enforces that r2 True"], Outcomes(record));
     }
 
     [Fact]
