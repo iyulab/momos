@@ -267,6 +267,8 @@ public static class InspectionPrompts
             .AppendLine("  the real one's constraints, transactions or locks: look at what the real part would do;")
             .AppendLine("- the wrong part is only what you conclude would follow. The output must show the project's own code doing it: that a")
             .AppendLine("  database or a script of yours refused or accepted something says nothing about what the project does then;")
+            .AppendLine("- all you can show is that a constraint, an attribute or a check is not there. Show what goes wrong for want of it: store the")
+            .AppendLine("  data the way a user does, then read it back where a user sees or counts it;")
             .AppendLine("- you had to call inside the project past a check that every real caller goes through;")
             .AppendLine("- no user, caller or stored record is worse off for it.")
             .AppendLine()

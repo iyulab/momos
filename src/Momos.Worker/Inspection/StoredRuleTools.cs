@@ -68,6 +68,8 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         [Description("The place that refuses to store what breaks the rule: file and lines, such as src/Orders.cs 40-52. " +
             "A constraint in the schema or a check in the code that you have read. Empty if you looked and there is none.")] string? enforcedAt = null,
         [Description("Only if there is none: the exact action that breaks the rule, step by step.")] string? brokenBy = null,
+        [Description("Only if there is none: what somebody then sees, counts or does wrongly because of it — name the screen, the number or the step. " +
+            "If two such records may rightly stand side by side, or nobody is worse off, it is no rule: do not record it.")] string? harm = null,
         [Description("Only if there is none: true if one user gets there during ordinary work; false if it takes a race, an attack or a rare size.")] bool ordinaryWork = false,
         [Description("True if the rule says that something may exist only once: which two of these records must not both be stored.")] bool onlyOnce = false,
         CancellationToken cancellationToken = default)
@@ -108,6 +110,11 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             return "Rejected: if nothing enforces the rule, say in BrokenBy which action breaks it.";
         }
 
+        if (string.IsNullOrWhiteSpace(harm))
+        {
+            return "Rejected: if nothing enforces the rule, say in Harm what somebody then sees, counts or does wrongly. If there is no such thing, it is no rule: go on to the next.";
+        }
+
         var code = await sources.ReadAsync(file, lines, cancellationToken);
         if (code is null)
         {
@@ -128,7 +135,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record.Trim()}:", StringComparison.OrdinalIgnoreCase));
         _unenforced.Add((ordinaryWork, onlyOnce, rank, new Suspicion(
             $"{record.Trim()}: nothing enforces that {rule.Trim()}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
-            $"The action is refused, or the stored data still follows the rule: {rule.Trim()}", code)));
+            $"The action is refused, or the stored data still follows the rule: {rule.Trim()}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code)));
         return "Recorded. A tester will try it." + StillOpen();
     }
 

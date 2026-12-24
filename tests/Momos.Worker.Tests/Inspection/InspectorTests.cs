@@ -154,7 +154,7 @@ public sealed class InspectorTests
 
     private static ChatResponse Records(params string[] names) => Call("NameRecords", new() { ["records"] = names });
 
-    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false, string on = "Order", bool onlyOnce = false) => Call("RecordRule", new()
+    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false, string on = "Order", bool onlyOnce = false, string? harm = "the total counts it twice") => Call("RecordRule", new()
     {
         ["record"] = on,
         ["rule"] = rule,
@@ -162,6 +162,7 @@ public sealed class InspectorTests
         ["lines"] = "3",
         ["enforcedAt"] = enforcedAt,
         ["brokenBy"] = brokenBy,
+        ["harm"] = harm,
         ["ordinaryWork"] = ordinary,
         ["onlyOnce"] = onlyOnce,
     });
@@ -178,6 +179,7 @@ public sealed class InspectorTests
         Assert.Equal(["SuspicionDropped Order: nothing enforces that a number exists once True", "SuspicionDropped empty order True"], Outcomes(record));
         Assert.Contains("ordering.cs", Prompt(_storedData));
         Assert.Contains("Trigger: submit the form twice", Prompt(rule));
+        Assert.Contains("this goes wrong: the total counts it twice", Prompt(rule));
         Assert.Contains("3:     Submit();", Prompt(rule));
         Assert.Contains("- Order: nothing enforces that a number exists once", Prompt(area));
     }
@@ -259,9 +261,9 @@ public sealed class InspectorTests
     }
 
     [Fact]
-    public async Task ARuleWithNeitherAPlaceNorAnActionThatBreaksIt_IsRejected()
+    public async Task ARuleWithNoPlace_NeedsAnActionThatBreaksIt_AndSomebodyWorseOff()
     {
-        _storedData = Pass(Records("Order"), Rule("r1", brokenBy: null));
+        _storedData = Pass(Records("Order"), Rule("r1", brokenBy: null), Rule("r1", harm: null));
 
         Assert.Empty(Outcomes(await InspectAsync(null, Pass(Area("a")), Pass())));
     }
