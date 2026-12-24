@@ -140,6 +140,18 @@ public sealed class InspectorTests
         Assert.All([survey, area, check], p => Assert.DoesNotMatch("existing tests|example test|read the code", Prompt(p).ToLowerInvariant()));
     }
 
+    [Fact]
+    public async Task AFindingItsTesterThinksBetterOf_IsTakenBack_AndOnlyThen()
+    {
+        static ChatResponse Withdraw() => Call("WithdrawFinding", new() { ["reason"] = "The page says so." });
+
+        var record = await InspectAsync(null, Pass(Area("ordering")), Pass(Suspect("one"), Suspect("two"), Suspect("three")),
+            Pass(Try(), Report(), Drop()), Pass(Try(), Report("Actual: 200"), Drop(), Withdraw()), Pass(Try(), Withdraw(), Drop()));
+
+        Assert.Equal(["SuspicionConfirmed one True", "SuspicionDropped two True", "SuspicionDropped three True"], Outcomes(record));
+        Assert.Single(record.Findings.Findings);
+    }
+
     private static ChatResponse Records(params string[] names) => Call("NameRecords", new() { ["records"] = names });
 
     private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false, string on = "Order", bool onlyOnce = false) => Call("RecordRule", new()

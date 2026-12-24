@@ -149,7 +149,7 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
 
     public IReadOnlyList<AIFunction> All() =>
     [
-        AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion),
+        AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion), AIFunctionFactory.Create(WithdrawFinding),
         // Offered as a choice of its own, and only when there is something to be the same as: as an argument of
         // the other one it was filled in for suspicions that were simply wrong.
         .. _before > 0 ? [AIFunctionFactory.Create(SameAsFinding)] : Array.Empty<AIFunction>(),
@@ -174,6 +174,19 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
         return "Noted. Finish now.";
     }
 
+    [Description("Take back the finding you reported for this suspicion because it is no defect after all.")]
+    public string WithdrawFinding([Description("What shows that it is none.")] string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || findings.Findings.Count == _before)
+        {
+            return findings.Findings.Count == _before ? "Rejected: you have not reported a finding for this suspicion." : "Rejected: Reason must not be empty.";
+        }
+
+        findings.KeepFirst(_before);
+        (_ended, Reason) = (SuspicionOutcome.Dropped, reason.Trim());
+        return "Withdrawn. Finish now.";
+    }
+
     [Description("Drop the suspicion because you ran it and the project did the right thing.")]
     public string DropSuspicion(
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
@@ -182,6 +195,12 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
         if (string.IsNullOrWhiteSpace(reason))
         {
             return "Rejected: Reason must not be empty.";
+        }
+
+        // Some drop a suspicion to say that they are done with it, others because they think better of the finding.
+        if (findings.Findings.Count > _before)
+        {
+            return "Not dropped: you reported a finding for it. If that finding is a defect, finish now. If it is none after all, call WithdrawFinding.";
         }
 
         if (cannotBeRun)
