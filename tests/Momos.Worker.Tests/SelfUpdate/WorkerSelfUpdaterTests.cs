@@ -90,7 +90,7 @@ public sealed class WorkerSelfUpdaterTests : IDisposable
         await updater.StageUpdateAsync("0.2.0", CancellationToken.None);
 
         var binary = Path.Combine(_installRoot, "current", "Momos.Worker");
-        Assert.Equal("v0.2.0 binary", await File.ReadAllTextAsync(binary));
+        Assert.Equal("v0.2.0 binary", await File.ReadAllTextAsync(binary, TestContext.Current.CancellationToken));
         if (!OperatingSystem.IsWindows())
         {
             Assert.True(File.GetUnixFileMode(binary).HasFlag(UnixFileMode.UserExecute));
@@ -154,7 +154,7 @@ public sealed class WorkerSelfUpdaterTests : IDisposable
         // Stands in for the real reason creating the pointer fails on Windows — the privilege a
         // symbolic link needs is not granted by default. Either way the swap cannot produce a new
         // pointer, and the question this asserts is what happens to the old one when it can't.
-        await File.WriteAllTextAsync(StagedLinkPath, "occupied");
+        await File.WriteAllTextAsync(StagedLinkPath, "occupied", TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAnyAsync<IOException>(() => StageAsync("0.3.0"));
 

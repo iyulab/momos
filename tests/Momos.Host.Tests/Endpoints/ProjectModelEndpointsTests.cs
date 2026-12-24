@@ -41,7 +41,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var (projectId, requestId) = await StartAnalysisAsync(_client);
         Assert.Equal(HttpStatusCode.Created, (await SubmitAsync(_client, requestId, ModelFixtures.ValidSubmission())).StatusCode);
 
-        var json = await _client.GetStringAsync($"/projects/{projectId}/model");
+        var json = await _client.GetStringAsync($"/projects/{projectId}/model", TestContext.Current.CancellationToken);
 
         Assert.Contains("\"knowledgeIndexedAt\"", json, StringComparison.Ordinal);
     }
@@ -54,14 +54,14 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await SubmitAsync(_client, requestId, ModelFixtures.ValidSubmission());
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var model = await response.Content.ReadFromJsonAsync<ProjectModelResponse>(TestJsonOptions.Value);
+        var model = await response.Content.ReadFromJsonAsync<ProjectModelResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, model!.ModelVersion);
         Assert.Equal("abc123", model.BaseCommit);
         Assert.All(model.Claims, c => Assert.Equal(ClaimStatus.Proposed, c.Status));
-        var request = await _client.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value);
+        var request = await _client.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(InspectionRequestStatus.Completed, request!.Status);
 
-        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(model.ModelVersion, latest!.ModelVersion);
         Assert.Equal(ModelDecision.Unrecorded, Assert.Single(latest.Decisions).Rationale);
     }
@@ -78,7 +78,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await SubmitAsync(_client, requestId, invalid);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var request = await _client.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value);
+        var request = await _client.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(InspectionRequestStatus.Running, request!.Status);
     }
 
@@ -90,10 +90,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         // A body that binds with Claims left null — a malformed submission, not a server fault.
         var body = ModelFixtures.AnonymousBody(claims: []);
         body.Remove("claims");
-        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body);
+        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var request = await _client.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value);
+        var request = await _client.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{requestId}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(InspectionRequestStatus.Running, request!.Status);
     }
 
@@ -104,8 +104,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
 
         // A body whose claim omits origin: a submitter that doesn't say how it produced a claim
         // must not be taken as a deterministic extractor by default.
-        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model",
-            ModelFixtures.AnonymousBody(claims:
+        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", ModelFixtures.AnonymousBody(claims:
             [
                 new
                 {
@@ -115,11 +114,11 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
                     evidence = new[] { new { kind = "Code", path = "src/A/A.csproj" } },
                     confidence = "High",
                 },
-            ]));
+            ]), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         // The problem body is JSON, which escapes the quotes around the key — assert on the parts.
-        var body = await response.Content.ReadAsStringAsync();
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("clm.a", body);
         Assert.Contains(".Origin", body);
         // Origin is a scalar field, not a list — the "send an empty list" hint only makes sense
@@ -147,11 +146,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         };
         claim.Remove(omitted);
 
-        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model",
-            ModelFixtures.AnonymousBody(claims: [claim]));
+        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", ModelFixtures.AnonymousBody(claims: [claim]), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var body = await response.Content.ReadAsStringAsync();
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("clm.a", body);
         Assert.Contains(named, body);
         Assert.DoesNotContain("empty list", body);
@@ -164,8 +162,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
 
         // A body whose claim's origin is a value the enum never named — must not silently bind
         // and be stored as though it were one of the known origins.
-        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model",
-            ModelFixtures.AnonymousBody(claims:
+        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", ModelFixtures.AnonymousBody(claims:
             [
                 new
                 {
@@ -176,10 +173,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
                     confidence = "High",
                     origin = 7,
                 },
-            ]));
+            ]), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var body = await response.Content.ReadAsStringAsync();
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("clm.a", body);
         Assert.Contains("unknown origin", body);
     }
@@ -200,7 +197,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
 
         Assert.Equal(HttpStatusCode.Created, (await SubmitAsync(_client, requestId, submission)).StatusCode);
 
-        var model = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var model = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(ClaimOrigin.Synthesized, Assert.Single(model!.Claims, c => c.Key == "clm.why").Origin);
         Assert.Equal(ClaimOrigin.Deterministic, Assert.Single(model.Claims, c => c.Key == "clm.app").Origin);
     }
@@ -208,17 +205,16 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
     [Fact]
     public async Task Submit_ForAnInspectionKindRequest_Returns409()
     {
-        while ((await (await _client.PostAsJsonAsync("/inspection-requests/claim-next", ClaimNextAsCurrentWorker))
-            .Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value))!.Request is not null)
+        while ((await (await _client.PostAsJsonAsync("/inspection-requests/claim-next", ClaimNextAsCurrentWorker, cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Request is not null)
         {
         }
 
-        var project = await _client.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-mismatch", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
-        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null));
-        var claim = await (await _client.PostAsJsonAsync("/inspection-requests/claim-next", ClaimNextAsCurrentWorker))
-            .Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value);
+        var project = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-mismatch", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
+        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
+        var claim = await (await _client.PostAsJsonAsync("/inspection-requests/claim-next", ClaimNextAsCurrentWorker, cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         var response = await SubmitAsync(_client, claim!.Request!.Id, ModelFixtures.ValidSubmission());
 
@@ -249,7 +245,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await CorrectAsync(_client, projectId, "clm.app", new CorrectClaimRequest(ClaimStatus.Confirmed, null))).StatusCode);
         // Read back from storage, so both sides of the comparison below carry the stored precision.
-        var correctedAt = (await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value))!
+        var correctedAt = (await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!
             .Claims.Single(c => c.Key == "clm.ref").CorrectedAt;
         Assert.NotNull(correctedAt);
 
@@ -257,7 +253,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await SubmitAsync(_client, second, ModelFixtures.ValidSubmission(baseCommit: "def456", componentStatement: "App is a .NET web service"));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var model = await response.Content.ReadFromJsonAsync<ProjectModelResponse>(TestJsonOptions.Value);
+        var model = await response.Content.ReadFromJsonAsync<ProjectModelResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(2, model!.ModelVersion);
         var carried = model.Claims.Single(c => c.Key == "clm.ref");
         Assert.Equal(ClaimStatus.Corrected, carried.Status);
@@ -270,7 +266,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         Assert.Equal(ClaimStatus.Proposed, model.Claims.Single(c => c.Key == "clm.lib").Status);
 
         // The stored latest model agrees with the submission response.
-        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(ClaimStatus.Corrected, latest!.Claims.Single(c => c.Key == "clm.ref").Status);
     }
 
@@ -283,14 +279,14 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await CorrectAsync(_client, projectId, "clm.ref", new CorrectClaimRequest(ClaimStatus.Corrected, "  Lib is loaded as a plugin  "));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var claim = await response.Content.ReadFromJsonAsync<ClaimResponse>(TestJsonOptions.Value);
+        var claim = await response.Content.ReadFromJsonAsync<ClaimResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("clm.ref", claim!.Key);
         Assert.Equal("App references Lib", claim.Statement);
         Assert.Equal(ClaimStatus.Corrected, claim.Status);
         Assert.Equal("Lib is loaded as a plugin", claim.Correction);
         Assert.NotNull(claim.CorrectedAt);
 
-        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         var stored = latest!.Claims.Single(c => c.Key == "clm.ref");
         Assert.Equal(ClaimStatus.Corrected, stored.Status);
         Assert.Equal("Lib is loaded as a plugin", stored.Correction);
@@ -307,7 +303,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await CorrectAsync(_client, projectId, "clm.ref", new CorrectClaimRequest(ClaimStatus.Confirmed, null));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var claim = await response.Content.ReadFromJsonAsync<ClaimResponse>(TestJsonOptions.Value);
+        var claim = await response.Content.ReadFromJsonAsync<ClaimResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(ClaimStatus.Confirmed, claim!.Status);
         Assert.Null(claim.Correction);
     }
@@ -324,7 +320,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var response = await CorrectAsync(_client, projectId, "clm.ref", new CorrectClaimRequest(status, correction));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var latest = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(ClaimStatus.Proposed, latest!.Claims.Single(c => c.Key == "clm.ref").Status);
     }
 
@@ -353,9 +349,8 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
     [Fact]
     public async Task Correct_OnAProjectWithNoModel_Returns404()
     {
-        var project = await _client.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-uncorrected", null, null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
+        var project = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-uncorrected", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
 
         var response = await CorrectAsync(_client, projectId, "clm.ref", new CorrectClaimRequest(ClaimStatus.Confirmed, null));
 
@@ -369,7 +364,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         // Without an outline: the fixed layout, whose summary draws the structure.
         await SubmitAsync(_client, requestId, ModelFixtures.ValidSubmission() with { Outline = [] });
 
-        var report = await _client.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value);
+        var report = await _client.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(1, report!.ModelVersion);
         Assert.Equal("abc123", report.BaseCommit);
@@ -386,7 +381,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var (projectId, requestId) = await StartAnalysisAsync(_client);
         await SubmitAsync(_client, requestId, ModelFixtures.ValidSubmission());
 
-        var report = await _client.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value);
+        var report = await _client.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         var chapter = Assert.Single(report!.Documents, d => d.Path == "system-map.md").Content;
         Assert.Contains("### Flow: Build", chapter);
@@ -400,7 +395,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         await SubmitAsync(_client, requestId, ModelFixtures.ValidSubmission());
         await CorrectAsync(_client, projectId, "clm.ref", new CorrectClaimRequest(ClaimStatus.Corrected, "Lib is loaded as a plugin"));
 
-        var report = await _client.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value);
+        var report = await _client.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         var claim = Assert.Single(report!.Documents, d => d.Path == "claims/clm.ref.md").Content;
         Assert.Contains("App references Lib", claim);
@@ -412,11 +407,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
     [Fact]
     public async Task GetReport_ForAProjectNeverAnalyzed_Returns404()
     {
-        var project = await _client.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-unreported", null, null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
+        var project = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-unreported", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
 
-        var response = await _client.GetAsync($"/projects/{projectId}/model/report");
+        var response = await _client.GetAsync($"/projects/{projectId}/model/report", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -424,7 +418,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
     [Fact]
     public async Task GetReport_ForAnUnknownProject_Returns404()
     {
-        var response = await _client.GetAsync($"/projects/{Guid.NewGuid()}/model/report");
+        var response = await _client.GetAsync($"/projects/{Guid.NewGuid()}/model/report", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -432,11 +426,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
     [Fact]
     public async Task GetModel_ForAProjectNeverAnalyzed_Returns404()
     {
-        var project = await _client.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-none", null, null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
+        var project = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-none", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
 
-        var response = await _client.GetAsync($"/projects/{projectId}/model");
+        var response = await _client.GetAsync($"/projects/{projectId}/model", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -447,7 +440,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var (projectId, requestId) = await StartAnalysisAsync(_client);
         (await SubmitAsync(_client, requestId, ModelFixtures.ValidSubmission())).EnsureSuccessStatusCode();
 
-        var model = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var model = await _client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(["cmp.app", "cmp.lib"], model!.Flows.Single().Steps.Select(s => s.ComponentId));
         Assert.Equal("contract", model.Invariants.Single().Kind);
@@ -466,10 +459,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var body = ModelFixtures.AnonymousBody(claims: []);
         body.Remove(omitted);
 
-        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body);
+        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains($"'{omitted}'", await response.Content.ReadAsStringAsync());
+        Assert.Contains($"'{omitted}'", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -479,10 +472,10 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
         var body = ModelFixtures.AnonymousBody(claims: []);
         body["outline"] = new[] { new { id = "sec.a", path = "a.md", title = "A", purpose = "", ownerSummaryClaims = Array.Empty<string>(), blocks = new[] { new { @ref = "clm.a" } } } };
 
-        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body);
+        var response = await _client.PostAsJsonAsync($"/analysis-requests/{requestId}/model", body, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("Outline['sec.a'].Blocks[1].Kind", await response.Content.ReadAsStringAsync());
+        Assert.Contains("Outline['sec.a'].Blocks[1].Kind", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -490,15 +483,15 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
     {
         var (projectId, first) = await StartAnalysisAsync(_client);
         await SubmitAsync(_client, first, ModelFixtures.ValidSubmission("one"));
-        var only = await _client.GetAsync($"/projects/{projectId}/model/diff");
+        var only = await _client.GetAsync($"/projects/{projectId}/model/diff", TestContext.Current.CancellationToken);
         foreach (var (commit, statement) in new[] { ("two", "App is a web service"), ("three", "App is a web service") })
         {
             var (_, next) = await StartAnalysisAsync(_client, projectId);
             await SubmitAsync(_client, next, ModelFixtures.ValidSubmission(commit, statement));
         }
 
-        var latest = await _client.GetFromJsonAsync<ModelDiffResponse>($"/projects/{projectId}/model/diff", TestJsonOptions.Value);
-        var named = await _client.GetFromJsonAsync<ModelDiffResponse>($"/projects/{projectId}/model/diff?from=1&to=3", TestJsonOptions.Value);
+        var latest = await _client.GetFromJsonAsync<ModelDiffResponse>($"/projects/{projectId}/model/diff", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
+        var named = await _client.GetFromJsonAsync<ModelDiffResponse>($"/projects/{projectId}/model/diff?from=1&to=3", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, only.StatusCode);
         Assert.Equal((2, "two", 3, "three"), (latest!.FromVersion, latest.FromCommit, latest.ToVersion, latest.ToCommit));
@@ -512,7 +505,7 @@ public sealed class ProjectModelEndpointsTests(MomosHostFactory factory) : IClas
             ("to=1", HttpStatusCode.NotFound), ("from=0&to=2", HttpStatusCode.NotFound), ("to=9", HttpStatusCode.NotFound),
         })
         {
-            Assert.Equal((query, status), (query, (await _client.GetAsync($"/projects/{projectId}/model/diff?{query}")).StatusCode));
+            Assert.Equal((query, status), (query, (await _client.GetAsync($"/projects/{projectId}/model/diff?{query}", TestContext.Current.CancellationToken)).StatusCode));
         }
     }
 }

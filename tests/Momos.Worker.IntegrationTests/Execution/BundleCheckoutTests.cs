@@ -47,7 +47,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
 
     private string Repository => Path.Combine(_directory, "source");
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _sandbox = new Sandbox(_processes, _directory);
         _session = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
@@ -58,7 +58,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         await SourceGit("branch", "side", "HEAD~1");
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _processes.Dispose();
         foreach (var file in new DirectoryInfo(_directory).EnumerateFiles("*", SearchOption.AllDirectories))
@@ -67,7 +67,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         }
 
         Directory.Delete(_directory, recursive: true);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private async Task CommitAsync(string text)
@@ -93,7 +93,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
     [Fact]
     public async Task TheCheckout_IsWhatACloneWouldLeave()
     {
-        await Checkout().CheckOutAsync(_session, Repository, null);
+        await Checkout().CheckOutAsync(_session, Repository, null, TestContext.Current.CancellationToken);
 
         Assert.Equal(await SourceGit("rev-parse", "main"), await SessionGit("rev-parse", "HEAD"));
         Assert.Equal("main", await SessionGit("branch", "--show-current"));
@@ -111,34 +111,34 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         var unfinished = await SourceGit("rev-parse", "side");
         await SourceGit("checkout", "-q", "main");
 
-        await Checkout().CheckOutAsync(_session, Repository, null);
-        var atCommit = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
-        await Checkout().CheckOutAsync(atCommit, Repository, "v1");
+        await Checkout().CheckOutAsync(_session, Repository, null, TestContext.Current.CancellationToken);
+        var atCommit = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
+        await Checkout().CheckOutAsync(atCommit, Repository, "v1", TestContext.Current.CancellationToken);
 
         Assert.Equal("v1", await SessionGit("tag", "--list"));
         Assert.Equal("2", await SessionGit("rev-list", "--count", "--all"));
-        Assert.False((await _processes.ExecuteAsync(_session, new ExecutionCommand("git", ["cat-file", "-e", unfinished]))).Success);
-        Assert.Equal("1", (await _processes.ExecuteAsync(atCommit, new ExecutionCommand("git", ["rev-list", "--count", "--all"]))).Output!.Trim());
+        Assert.False((await _processes.ExecuteAsync(_session, new ExecutionCommand("git", ["cat-file", "-e", unfinished]), TestContext.Current.CancellationToken)).Success);
+        Assert.Equal("1", (await _processes.ExecuteAsync(atCommit, new ExecutionCommand("git", ["rev-list", "--count", "--all"]), TestContext.Current.CancellationToken)).Output!.Trim());
     }
 
     [Fact]
     public async Task ACommit_IsCheckedOut_AndOneThatDoesNotExistIsTheRepositorysFailure()
     {
         var first = await SourceGit("rev-parse", "main~1");
-        await Checkout().CheckOutAsync(_session, Repository, first);
+        await Checkout().CheckOutAsync(_session, Repository, first, TestContext.Current.CancellationToken);
         Assert.Equal(first, await SessionGit("rev-parse", "HEAD"));
 
-        var other = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
-        var missing = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "no-such-ref"));
+        var other = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
+        var missing = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "no-such-ref", TestContext.Current.CancellationToken));
         Assert.Equal(FailureCause.TargetRepository, missing.Cause);
-        var flag = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "--all"));
+        var flag = await Assert.ThrowsAsync<RunFailedException>(() => Checkout().CheckOutAsync(other, Repository, "--all", TestContext.Current.CancellationToken));
         Assert.Equal(FailureCause.TargetRepository, flag.Cause);
     }
 
     [Fact]
     public async Task TheCredential_NeverEntersTheSandbox()
     {
-        await Checkout(credential: new GitCredential("example.com", "worker", "s3cret")).CheckOutAsync(_session, Repository, null);
+        await Checkout(credential: new GitCredential("example.com", "worker", "s3cret")).CheckOutAsync(_session, Repository, null, TestContext.Current.CancellationToken);
 
         Assert.All(_sandbox.Commands, c => Assert.Null(c.Environment));
         Assert.DoesNotContain(_sandbox.Commands, c => c.Args.Any(a => a.Contains("s3cret", StringComparison.Ordinal)));
@@ -149,7 +149,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
     {
         var url = new Uri(Repository).AbsoluteUri;
 
-        var refused = await Assert.ThrowsAsync<RunFailedException>(() => Checkout(allowedProtocols: "https:http").CheckOutAsync(_session, url, null));
+        var refused = await Assert.ThrowsAsync<RunFailedException>(() => Checkout(allowedProtocols: "https:http").CheckOutAsync(_session, url, null, TestContext.Current.CancellationToken));
 
         Assert.Contains("not allowed", refused.Message);
         Assert.Empty(_sandbox.Commands);

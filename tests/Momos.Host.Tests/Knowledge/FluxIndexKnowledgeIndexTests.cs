@@ -42,9 +42,9 @@ public sealed class FluxIndexKnowledgeIndexTests(MomosHostFactory factory) : ICl
         // string, a ceiling on each would say nothing about their sum.
         var options = factory.Services.GetRequiredService<IOptions<KnowledgeOptions>>().Value;
         await using var connection = new NpgsqlConnection(options.ConnectionString);
-        await connection.OpenAsync();
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = new NpgsqlCommand(
             "select count(*) from pg_stat_activity where datname = current_database() and backend_type = 'client backend' and pid <> pg_backend_pid()", connection);
-        Assert.InRange((long)(await command.ExecuteScalarAsync())!, 1, ConnectionPoolDefaults.DefaultMaximumPoolSize);
+        Assert.InRange((long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!, 1, ConnectionPoolDefaults.DefaultMaximumPoolSize);
     }
 }

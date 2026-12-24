@@ -15,8 +15,6 @@ updates:
       test-tooling:
         patterns:
           - "xunit*"
-          - "Microsoft.NET.Test.Sdk"
-          - "coverlet.*"
           - "Testcontainers*"
           - "Microsoft.AspNetCore.Mvc.Testing"
           - "Microsoft.Extensions.TimeProvider.Testing"

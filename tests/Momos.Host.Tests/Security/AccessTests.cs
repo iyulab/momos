@@ -122,8 +122,8 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
             ($"/checkups/{target.Checkup}", $"/checkups/{Guid.NewGuid()}"),
         })
         {
-            var a = await stranger.GetAsync(real);
-            var b = await stranger.GetAsync(missing);
+            var a = await stranger.GetAsync(real, TestContext.Current.CancellationToken);
+            var b = await stranger.GetAsync(missing, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.Forbidden, a.StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, b.StatusCode);
             Assert.Equal("application/problem+json", a.Content.Headers.ContentType?.MediaType);
@@ -141,15 +141,13 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
 
         Assert.Equal([first.Project], await ListProjectsAsync(client));
 
-        var set = await operatorClient.PutAsJsonAsync(
-            $"/integration-clients/{issued.Client.Id}/projects", new SetIntegrationClientProjectsRequest([first.Project, second.Project]));
+        var set = await operatorClient.PutAsJsonAsync($"/integration-clients/{issued.Client.Id}/projects", new SetIntegrationClientProjectsRequest([first.Project, second.Project]), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, set.StatusCode);
         Assert.Equal([first.Project, second.Project], await ListProjectsAsync(client));
 
-        await operatorClient.PutAsJsonAsync(
-            $"/integration-clients/{issued.Client.Id}/projects", new SetIntegrationClientProjectsRequest([second.Project]));
+        await operatorClient.PutAsJsonAsync($"/integration-clients/{issued.Client.Id}/projects", new SetIntegrationClientProjectsRequest([second.Project]), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal([second.Project], await ListProjectsAsync(client));
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/checkups/{first.Checkup}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/checkups/{first.Checkup}", TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -159,14 +157,14 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
         var issued = await CreateClientAsync(target.Project);
         var operatorClient = factory.CreateAuthorizedClient();
 
-        var reissued = await (await operatorClient.PostAsync($"/integration-clients/{issued.Client.Id}/token", null))
-            .Content.ReadFromJsonAsync<IssuedIntegrationClientResponse>();
+        var reissued = await (await operatorClient.PostAsync($"/integration-clients/{issued.Client.Id}/token", null, TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<IssuedIntegrationClientResponse>(cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClientWithKey(issued.Token).GetAsync("/projects")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClientWithKey(issued.Token).GetAsync("/projects", TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal([target.Project], await ListProjectsAsync(factory.CreateClientWithKey(reissued!.Token)));
 
-        Assert.Equal(HttpStatusCode.NoContent, (await operatorClient.DeleteAsync($"/integration-clients/{issued.Client.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClientWithKey(reissued.Token).GetAsync("/projects")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await operatorClient.DeleteAsync($"/integration-clients/{issued.Client.Id}", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClientWithKey(reissued.Token).GetAsync("/projects", TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -175,17 +173,16 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
         var issued = await CreateClientAsync();
 
         Assert.StartsWith(IntegrationTokens.Prefix, issued.Token);
-        Assert.DoesNotContain(issued.Token, await factory.CreateAuthorizedClient().GetStringAsync("/integration-clients"));
+        Assert.DoesNotContain(issued.Token, await factory.CreateAuthorizedClient().GetStringAsync("/integration-clients", TestContext.Current.CancellationToken));
         await using var db = factory.CreateDbContext();
-        var stored = await db.IntegrationClients.SingleAsync(c => c.Id == issued.Client.Id);
+        var stored = await db.IntegrationClients.SingleAsync(c => c.Id == issued.Client.Id, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(IntegrationTokens.Hash(issued.Token), stored.TokenHash);
     }
 
     [Fact]
     public async Task CreatingAClient_ForAnUnknownProject_IsRefused()
     {
-        var response = await factory.CreateAuthorizedClient().PostAsJsonAsync(
-            "/integration-clients", new CreateIntegrationClientRequest("ci", [Guid.NewGuid()]));
+        var response = await factory.CreateAuthorizedClient().PostAsJsonAsync("/integration-clients", new CreateIntegrationClientRequest("ci", [Guid.NewGuid()]), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -195,8 +192,8 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
     {
         var nobody = factory.CreateDefaultClient();
 
-        Assert.Equal(HttpStatusCode.OK, (await nobody.GetAsync("/health")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await nobody.GetAsync("/no-such-path")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await nobody.GetAsync("/health", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await nobody.GetAsync("/no-such-path", TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Theory]

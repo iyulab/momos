@@ -73,8 +73,7 @@ public sealed class ProjectModelKnowledgeTests(MomosHostFactory factory) : IClas
         var (projectId, requestId) = await ProjectModelEndpointsTests.StartAnalysisAsync(_client);
         await SubmitCreatedAsync(projectId, requestId, ModelFixtures.ValidSubmission(), version: 1);
 
-        var response = await _client.PostAsJsonAsync($"/projects/{projectId}/model/claims/clm.ref/corrections",
-            new CorrectClaimRequest(ClaimStatus.Corrected, "Quetzalplugin loading happens at run time"), TestJsonOptions.Value);
+        var response = await _client.PostAsJsonAsync($"/projects/{projectId}/model/claims/clm.ref/corrections", new CorrectClaimRequest(ClaimStatus.Corrected, "Quetzalplugin loading happens at run time"), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await ModelProjectionServiceTests.WaitIndexedAsync(_client, projectId);
 
@@ -97,7 +96,7 @@ public sealed class ProjectModelKnowledgeTests(MomosHostFactory factory) : IClas
         var response = await ProjectModelEndpointsTests.SubmitAsync(client, requestId, ModelFixtures.ValidSubmission());
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var latest = await client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var latest = await client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, latest!.ModelVersion);
         Assert.Null(latest.KnowledgeIndexedAt);
     }

@@ -36,7 +36,7 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
 
     private static string Key(string topic) => ModelIds.SynthesizedClaim(topic);
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await GitAsync("init", "-q", "-b", "main");
         await CommitAsync("Seed",
@@ -57,11 +57,11 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
         Assert.True(planted.Success, planted.Error);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _runtime.Dispose();
         LocalProcessExecutionRuntimeProvider.DeleteDirectory(_source);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     [Fact]

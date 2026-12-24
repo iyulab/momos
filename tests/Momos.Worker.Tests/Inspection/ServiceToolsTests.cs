@@ -31,7 +31,7 @@ public sealed class ServiceToolsTests
         var tools = Tools();
         Assert.Null(tools.Describe(null));
 
-        var answer = await tools.StartService(" SqlServer ");
+        var answer = await tools.StartService(" SqlServer ", TestContext.Current.CancellationToken);
 
         Assert.Contains("Server=sqlserver;Password=throwaway", answer);
         Assert.Equal("sqlserver", Assert.IsType<StartServiceCommand>(_sessions.LastExecuted!.Value.Command).Service);
@@ -49,7 +49,7 @@ public sealed class ServiceToolsTests
         _sessions.NextResult = CommandResult.Fail("The service 'cache' could not be started: no memory");
         var tools = Tools();
 
-        Assert.Contains("no memory", await tools.StartService("cache"));
+        Assert.Contains("no memory", await tools.StartService("cache", TestContext.Current.CancellationToken));
 
         Assert.Null(tools.Describe(null));
         Assert.False(Assert.Single(_trace.Calls).Success);
@@ -58,7 +58,7 @@ public sealed class ServiceToolsTests
     [Fact]
     public async Task ANameThatIsNotOffered_IsRejectedWithTheOnesThatAre()
     {
-        Assert.Contains("cache, sqlserver", await Tools().StartService("redis:7"));
+        Assert.Contains("cache, sqlserver", await Tools().StartService("redis:7", TestContext.Current.CancellationToken));
 
         Assert.Null(_sessions.LastExecuted);
         Assert.Empty(_trace.Calls);

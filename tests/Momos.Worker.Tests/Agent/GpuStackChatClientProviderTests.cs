@@ -24,7 +24,7 @@ public class GpuStackChatClientProviderTests
         options.Endpoint = string.Empty;
         var provider = new GpuStackChatClientProvider(Options.Create(options));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetChatClientAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetChatClientAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public class GpuStackChatClientProviderTests
         options.ApiKey = string.Empty;
         var provider = new GpuStackChatClientProvider(Options.Create(options));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetChatClientAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetChatClientAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class GpuStackChatClientProviderTests
         options.Model = string.Empty;
         var provider = new GpuStackChatClientProvider(Options.Create(options));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetChatClientAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.GetChatClientAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class GpuStackChatClientProviderTests
         // ChatClientAdapter wiring assembles correctly.
         var provider = new GpuStackChatClientProvider(Options.Create(ValidOptions()));
 
-        var chatClient = await provider.GetChatClientAsync();
+        var chatClient = await provider.GetChatClientAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(chatClient);
     }
@@ -74,10 +74,8 @@ public class GpuStackChatClientProviderTests
         var options = ValidOptions();
         options.Endpoint = $"http://localhost:{port}";
         await using var provider = new GpuStackChatClientProvider(Options.Create(options));
-        var chatClient = await provider.GetChatClientAsync();
-        await chatClient.GetResponseAsync(
-            "hello",
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+        var chatClient = await provider.GetChatClientAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await chatClient.GetResponseAsync("hello", new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }, cancellationToken: TestContext.Current.CancellationToken);
 
         var body = await captured;
         using var json = JsonDocument.Parse(body);

@@ -22,14 +22,14 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     }
 
     /// <summary>Claims whatever earlier tests in this shared fixture left waiting, so a test claims only its own.</summary>
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         while ((await _client.ClaimNextAsync(CancellationToken.None)).Request is not null)
         {
         }
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private async Task<Guid> CreateProjectAsync()
     {
@@ -54,9 +54,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     {
         var httpClient = _factory.CreateAuthorizedClient();
         var projectId = await CreateProjectAsync();
-        var registered = await httpClient.PostAsJsonAsync(
-            $"/projects/{projectId}/knowledge/documents",
-            new { Title = "PRD", Content = "The checkout flow must support Apple Pay." });
+        var registered = await httpClient.PostAsJsonAsync($"/projects/{projectId}/knowledge/documents", new { Title = "PRD", Content = "The checkout flow must support Apple Pay." }, cancellationToken: TestContext.Current.CancellationToken);
         registered.EnsureSuccessStatusCode();
 
         var snippets = await _client.QueryKnowledgeAsync(projectId, "Apple Pay", CancellationToken.None);
@@ -69,8 +67,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     {
         var httpClient = _factory.CreateAuthorizedClient();
         var projectId = await CreateProjectAsync();
-        await httpClient.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest("focus on login", null));
+        await httpClient.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest("focus on login", null), cancellationToken: TestContext.Current.CancellationToken);
 
         var result = await _client.ClaimNextAsync(CancellationToken.None);
         Assert.NotNull(result.Request);
@@ -84,8 +81,8 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         await _client.SubmitReportAsync(
             result.Request, [new FindingPayload(Category: 0, Description: "d", Evidence: "e")], [], CancellationToken.None);
 
-        var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}");
-        var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}", TestContext.Current.CancellationToken);
+        var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(Momos.Host.Domain.InspectionRequestStatus.Completed, after!.Status);
     }
 
@@ -94,8 +91,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     {
         var httpClient = _factory.CreateAuthorizedClient();
         var projectId = await CreateProjectAsync();
-        await httpClient.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest("focus on login", null));
+        await httpClient.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest("focus on login", null), cancellationToken: TestContext.Current.CancellationToken);
         var result = await _client.ClaimNextAsync(CancellationToken.None);
 
         await _client.SubmitReportAsync(
@@ -104,8 +100,8 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
             toolCalls: [new ToolCallPayload("RunCommand", "ls -la", Success: true, DurationMs: 42)],
             CancellationToken.None);
 
-        var report = await (await httpClient.GetAsync($"/inspection-requests/{result.Request!.Id}/report"))
-            .Content.ReadFromJsonAsync<Momos.Host.Contracts.InspectionReportResponse>();
+        var report = await (await httpClient.GetAsync($"/inspection-requests/{result.Request!.Id}/report", TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<Momos.Host.Contracts.InspectionReportResponse>(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(report!.ToolCalls);
         Assert.Equal("RunCommand", report.ToolCalls[0].Tool);
         Assert.True(report.ToolCalls[0].Success);
@@ -117,16 +113,15 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     {
         var projectId = await CreateProjectAsync();
         var httpClient = _factory.CreateAuthorizedClient();
-        await httpClient.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        await httpClient.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
 
         var result = await _client.ClaimNextAsync(CancellationToken.None);
         Assert.NotNull(result.Request);
 
         await _client.SubmitFailureAsync(result.Request!, "agent loop crashed", FailureCause.SandboxPolicy, [], CancellationToken.None);
 
-        var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}");
-        var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}", TestContext.Current.CancellationToken);
+        var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(Momos.Host.Domain.InspectionRequestStatus.Failed, after!.Status);
         Assert.Equal("agent loop crashed", after.FailureReason);
         Assert.Equal(Momos.Host.Domain.FailureCause.SandboxPolicy, after.FailureCause);
@@ -137,8 +132,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     {
         var projectId = await CreateProjectAsync();
         var httpClient = _factory.CreateAuthorizedClient();
-        await httpClient.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        await httpClient.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var result = await _client.ClaimNextAsync(CancellationToken.None);
 
         await _client.SubmitFailureAsync(
@@ -154,7 +148,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         var db = scope.ServiceProvider.GetRequiredService<Momos.Host.Data.MomosDbContext>();
         var toolCalls = await db.ToolCalls
             .Where(t => t.InspectionRequestId == result.Request!.Id)
-            .ToListAsync();
+            .ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
         var toolCall = Assert.Single(toolCalls);
         Assert.Equal("RunCommand", toolCall.Tool);
         Assert.Equal("dotnet test", toolCall.Summary);
@@ -176,15 +170,13 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     public async Task GetProjectAsync_DeserializesAppInstallFields()
     {
         var httpClient = _factory.CreateAuthorizedClient();
-        var createResponse = await httpClient.PostAsJsonAsync(
-            "/projects",
-            new CreateProjectRequest(
+        var createResponse = await httpClient.PostAsJsonAsync("/projects", new CreateProjectRequest(
                 "acme", null, null, "purpose", "vision", "scope",
                 AppInstallerUri: "https://example.invalid/setup.exe",
                 AppInstallPlatform: "win-x64",
                 AppInstallArgs: null,
-                AppInstallLaunchCommand: "acme.exe"));
-        var created = await createResponse.Content.ReadFromJsonAsync<ProjectResponse>();
+                AppInstallLaunchCommand: "acme.exe"), cancellationToken: TestContext.Current.CancellationToken);
+        var created = await createResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
 
         var project = await _client.GetProjectAsync(created!.Id, CancellationToken.None);
 
@@ -224,10 +216,9 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     public async Task ClaimNextAsync_CarriesACheckupsLanguageToTheWorker()
     {
         var httpClient = _factory.CreateAuthorizedClient();
-        var project = await httpClient.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-checkup", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
-        var created = await httpClient.PostAsJsonAsync($"/projects/{projectId}/checkups", new { language = "ko" });
+        var project = await httpClient.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-checkup", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
+        var created = await httpClient.PostAsJsonAsync($"/projects/{projectId}/checkups", new { language = "ko" }, cancellationToken: TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
 
         var claimed = (await _client.ClaimNextAsync(CancellationToken.None)).Request!;
@@ -240,10 +231,9 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     public async Task SubmitModelAsync_CompletesAClaimedAnalysisRequest()
     {
         var httpClient = _factory.CreateAuthorizedClient();
-        var project = await httpClient.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-model", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
-        await httpClient.PostAsJsonAsync($"/projects/{projectId}/analysis-requests", new CreateAnalysisRequestRequest(null));
+        var project = await httpClient.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-model", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
+        await httpClient.PostAsJsonAsync($"/projects/{projectId}/analysis-requests", new CreateAnalysisRequestRequest(null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = (await _client.ClaimNextAsync(CancellationToken.None)).Request!;
         Assert.Equal(Momos.Worker.Execution.InspectionRequestKind.Analysis, claimed.Kind);
 
@@ -256,9 +246,9 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
                 Momos.Worker.Execution.ClaimOrigin.Deterministic)]),
             CancellationToken.None);
 
-        var model = await httpClient.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var model = await httpClient.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("abc123", model!.BaseCommit);
-        var request = await httpClient.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{claimed.Id}", TestJsonOptions.Value);
+        var request = await httpClient.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{claimed.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(Momos.Host.Domain.InspectionRequestStatus.Completed, request!.Status);
     }
 
@@ -266,10 +256,9 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     public async Task SubmitModelAsync_EveryFieldAndEnumValue_RoundTripsThroughTheHostUnchanged()
     {
         var httpClient = _factory.CreateAuthorizedClient();
-        var project = await httpClient.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-contract", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"));
-        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
-        await httpClient.PostAsJsonAsync($"/projects/{projectId}/analysis-requests", new CreateAnalysisRequestRequest("main"));
+        var project = await httpClient.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-contract", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var projectId = (await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
+        await httpClient.PostAsJsonAsync($"/projects/{projectId}/analysis-requests", new CreateAnalysisRequestRequest("main"), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = (await _client.ClaimNextAsync(CancellationToken.None)).Request!;
         Assert.Equal("main", claimed.CommitRef);
 
@@ -335,7 +324,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         // Compare JSON rather than records: the point is that the Worker's serialized shape is
         // exactly what the Host stores and serves back, field for field and enum name for enum name.
         var sent = JsonSerializer.SerializeToNode(payload, TestJsonOptions.Value)!.AsObject();
-        var served = JsonNode.Parse(await httpClient.GetStringAsync($"/projects/{projectId}/model"))!.AsObject();
+        var served = JsonNode.Parse(await httpClient.GetStringAsync($"/projects/{projectId}/model", TestContext.Current.CancellationToken))!.AsObject();
         Assert.Equal(sent["baseCommit"]!.GetValue<string>(), served["baseCommit"]!.GetValue<string>());
         foreach (var collection in new[] { "components", "relations", "patterns", "decisions", "intents", "flows", "invariants", "outline", "coverage" })
         {
@@ -403,7 +392,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         await _client.SubmitModelAsync(analysisRequest, extracted, CancellationToken.None);
 
         var httpClient = _factory.CreateAuthorizedClient();
-        var model = await httpClient.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var model = await httpClient.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(repository.Head, model!.BaseCommit);
         Assert.Equal(["Api", "App", "App.Tests", "Lib"], model.Components.Select(c => c.Name).Order(StringComparer.Ordinal));
         Assert.Equal(3, model.Relations.Count);
@@ -411,13 +400,13 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         Assert.Equal(8, model.Claims.Count(c => c.Tier == Momos.Host.Domain.ClaimTier.History));
 
         // The history reaches the report: the component's page links its history claim, whose page cites the commits.
-        var report = await httpClient.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value);
+        var report = await httpClient.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         var historyKey = ModelIds.Claim("history|src/Lib/Lib.csproj");
         Assert.Contains($"claims/{historyKey}.md", Assert.Single(report!.Documents, d => d.Path == $"components/{ModelIds.Component("src/Lib/Lib.csproj")}.md").Content);
         var claimPage = Assert.Single(report.Documents, d => d.Path == $"claims/{historyKey}.md").Content;
         Assert.Contains("| History | High | Deterministic | Proposed |", claimPage);
         Assert.Contains($"commit `{repository.Head}`", claimPage);
-        var request = await httpClient.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{analysisRequest.Id}", TestJsonOptions.Value);
+        var request = await httpClient.GetFromJsonAsync<InspectionRequestResponse>($"/analysis-requests/{analysisRequest.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(Momos.Host.Domain.InspectionRequestStatus.Completed, request!.Status);
     }
 
@@ -431,7 +420,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         await _client.SubmitModelAsync(analysisRequest, extracted, CancellationToken.None);
 
         var model = await _factory.CreateAuthorizedClient()
-            .GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+            .GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Empty(model!.Components);
         Assert.Empty(model.Claims);
     }

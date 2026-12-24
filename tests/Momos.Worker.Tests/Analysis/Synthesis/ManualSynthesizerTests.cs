@@ -95,7 +95,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("AddBlock", new() { ["kind"] = OutlineBlockKind.Map, ["reference"] = "*" }), Done()),
             Pass(Call("ProposeClaim", Assessment("retries")), Call("SetOwnerSummary", new() { ["claimKeys"] = new[] { ModelIds.SynthesizedClaim("retries") } }), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal(["system-map.md", "risks.md"], model.Outline.Select(s => s.Path));
         Assert.Equal(OutlineBlockKind.Map, Assert.Single(model.Outline[0].Blocks).Kind);
@@ -110,7 +110,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Done()),
             Pass(Call("ProposeClaim", Assessment("retries")), Done(), Call("SetOwnerSummary", new() { ["claimKeys"] = new[] { ModelIds.SynthesizedClaim("retries") } }), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal([ModelIds.SynthesizedClaim("retries")], Assert.Single(model.Outline).OwnerSummaryClaims);
     }
@@ -122,7 +122,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Done()),
             FailingPass(new HttpRequestException("model endpoint down"), Call("ProposeClaim", Assessment("retries")), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal(ModelIds.SynthesizedClaim("retries"), Assert.Single(Assert.Single(model.Outline).Blocks).Ref);
         Assert.DoesNotContain(model.Coverage.NotAnalyzed, g => g.Area == "manual-chapter");
@@ -133,7 +133,7 @@ public sealed class ManualSynthesizerTests
     {
         var synthesizer = Build(null, FailingPass(new HttpRequestException("model endpoint down")));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Empty(model.Outline);
         Assert.Equal(SynthesisDraftTests.Skeleton().Claims.Select(c => c.Key), model.Claims.Select(c => c.Key));
@@ -152,7 +152,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("AddBlock", new() { ["kind"] = OutlineBlockKind.Map, ["reference"] = "*" }), Done()),
             Pass(Call("ProposeClaim", Assessment("retries")), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal(["system-map.md", "risks.md"], model.Outline.Select(s => s.Path));
         Assert.Equal(OutlineBlockKind.Map, Assert.Single(model.Outline[0].Blocks).Kind);
@@ -168,7 +168,7 @@ public sealed class ManualSynthesizerTests
         var overview = Pass(Call("ProposeClaim", Assessment("goal"), tokens: 85), Call("ProposeChapter", Chapter("System map", "system-map"), tokens: 5), Done(5));
         var synthesizer = Build(new AnalysisOptions { MaxOverviewTokens = 100 }, overview, Pass(Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal("system-map.md", Assert.Single(model.Outline).Path);
         Assert.Contains(overview.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>(),
@@ -182,7 +182,7 @@ public sealed class ManualSynthesizerTests
         var synthesizer = Build(new AnalysisOptions { MaxOverviewTokens = 100 },
             Pass(Call("ProposeClaim", Assessment("early"), tokens: 500), Call("ProposeChapter", Chapter("Never", "")), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Empty(model.Outline);
         Assert.DoesNotContain(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("early"));
@@ -207,7 +207,7 @@ public sealed class ManualSynthesizerTests
             Pass([.. Enumerable.Range(1, 8).Select(i => Call("ProposeClaim", NoSymbol(i))), Done()]),
             Pass(Call("ProposeClaim", Assessment("retries")), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         var gap = Assert.Single(model.Coverage.NotAnalyzed, g => g.Area == "manual-chapter");
         Assert.StartsWith("system-map.md: ", gap.Reason, StringComparison.Ordinal);
@@ -221,7 +221,7 @@ public sealed class ManualSynthesizerTests
         var synthesizer = Build(null,
             FailingPass(new HttpRequestException("model endpoint down"), Call("ProposeChapter", Chapter("System map", "system-map"))));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Empty(model.Outline);
         var gap = Assert.Single(model.Coverage.NotAnalyzed, g => g.Area == "manual-outline");
@@ -236,7 +236,7 @@ public sealed class ManualSynthesizerTests
             Pass(Done()),
             Pass(Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, model.Outline.Count);
         Assert.DoesNotContain(model.Coverage.NotAnalyzed, g => g.Area == "manual-outline");
@@ -249,7 +249,7 @@ public sealed class ManualSynthesizerTests
         var synthesizer = Build(null, logger,
             FailingPass(new HttpRequestException("model endpoint down"), Call("ProposeChapter", Chapter("", "")), Call("ProposeChapter", Chapter("System map", "system-map"), tokens: 30)));
 
-        await Run(synthesizer);
+        await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Contains(logger.Messages, m => m == "Analysis passes planned 0 chapter(s) and added 0 claim(s); 1 proposal(s) rejected, 40 token(s) used");
     }
@@ -262,7 +262,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("ProposeChapter", Chapter("System map", "system-map"), tokens: 20), Done(5)),
             Pass(Call("ProposeClaim", Assessment("retries"), tokens: 30), Call("AddBlock", new() { ["kind"] = OutlineBlockKind.Map, ["reference"] = "cmp.nope" }), Done(5)));
 
-        await Run(synthesizer);
+        await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Contains(logger.Messages, m => m.StartsWith("Analysis pass overview started", StringComparison.Ordinal));
         Assert.Contains(logger.Messages, m => m.StartsWith("Analysis pass overview finished after", StringComparison.Ordinal)
@@ -291,7 +291,7 @@ public sealed class ManualSynthesizerTests
             Done());
         var synthesizer = Build(null, overview);
 
-        await Run(synthesizer);
+        await Run(synthesizer, TestContext.Current.CancellationToken);
 
         var answers = overview.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>()).Select(r => r.Result?.ToString() ?? "").ToList();
         Assert.Equal(3, answers.Count);
@@ -309,7 +309,7 @@ public sealed class ManualSynthesizerTests
             chapter,
             Pass(Done()));
 
-        await Run(synthesizer);
+        await Run(synthesizer, TestContext.Current.CancellationToken);
 
         var prompt = Assert.Single(chapter.LastMessages!, m => m.Role == ChatRole.User).Text;
         Assert.Contains("This chapter has about 5 minute(s) and 250,000 tokens.", prompt, StringComparison.Ordinal);
@@ -324,7 +324,7 @@ public sealed class ManualSynthesizerTests
             FailingPass(new HttpRequestException("boom"), Call("ProposeClaim", Assessment("half written"))),
             Pass(Call("ProposeClaim", Assessment("retries")), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("half written"));
         Assert.Contains(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("retries"));
@@ -339,7 +339,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("ProposeChapter", Chapter("System map", "system-map")), Done()),
             Pass(Call("ProposeClaim", Assessment("expensive"), tokens: 500), Call("ProposeClaim", Assessment("never")), Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Contains(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("expensive"));
         Assert.DoesNotContain(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("never"));
@@ -355,7 +355,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("ProposeChapter", Chapter("System map", "system-map"), tokens: 100), Call("ProposeChapter", Chapter("Risks", "risks-and-debt"), tokens: 100), Done(100)),
             chapter);
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Null(chapter.LastOptions); // no chapter pass ever called its model
         Assert.Contains(model.Coverage.NotAnalyzed, g => g.Reason.StartsWith("risks.md:", StringComparison.Ordinal) && g.Reason.Contains("token budget", StringComparison.Ordinal));
@@ -368,7 +368,7 @@ public sealed class ManualSynthesizerTests
             Pass(Call("ProposeChapter", Chapter("System map", "system-map")), Done()),
             new FakeChatClient([Call("ProposeClaim", Assessment("slow"))], Done()) { Delay = TimeSpan.FromSeconds(10) });
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Contains(model.Coverage.NotAnalyzed, g => g.Reason == "system-map.md: time budget reached");
         Assert.DoesNotContain(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("slow"));
@@ -385,7 +385,7 @@ public sealed class ManualSynthesizerTests
             new FakeChatClient([], Done()) { Delay = TimeSpan.FromSeconds(10) },
             second);
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Contains(model.Claims, c => c.Key == ModelIds.SynthesizedClaim("second"));
         Assert.Contains(model.Coverage.NotAnalyzed, g => g.Reason == "system-map.md: time budget reached");
@@ -409,7 +409,7 @@ public sealed class ManualSynthesizerTests
     {
         var synthesizer = Build(new AnalysisOptions { Model = "bigger-model" }, Pass(Done()));
 
-        var model = await Run(synthesizer);
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
         Assert.Equal("bigger-model", model.Coverage.Generator!.Model);
     }

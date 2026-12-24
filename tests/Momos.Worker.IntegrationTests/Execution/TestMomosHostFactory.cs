@@ -21,7 +21,7 @@ public sealed class TestMomosHostFactory : WebApplicationFactory<global::Program
     private readonly PostgreSqlContainer _knowledgeContainer = new PostgreSqlBuilder("pgvector/pgvector:pg16")
         .Build();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _dbContainer.StartAsync();
         await _knowledgeContainer.StartAsync();
@@ -52,8 +52,9 @@ public sealed class TestMomosHostFactory : WebApplicationFactory<global::Program
         return client;
     }
 
-    async Task IAsyncLifetime.DisposeAsync()
+    public override async ValueTask DisposeAsync()
     {
+        await base.DisposeAsync();
         await _dbContainer.DisposeAsync();
         await _knowledgeContainer.DisposeAsync();
     }

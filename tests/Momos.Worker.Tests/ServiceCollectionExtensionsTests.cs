@@ -37,16 +37,15 @@ public class ServiceCollectionExtensionsTests
         await using var provider = services.BuildServiceProvider();
 
         var sessionManager = provider.GetRequiredService<ISessionManager>();
-        var session = await sessionManager.CreateSessionAsync(new SessionConfig { Language = "native" });
+        var session = await sessionManager.CreateSessionAsync(new SessionConfig { Language = "native" }, TestContext.Current.CancellationToken);
         try
         {
-            var result = await sessionManager.ExecuteInSessionAsync(
-                session.SessionId, new ExecuteShellCommand { CommandName = "dotnet", Args = ["--version"] });
+            var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, new ExecuteShellCommand { CommandName = "dotnet", Args = ["--version"] }, TestContext.Current.CancellationToken);
             Assert.True(result.Success, result.Error);
         }
         finally
         {
-            await sessionManager.CloseSessionAsync(session.SessionId);
+            await sessionManager.CloseSessionAsync(session.SessionId, TestContext.Current.CancellationToken);
         }
     }
 
@@ -182,18 +181,16 @@ public class ServiceCollectionExtensionsTests
             await using var provider = services.BuildServiceProvider();
             var sessionManager = provider.GetRequiredService<ISessionManager>();
 
-            var session = await sessionManager.CreateSessionAsync(new SessionConfig { Language = "native" });
+            var session = await sessionManager.CreateSessionAsync(new SessionConfig { Language = "native" }, TestContext.Current.CancellationToken);
             try
             {
-                var result = await sessionManager.ExecuteInSessionAsync(
-                    session.SessionId,
-                    new ExecuteShellCommand { CommandName = "git", Args = ["clone", "--", sourceRepo.FullName, "."] });
+                var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, new ExecuteShellCommand { CommandName = "git", Args = ["clone", "--", sourceRepo.FullName, "."] }, TestContext.Current.CancellationToken);
 
                 Assert.True(result.Success, result.Error);
             }
             finally
             {
-                await sessionManager.CloseSessionAsync(session.SessionId);
+                await sessionManager.CloseSessionAsync(session.SessionId, TestContext.Current.CancellationToken);
             }
         }
         finally

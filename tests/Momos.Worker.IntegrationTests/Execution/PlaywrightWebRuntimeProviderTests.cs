@@ -22,7 +22,7 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
     private readonly INetwork _network = new NetworkBuilder().Build();
     private IContainer _site = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _site = new ContainerBuilder("nginx:1.29-alpine")
             .WithNetwork(_network)
@@ -33,7 +33,7 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
         await _site.StartAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _site.DisposeAsync();
         await _network.DisposeAsync();
@@ -74,7 +74,7 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
         var waited = Stopwatch.StartNew();
         while ((await ContainersAsync()).Contains(container) && waited.Elapsed < TimeSpan.FromSeconds(30))
         {
-            await Task.Delay(200);
+            await Task.Delay(200, TestContext.Current.CancellationToken);
         }
 
         Assert.DoesNotContain(container, await ContainersAsync());

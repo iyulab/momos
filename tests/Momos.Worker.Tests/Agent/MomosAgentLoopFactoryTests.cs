@@ -38,7 +38,7 @@ public class MomosAgentLoopFactoryTests
     {
         var (factory, executionProvider) = Build("hi");
 
-        await factory.CreateAsync();
+        await factory.CreateAsync(TestContext.Current.CancellationToken);
 
         var session = Assert.Single(executionProvider.CreatedSessions);
         Assert.Equal("native", session.Language);
@@ -49,8 +49,8 @@ public class MomosAgentLoopFactoryTests
     {
         var (factory, executionProvider) = Build("hi");
 
-        await factory.CreateAsync();
-        await factory.CreateAsync();
+        await factory.CreateAsync(TestContext.Current.CancellationToken);
+        await factory.CreateAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(2, executionProvider.CreatedSessions.Count);
     }
@@ -59,7 +59,7 @@ public class MomosAgentLoopFactoryTests
     public async Task DisposingTheReturnedLoop_ClosesTheSessionItOpened()
     {
         var (factory, executionProvider) = Build("hi");
-        var agentLoop = await factory.CreateAsync();
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
 
         var disposable = Assert.IsAssignableFrom<IAsyncDisposable>(agentLoop);
         await disposable.DisposeAsync();
@@ -72,9 +72,9 @@ public class MomosAgentLoopFactoryTests
     public async Task RunAsync_StillReturnsTheFakeProviderReply()
     {
         var (factory, _) = Build("hello from momos");
-        var agentLoop = await factory.CreateAsync();
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
 
-        var response = await agentLoop.RunAsync("hi");
+        var response = await agentLoop.RunAsync("hi", TestContext.Current.CancellationToken);
 
         Assert.Contains("hello from momos", response.Content);
     }
@@ -96,8 +96,8 @@ public class MomosAgentLoopFactoryTests
         services.AddIronHiveAgentEngine();
         var factory = services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>();
 
-        var agentLoop = await factory.CreateAsync();
-        await agentLoop.RunAsync("look for problems in this repository");
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
+        await agentLoop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         var reasoning = chatClientProvider.LastClient?.LastOptions?.Reasoning;
         Assert.NotNull(reasoning);
@@ -134,7 +134,7 @@ public class MomosAgentLoopFactoryTests
 
         var agentLoop = await factory.CreateInspectionLoopAsync(session, Guid.NewGuid(), [], [], "Test it.", new PassToolMonitor(6),
             new InspectionRecord(new FakeExecutionRuntimeProvider(), session), CancellationToken.None);
-        await agentLoop.RunAsync("look for problems in this repository");
+        await agentLoop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         var tools = chatClientProvider.LastClient?.LastOptions?.Tools;
         Assert.NotNull(tools);
@@ -159,8 +159,8 @@ public class MomosAgentLoopFactoryTests
         services.AddIronHiveAgentEngine();
         var factory = services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>();
 
-        var agentLoop = await factory.CreateAsync();
-        await agentLoop.RunAsync("look for problems in this repository");
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
+        await agentLoop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         var tools = chatClientProvider.LastClient?.LastOptions?.Tools;
         Assert.NotNull(tools);
@@ -178,9 +178,9 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine();
         var factory = services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>();
-        var agentLoop = await factory.CreateAsync();
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
 
-        await agentLoop.RunAsync("look for problems in this repository");
+        await agentLoop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         var tools = chatClientProvider.LastClient?.LastOptions?.Tools;
         Assert.NotNull(tools);
@@ -220,9 +220,9 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine();
         var factory = services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>();
-        var agentLoop = await factory.CreateAsync();
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
 
-        var response = await agentLoop.RunAsync("look for problems in this repository");
+        var response = await agentLoop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         Assert.NotNull(executionProvider.LastExecuted);
         Assert.Equal("dotnet", executionProvider.LastExecuted!.Value.Command.Name);
@@ -265,10 +265,10 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine(new AgentLoopLimitsOptions { MaxSessionTokens = 10 });
         var factory = services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>();
-        var agentLoop = await factory.CreateAsync();
+        var agentLoop = await factory.CreateAsync(TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<UsageLimitExceededException>(
-            () => agentLoop.RunAsync("look for problems in this repository"));
+            () => agentLoop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken));
     }
 
     private static readonly AgentContextOptions DefaultContext =
@@ -293,7 +293,7 @@ public class MomosAgentLoopFactoryTests
 
         var loop = await AnalysisFactory(chatClientProvider).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [proposal], model: null, "rules", DefaultContext, new PassToolMonitor(6), CancellationToken.None);
-        await loop.RunAsync("zzz unrelated words");
+        await loop.RunAsync("zzz unrelated words", TestContext.Current.CancellationToken);
 
         var names = chatClientProvider.LastClient!.LastOptions!.Tools!.Select(t => t.Name).ToList();
         Assert.Contains("ProposeClaim", names);
@@ -309,7 +309,7 @@ public class MomosAgentLoopFactoryTests
 
         var loop = await AnalysisFactory(chatClientProvider).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [], model: null, "You write a manual.", DefaultContext, new PassToolMonitor(6), CancellationToken.None);
-        await loop.RunAsync("go");
+        await loop.RunAsync("go", TestContext.Current.CancellationToken);
 
         Assert.Contains(chatClientProvider.LastClient!.LastMessages!, m => m.Role == ChatRole.System && m.Text.Contains("You write a manual.", StringComparison.Ordinal));
     }
@@ -331,7 +331,7 @@ public class MomosAgentLoopFactoryTests
 
         var loop = await AnalysisFactory(new FakeChatClientProvider([chat])).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [proposal], model: null, "system", DefaultContext, monitor, CancellationToken.None);
-        await loop.RunAsync("go");
+        await loop.RunAsync("go", TestContext.Current.CancellationToken);
 
         var answer = Assert.Single(chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>()));
         Assert.Contains("Rejected: this call could not be carried out", answer.Result?.ToString(), StringComparison.Ordinal);
@@ -357,7 +357,7 @@ public class MomosAgentLoopFactoryTests
         var loop = await AnalysisFactory(new FakeChatClientProvider([chat])).CreateAnalysisLoopAsync(
             new ExecutionSessionHandle("s"), Guid.NewGuid(), [echo], model: null, "system",
             new AgentContextOptions(MaxCommandOutputChars: 8_000, MaxContextTokens: 32_000, ProtectedToolTokens: 2_000), new PassToolMonitor(100), CancellationToken.None);
-        await loop.RunAsync("go");
+        await loop.RunAsync("go", TestContext.Current.CancellationToken);
 
         var toolTexts = chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => r.Result?.ToString() ?? "").ToList();
@@ -389,8 +389,8 @@ public class MomosAgentLoopFactoryTests
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
         services.AddIronHiveAgentEngine(new AgentLoopLimitsOptions { MaxCommandOutputChars = 4_000, ProtectedToolTokens = 2_000 });
 
-        var loop = await services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>().CreateAsync();
-        await loop.RunAsync("look for problems in this repository");
+        var loop = await services.BuildServiceProvider().GetRequiredService<IAgentLoopFactory>().CreateAsync(TestContext.Current.CancellationToken);
+        await loop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         var toolTexts = chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => r.Result?.ToString() ?? "").ToList();
@@ -425,7 +425,7 @@ public class MomosAgentLoopFactoryTests
         var record = new InspectionRecord(new FakeExecutionRuntimeProvider(), session);
         var loop = await services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>()
             .CreateInspectionLoopAsync(session, Guid.NewGuid(), [], [], "Test it.", new PassToolMonitor(6), record, CancellationToken.None);
-        await loop.RunAsync("look for problems in this repository");
+        await loop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, record.ToolCalls.Calls.Any(c => c.Tool == "RoundLimit" && !c.Success));
     }

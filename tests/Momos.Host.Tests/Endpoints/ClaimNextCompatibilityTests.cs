@@ -13,11 +13,10 @@ public sealed class ClaimNextCompatibilityTests : IClassFixture<MomosHostFactory
     public async Task ClaimNext_WithProtocolVersionBelowMinimum_ReturnsUpdateRequiredAndNoWork()
     {
         var client = _factory.CreateAuthorizedClient();
-        var response = await client.PostAsJsonAsync(
-            "/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: 0, WorkerVersion: "0.1.0"));
+        var response = await client.PostAsJsonAsync("/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: 0, WorkerVersion: "0.1.0"), cancellationToken: TestContext.Current.CancellationToken);
 
         response.EnsureSuccessStatusCode();
-        var body = await response.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value);
+        var body = await response.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(body!.UpdateRequired);
         Assert.Null(body.Request);
@@ -31,9 +30,8 @@ public sealed class ClaimNextCompatibilityTests : IClassFixture<MomosHostFactory
         ClaimNextResponse? drained;
         do
         {
-            var r = await client.PostAsJsonAsync(
-                "/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: TestProtocol.Current, WorkerVersion: "0.1.0"));
-            drained = await r.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value);
+            var r = await client.PostAsJsonAsync("/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: TestProtocol.Current, WorkerVersion: "0.1.0"), cancellationToken: TestContext.Current.CancellationToken);
+            drained = await r.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         } while (drained!.Request is not null);
 
         Assert.False(drained.UpdateRequired);
@@ -46,11 +44,10 @@ public sealed class ClaimNextCompatibilityTests : IClassFixture<MomosHostFactory
         // Each protocol bump changes what a Worker must send; the Worker one version behind would
         // fail late, at submission, so it must not be handed work at all.
         var client = _factory.CreateAuthorizedClient();
-        var response = await client.PostAsJsonAsync(
-            "/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: TestProtocol.Current - 1, WorkerVersion: "0.1.0"));
+        var response = await client.PostAsJsonAsync("/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: TestProtocol.Current - 1, WorkerVersion: "0.1.0"), cancellationToken: TestContext.Current.CancellationToken);
 
         response.EnsureSuccessStatusCode();
-        var body = await response.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value);
+        var body = await response.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(body!.UpdateRequired);
         Assert.Null(body.Request);
     }

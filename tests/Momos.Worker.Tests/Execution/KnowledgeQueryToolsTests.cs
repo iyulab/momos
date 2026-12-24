@@ -12,7 +12,7 @@ public class KnowledgeQueryToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new KnowledgeQueryTools(hostApiClient, Guid.NewGuid(), trace, NullLogger<KnowledgeQueryTools>.Instance);
 
-        await tools.QueryProjectKnowledge("login flow");
+        await tools.QueryProjectKnowledge("login flow", TestContext.Current.CancellationToken);
 
         var entry = Assert.Single(trace.Calls);
         Assert.Equal(nameof(KnowledgeQueryTools.QueryProjectKnowledge), entry.Tool);
@@ -27,7 +27,7 @@ public class KnowledgeQueryToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new KnowledgeQueryTools(hostApiClient, Guid.NewGuid(), trace, NullLogger<KnowledgeQueryTools>.Instance);
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => tools.QueryProjectKnowledge("login flow"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => tools.QueryProjectKnowledge("login flow", TestContext.Current.CancellationToken));
 
         var entry = Assert.Single(trace.Calls);
         Assert.False(entry.Success);

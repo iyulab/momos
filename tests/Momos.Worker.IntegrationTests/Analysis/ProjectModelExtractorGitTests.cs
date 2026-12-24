@@ -17,7 +17,7 @@ public sealed class ProjectModelExtractorGitTests : IAsyncLifetime
     private readonly string _source = Directory.CreateTempSubdirectory("momos-history-source-").FullName;
     private ExecutionSessionHandle _session = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await GitAsync("init", "-q", "-b", "main");
         await CommitAsync("Seed", ("src/Lib/Lib.csproj", Lib), ("src/App/App.csproj", Lib), ("Root.csproj", Lib));
@@ -32,11 +32,11 @@ public sealed class ProjectModelExtractorGitTests : IAsyncLifetime
         Assert.True(clone.Success, clone.Error);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _runtime.Dispose();
         LocalProcessExecutionRuntimeProvider.DeleteDirectory(_source);
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private Task<ProjectModelPayload> ExtractAsync() =>
@@ -87,7 +87,7 @@ public sealed class ProjectModelExtractorGitTests : IAsyncLifetime
         {
             Assert.Equal(EvidenceKind.Commit, evidence.Kind);
             Assert.Matches("^[0-9a-f]{40}$", evidence.Sha);
-            var type = await _runtime.ExecuteAsync(_session, new ExecutionCommand("git", ["cat-file", "-t", evidence.Sha!]));
+            var type = await _runtime.ExecuteAsync(_session, new ExecutionCommand("git", ["cat-file", "-t", evidence.Sha!]), TestContext.Current.CancellationToken);
             Assert.Equal("commit", type.Output?.Trim());
         }
     }

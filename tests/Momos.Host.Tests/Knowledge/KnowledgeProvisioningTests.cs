@@ -18,7 +18,7 @@ public sealed class KnowledgeProvisioningTests(MomosHostFactory factory) : IClas
     private string AppConnection => new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
     { Username = "app", Password = "app-password" }.ConnectionString;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
         await ExecuteAsAdministratorAsync("""
@@ -29,7 +29,7 @@ public sealed class KnowledgeProvisioningTests(MomosHostFactory factory) : IClas
             """);
     }
 
-    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+    public ValueTask DisposeAsync() => _container.DisposeAsync();
 
     [Fact]
     public async Task WithoutPgvector_StartupFailsWithTheServersReason() =>

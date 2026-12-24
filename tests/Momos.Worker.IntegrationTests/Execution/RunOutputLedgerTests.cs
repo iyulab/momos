@@ -11,7 +11,7 @@ public sealed class RunOutputLedgerTests : IAsyncLifetime
     private ExecutionSessionHandle _session = null!;
     private RunOutputLedger _outputs = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         _session = await _runtime.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
         _outputs = new RunOutputLedger(_runtime, _session);
@@ -23,10 +23,10 @@ public sealed class RunOutputLedgerTests : IAsyncLifetime
         _outputs = new RunOutputLedger(_runtime, _session);
     }
 
-    public Task DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         _runtime.Dispose();
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private async Task Run(string command, params string[] args)
@@ -40,7 +40,7 @@ public sealed class RunOutputLedgerTests : IAsyncLifetime
     {
         await Run("sh", "total.sh", "-3");
 
-        var (found, problem) = await _outputs.FindAsync("total: -6");
+        var (found, problem) = await _outputs.FindAsync("total: -6", TestContext.Current.CancellationToken);
 
         Assert.Null(problem);
         Assert.Equal(new QuotedOutput("sh total.sh -3", "total: -6"), found);
@@ -51,8 +51,8 @@ public sealed class RunOutputLedgerTests : IAsyncLifetime
     {
         await Run("sh", "-c", "cat total.sh; sh total.sh 1");
 
-        Assert.Null((await _outputs.FindAsync("amount=${1:-0}\necho \"total: $((amount * 2))\"")).Found);
-        Assert.NotNull((await _outputs.FindAsync("echo \"total: $((amount * 2))\"\ntotal: 2")).Found);
+        Assert.Null((await _outputs.FindAsync("amount=${1:-0}\necho \"total: $((amount * 2))\"", TestContext.Current.CancellationToken)).Found);
+        Assert.NotNull((await _outputs.FindAsync("echo \"total: $((amount * 2))\"\ntotal: 2", TestContext.Current.CancellationToken)).Found);
     }
 
     [Fact]
@@ -62,6 +62,6 @@ public sealed class RunOutputLedgerTests : IAsyncLifetime
         await Run("cat", "note.txt");
         await Run("sh", "-c", "sh total.sh 1 && cat note.txt");
 
-        Assert.Null((await _outputs.FindAsync("negative totals are accepted")).Found);
+        Assert.Null((await _outputs.FindAsync("negative totals are accepted", TestContext.Current.CancellationToken)).Found);
     }
 }

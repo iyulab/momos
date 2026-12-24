@@ -18,8 +18,8 @@ public sealed class TokenBudgetTests
     {
         var client = Client(Reply(500), Reply(500));
 
-        await client.GetResponseAsync("a");
-        await client.GetResponseAsync("b");
+        await client.GetResponseAsync("a", cancellationToken: TestContext.Current.CancellationToken);
+        await client.GetResponseAsync("b", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Null(TokenBudget.Current);
     }
@@ -33,7 +33,7 @@ public sealed class TokenBudgetTests
 
         using (TokenBudget.Enter(chapter))
         {
-            await client.GetResponseAsync("a");
+            await client.GetResponseAsync("a", cancellationToken: TestContext.Current.CancellationToken);
         }
 
         Assert.Equal(250, chapter.Used);
@@ -49,8 +49,8 @@ public sealed class TokenBudgetTests
 
         using (TokenBudget.Enter(chapter))
         {
-            await client.GetResponseAsync("first");
-            await Assert.ThrowsAsync<UsageLimitExceededException>(() => client.GetResponseAsync("second"));
+            await client.GetResponseAsync("first", cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<UsageLimitExceededException>(() => client.GetResponseAsync("second", cancellationToken: TestContext.Current.CancellationToken));
         }
     }
 
@@ -62,13 +62,13 @@ public sealed class TokenBudgetTests
 
         using (TokenBudget.Enter(new TokenBudget(1_000, total)))
         {
-            await client.GetResponseAsync("chapter one");
+            await client.GetResponseAsync("chapter one", cancellationToken: TestContext.Current.CancellationToken);
         }
 
         using (TokenBudget.Enter(new TokenBudget(1_000, total)))
         {
-            await client.GetResponseAsync("chapter two");
-            await Assert.ThrowsAsync<UsageLimitExceededException>(() => client.GetResponseAsync("chapter two, again"));
+            await client.GetResponseAsync("chapter two", cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<UsageLimitExceededException>(() => client.GetResponseAsync("chapter two, again", cancellationToken: TestContext.Current.CancellationToken));
         }
 
         Assert.True(total.IsExhausted);

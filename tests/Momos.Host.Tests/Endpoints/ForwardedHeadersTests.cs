@@ -33,7 +33,7 @@ public sealed class ForwardedHeadersTests : IClassFixture<MomosHostFactory>
         using var factory = WithHttpsPort();
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var response = await client.GetAsync("/health");
+        var response = await client.GetAsync("/health", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
     }
@@ -47,7 +47,7 @@ public sealed class ForwardedHeadersTests : IClassFixture<MomosHostFactory>
         request.Headers.Add("X-Forwarded-Proto", "https");
         request.Headers.Add("X-Forwarded-For", "203.0.113.10");
 
-        var response = await client.SendAsync(request);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

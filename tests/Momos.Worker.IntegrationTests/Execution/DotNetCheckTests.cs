@@ -13,10 +13,10 @@ public sealed class DotNetCheckTests
     public async Task WhatTheCompilerSays_IsReadWithItsPlace(string source, ExamVerdict verdict, string rule)
     {
         using var runtime = new LocalProcessExecutionRuntimeProvider();
-        var session = await runtime.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
+        var session = await runtime.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
         const string Project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>";
         var created = await runtime.ExecuteAsync(session, new ExecutionCommand(
-            "sh", ["-ec", "git init -q; mkdir 'src dir'; printf '%s' \"$1\" > 'src dir/App.csproj'; printf '%s' \"$2\" > 'src dir/C.cs'; git add .", "sh", Project, source]));
+            "sh", ["-ec", "git init -q; mkdir 'src dir'; printf '%s' \"$1\" > 'src dir/App.csproj'; printf '%s' \"$2\" > 'src dir/C.cs'; git add .", "sh", Project, source]), TestContext.Current.CancellationToken);
         Assert.True(created.Success, created.Error);
         var outcomes = new Dictionary<string, AxisOutcome>();
 

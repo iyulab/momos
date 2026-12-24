@@ -97,8 +97,8 @@ public class EnclaveExecutionRuntimeProviderTests
 
         var session = await Open(provider);
         Assert.Equal(0, installation.Count("DELETE /v0/enclaves/enc_1"));
-        await provider.CloseSessionAsync(session);
-        await provider.CloseSessionAsync(session);
+        await provider.CloseSessionAsync(session, TestContext.Current.CancellationToken);
+        await provider.CloseSessionAsync(session, TestContext.Current.CancellationToken);
 
         var lease = installation.Body("POST /v0/enclaves");
         Assert.Equal("checkup", (string?)lease["preset"]);
@@ -138,7 +138,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var session = await Open(provider);
 
         await provider.ExecuteAsync(session, new ExecutionCommand(
-            "git", ["log", "--format=%s; $HOME"], "src/app", new Dictionary<string, string> { ["A"] = "1" }));
+            "git", ["log", "--format=%s; $HOME"], "src/app", new Dictionary<string, string> { ["A"] = "1" }), TestContext.Current.CancellationToken);
 
         var exec = installation.Body("POST /v0/inner/enc_1/exec");
         Assert.Equal(["git", "log", "--format=%s; $HOME"], exec["command"]!.AsArray().Select(a => (string)a!));
@@ -153,7 +153,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var installation = new Installation { ExecAnswer = Installation.Answer("a.csproj\0b.csproj\0한글\n", "note\n") };
         var provider = Provider(installation);
 
-        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("git", ["ls-files", "-z"]));
+        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("git", ["ls-files", "-z"]), TestContext.Current.CancellationToken);
 
         Assert.True(result.Success);
         Assert.Equal("a.csproj\0b.csproj\0한글\n", result.Output);
@@ -166,7 +166,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var installation = new Installation { ExecAnswer = Installation.Answer("1 failed", exitCode: 3) };
         var provider = Provider(installation);
 
-        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("dotnet", ["test"]));
+        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("dotnet", ["test"]), TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Equal("1 failed", result.Output);
@@ -179,7 +179,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var installation = new Installation { ExecAnswer = Installation.Answer("", "", exitCode: null, timedOut: true) };
         var provider = Provider(installation);
 
-        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("sleep", ["999"]));
+        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("sleep", ["999"]), TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Contains("stopped after 5 s", result.Error);
@@ -191,7 +191,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var installation = new Installation { ExecAnswer = Installation.Answer("abc", truncated: true) };
         var provider = Provider(installation);
 
-        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("cat", ["big"]));
+        var result = await provider.ExecuteAsync(await Open(provider), new ExecutionCommand("cat", ["big"]), TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Equal("abc", result.Output);
@@ -209,13 +209,13 @@ public class EnclaveExecutionRuntimeProviderTests
         var provider = Provider(installation);
         var session = await Open(provider);
 
-        var result = await provider.ExecuteAsync(session, new ExecutionCommand("pwd", [], "none"));
+        var result = await provider.ExecuteAsync(session, new ExecutionCommand("pwd", [], "none"), TestContext.Current.CancellationToken);
         Assert.False(result.Success);
         Assert.Contains("/workspace/none", result.Error);
 
         installation.ExecStatus = HttpStatusCode.NotFound;
         installation.ExecAnswer = """{"type":"about:blank","title":"Not found","status":404,"detail":"no such enclave","code":"not_found"}""";
-        await Assert.ThrowsAsync<EnclaveException>(() => provider.ExecuteAsync(session, new ExecutionCommand("pwd", [])));
+        await Assert.ThrowsAsync<EnclaveException>(() => provider.ExecuteAsync(session, new ExecutionCommand("pwd", []), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var installation = new Installation { UploadLimit = 64 << 20 };
         var provider = Provider(installation);
 
-        await provider.UploadAsync(await Open(provider), "/tmp/x", new MemoryStream(new byte[EnclaveExecutionRuntimeProvider.UploadPieceBytes + 1]));
+        await provider.UploadAsync(await Open(provider), "/tmp/x", new MemoryStream(new byte[EnclaveExecutionRuntimeProvider.UploadPieceBytes + 1]), TestContext.Current.CancellationToken);
 
         Assert.Equal(2, installation.Count("PUT /v0/inner/enc_1/files"));
         var join = installation.Body("POST /v0/inner/enc_1/exec")["command"]!.AsArray();
@@ -237,7 +237,7 @@ public class EnclaveExecutionRuntimeProviderTests
         var installation = new Installation { DeleteStatus = HttpStatusCode.ServiceUnavailable };
         var provider = Provider(installation);
 
-        await provider.CloseSessionAsync(await Open(provider));
+        await provider.CloseSessionAsync(await Open(provider), TestContext.Current.CancellationToken);
 
         Assert.Equal(1, installation.Count("DELETE /v0/enclaves/enc_1"));
     }

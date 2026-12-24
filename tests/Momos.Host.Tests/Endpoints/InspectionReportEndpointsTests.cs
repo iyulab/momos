@@ -37,33 +37,31 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     [InlineData("model", "{}")]
     public async Task ABodyWithoutARequiredField_IsRefused_NotAServerError(string end, string body)
     {
-        var project = await (await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "p", "v", "s"))).Content.ReadFromJsonAsync<ProjectResponse>();
-        var request = await (await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null)))
-            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var project = await (await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "p", "v", "s"), cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        var request = await (await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         while ((await ClaimNextAsync()).Id != request!.Id)
         {
         }
 
         var path = end == "model" ? $"/analysis-requests/{request.Id}/model" : $"/inspection-requests/{request.Id}/{end}";
         using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-        var response = await _client.PostAsync(path, content);
+        var response = await _client.PostAsync(path, content, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("The request could not be read.", await response.Content.ReadAsStringAsync());
+        Assert.Contains("The request could not be read.", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task Get_BeforeAReportExists_Returns404()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
 
-        var requestResponse = await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
-        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var requestResponse = await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
+        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
-        var response = await _client.GetAsync($"/inspection-requests/{inspectionRequest!.Id}/report");
+        var response = await _client.GetAsync($"/inspection-requests/{inspectionRequest!.Id}/report", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -71,13 +69,11 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     [Fact]
     public async Task Get_AfterAReportExists_ReturnsItWithFindings()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
 
-        var requestResponse = await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
-        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var requestResponse = await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
+        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         // Seed directly through the DbContext (bypassing the Running-status precondition
         // the POST endpoint enforces) so this test isolates the read side only. Still moves
@@ -97,15 +93,15 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
                 Evidence = "screen A uses 'Submit', screen B uses 'Send'",
             });
             db.InspectionReports.Add(report);
-            var trackedRequest = await db.InspectionRequests.FindAsync([inspectionRequest.Id]);
+            var trackedRequest = await db.InspectionRequests.FindAsync([inspectionRequest.Id], TestContext.Current.CancellationToken);
             trackedRequest!.Status = InspectionRequestStatus.Completed;
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        var response = await _client.GetAsync($"/inspection-requests/{inspectionRequest!.Id}/report");
+        var response = await _client.GetAsync($"/inspection-requests/{inspectionRequest!.Id}/report", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var report2 = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var report2 = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(report2!.Findings);
         Assert.Equal(FindingCategory.UxConsistency, report2.Findings[0].Category);
     }
@@ -113,13 +109,11 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     [Fact]
     public async Task Get_WithMultipleFindings_ReturnsThemOrderedByFindingOrderNotInsertionSequence()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
 
-        var requestResponse = await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
-        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var requestResponse = await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
+        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         // Insert deliberately out of intended order — PostgreSQL/EF give no ordering
         // guarantee for an unordered Include, so a test that only ever inserts
@@ -156,25 +150,23 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
             db.InspectionReports.Add(report);
             // See the same-shaped seeding in Get_AfterAReportExists_ReturnsItWithFindings for
             // why this moves the request to Completed rather than leaving it Pending.
-            var trackedRequest = await db.InspectionRequests.FindAsync([inspectionRequest!.Id]);
+            var trackedRequest = await db.InspectionRequests.FindAsync([inspectionRequest!.Id], TestContext.Current.CancellationToken);
             trackedRequest!.Status = InspectionRequestStatus.Completed;
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        var response = await _client.GetAsync($"/inspection-requests/{inspectionRequest!.Id}/report");
+        var response = await _client.GetAsync($"/inspection-requests/{inspectionRequest!.Id}/report", TestContext.Current.CancellationToken);
 
-        var report2 = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var report2 = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["first", "second", "third"], report2!.Findings.Select(f => f.Description));
     }
 
     [Fact]
     public async Task Post_WithMultipleFindings_ReturnsThemInSubmittedOrder()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
-        await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = await ClaimNextAsync();
 
         var submission = new SubmitInspectionReportRequest(
@@ -185,23 +177,21 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
                 new SubmitFindingRequest(FindingCategory.FunctionalDefect, "third", "e"),
             ],
             ToolCalls: []);
-        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission);
-        var created = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission, cancellationToken: TestContext.Current.CancellationToken);
+        var created = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["first", "second", "third"], created!.Findings.Select(f => f.Description));
 
-        var fetched = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}/report"))
-            .Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var fetched = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}/report", TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["first", "second", "third"], fetched!.Findings.Select(f => f.Description));
     }
 
     [Fact]
     public async Task Post_WithToolCalls_PersistsAndReturnsThemInSubmittedOrder()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
-        await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = await ClaimNextAsync();
 
         var submission = new SubmitInspectionReportRequest(
@@ -211,17 +201,17 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
                 new SubmitToolCallRequest("RunCommand", "ls -la", Success: true, DurationMs: 42),
                 new SubmitToolCallRequest("QueryProjectKnowledge", "login flow", Success: false, DurationMs: 8),
             ]);
-        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission);
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var created = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var created = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["RunCommand", "QueryProjectKnowledge"], created!.ToolCalls.Select(t => t.Tool));
         Assert.Equal(["ls -la", "login flow"], created.ToolCalls.Select(t => t.Summary));
         Assert.Equal([true, false], created.ToolCalls.Select(t => t.Success));
         Assert.Equal([42, 8], created.ToolCalls.Select(t => t.DurationMs));
 
-        var fetched = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}/report"))
-            .Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var fetched = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}/report", TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["RunCommand", "QueryProjectKnowledge"], fetched!.ToolCalls.Select(t => t.Tool));
     }
 
@@ -230,7 +220,7 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     {
         var request = new SubmitInspectionReportRequest([], []);
 
-        var response = await _client.PostAsJsonAsync($"/inspection-requests/{Guid.NewGuid()}/report", request);
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{Guid.NewGuid()}/report", request, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -238,15 +228,12 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     [Fact]
     public async Task Post_WhileStillPending_Returns409()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
-        var requestResponse = await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
-        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        var requestResponse = await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
+        var inspectionRequest = await requestResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
-        var response = await _client.PostAsJsonAsync(
-            $"/inspection-requests/{inspectionRequest!.Id}/report", new SubmitInspectionReportRequest([], []));
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{inspectionRequest!.Id}/report", new SubmitInspectionReportRequest([], []), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
@@ -254,11 +241,9 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
     [Fact]
     public async Task Post_AfterClaim_CreatesReportAndCompletesTheRequest()
     {
-        var projectResponse = await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"));
-        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>();
-        await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        var projectResponse = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var project = await projectResponse.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = await ClaimNextAsync();
 
         var submission = new SubmitInspectionReportRequest(
@@ -267,25 +252,23 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
                 new SubmitFindingRequest(FindingCategory.FunctionalDefect, "login button does nothing", "clicked 3x, no navigation"),
             ],
             ToolCalls: []);
-        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission);
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var report = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var report = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(report!.Findings);
 
-        var requestAfter = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}"))
-            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var requestAfter = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}", TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(InspectionRequestStatus.Completed, requestAfter!.Status);
     }
 
     [Fact]
     public async Task Post_IndexesEachFindingIntoTheProjectKnowledgeBase()
     {
-        var project = await (await _client.PostAsJsonAsync(
-                "/projects", new CreateProjectRequest("acme-knowledge-index-test", null, null, "purpose", "vision", "scope")))
-            .Content.ReadFromJsonAsync<ProjectResponse>();
-        await _client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        var project = await (await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-knowledge-index-test", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        await _client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = await ClaimNextAsync();
 
         var submission = new SubmitInspectionReportRequest(
@@ -294,7 +277,7 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
                 new SubmitFindingRequest(FindingCategory.FunctionalDefect, "Login button does nothing", "console: TypeError at login.js:42"),
             ],
             ToolCalls: []);
-        var submit = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission);
+        var submit = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, submit.StatusCode);
 
         // Query by claimed.ProjectId, not the locally-created `project`'s id: claim-next
@@ -302,9 +285,8 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
         // not necessarily the one this test just created (see Post_WhileStillPending_Returns409,
         // which deliberately leaves an unclaimed Pending request behind) -- the only guarantee
         // is that whatever got claimed is what the finding gets indexed under.
-        var query = await _client.PostAsJsonAsync(
-            $"/projects/{claimed.ProjectId}/knowledge/query", new QueryKnowledgeRequest("login button", MaxResults: 5));
-        var results = await query.Content.ReadFromJsonAsync<QueryKnowledgeResponse>(TestJsonOptions.Value);
+        var query = await _client.PostAsJsonAsync($"/projects/{claimed.ProjectId}/knowledge/query", new QueryKnowledgeRequest("login button", MaxResults: 5), cancellationToken: TestContext.Current.CancellationToken);
+        var results = await query.Content.ReadFromJsonAsync<QueryKnowledgeResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains(results!.Snippets, s => s.Content.Contains("Login button does nothing"));
     }
@@ -316,14 +298,11 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
             builder.ConfigureServices(services => services.AddSingleton<IKnowledgeIndex>(new ThrowingKnowledgeIndex())));
         var client = factory.CreateDefaultClient(new RoleKeyHandler());
 
-        var project = await (await client.PostAsJsonAsync(
-                "/projects", new CreateProjectRequest("acme-indexing-failure-test", null, null, "purpose", "vision", "scope")))
-            .Content.ReadFromJsonAsync<ProjectResponse>();
-        await client.PostAsJsonAsync(
-            $"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null));
-        var claimResponse = await client.PostAsJsonAsync(
-            "/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: TestProtocol.Current, WorkerVersion: "0.1.0"));
-        var claimed = (await claimResponse.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value))!.Request!;
+        var project = await (await client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-indexing-failure-test", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        await client.PostAsJsonAsync($"/projects/{project!.Id}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
+        var claimResponse = await client.PostAsJsonAsync("/inspection-requests/claim-next", new ClaimNextRequest(ProtocolVersion: TestProtocol.Current, WorkerVersion: "0.1.0"), cancellationToken: TestContext.Current.CancellationToken);
+        var claimed = (await claimResponse.Content.ReadFromJsonAsync<ClaimNextResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Request!;
 
         var submission = new SubmitInspectionReportRequest(
             Findings:
@@ -331,10 +310,10 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
                 new SubmitFindingRequest(FindingCategory.FunctionalDefect, "login button does nothing", "clicked 3x, no navigation"),
             ],
             ToolCalls: []);
-        var response = await client.PostAsJsonAsync($"/inspection-requests/{claimed.Id}/report", submission);
+        var response = await client.PostAsJsonAsync($"/inspection-requests/{claimed.Id}/report", submission, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var report = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value);
+        var report = await response.Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Single(report!.Findings);
     }
 

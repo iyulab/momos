@@ -38,7 +38,7 @@ public sealed class HostGitCredentialSourceTests : IDisposable
     {
         var source = SourceWithHelper(AnsweringHelper);
 
-        var credential = await source.GetAsync("https://github.com/acme/private.git");
+        var credential = await source.GetAsync("https://github.com/acme/private.git", TestContext.Current.CancellationToken);
 
         Assert.Equal(new GitCredential("github.com", "worker", "from-helper"), credential);
     }
@@ -48,8 +48,8 @@ public sealed class HostGitCredentialSourceTests : IDisposable
     {
         var source = SourceWithHelper(null);
 
-        var lookup = source.GetAsync("https://github.com/acme/public.git");
-        var finished = await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(20)));
+        var lookup = source.GetAsync("https://github.com/acme/public.git", TestContext.Current.CancellationToken);
+        var finished = await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
 
         Assert.Same(lookup, finished);
         Assert.Null(await lookup);
@@ -64,7 +64,7 @@ public sealed class HostGitCredentialSourceTests : IDisposable
     {
         var source = SourceWithHelper(AnsweringHelper);
 
-        Assert.Null(await source.GetAsync(url));
+        Assert.Null(await source.GetAsync(url, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class HostGitCredentialSourceTests : IDisposable
             EnvironmentOverrides = new Dictionary<string, string> { ["GIT_CONFIG_GLOBAL"] = _configPath, ["GIT_CONFIG_NOSYSTEM"] = "1" },
         };
 
-        Assert.Null(await source.GetAsync("https://github.com/acme/private.git"));
+        Assert.Null(await source.GetAsync("https://github.com/acme/private.git", TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -88,7 +88,7 @@ public sealed class HostGitCredentialSourceTests : IDisposable
     {
         var source = SourceWithHelper(AnsweringHelper, listed);
 
-        Assert.NotNull(await source.GetAsync(url));
+        Assert.NotNull(await source.GetAsync(url, TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -100,7 +100,7 @@ public sealed class HostGitCredentialSourceTests : IDisposable
     {
         var source = SourceWithHelper(AnsweringHelper, listed);
 
-        Assert.Null(await source.GetAsync(url));
+        Assert.Null(await source.GetAsync(url, TestContext.Current.CancellationToken));
     }
 
     [Theory]

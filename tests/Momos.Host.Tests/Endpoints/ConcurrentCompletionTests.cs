@@ -64,7 +64,7 @@ public sealed class ConcurrentCompletionTests(MomosHostFactory factory) : IClass
                 [HttpStatusCode.Created, .. Enumerable.Repeat(HttpStatusCode.Conflict, Racers - 1)],
                 answers.Select(a => a.StatusCode).Order());
             await using var db = factory.CreateDbContext();
-            Assert.Equal(round, await db.ProjectModels.CountAsync(m => m.ProjectId == projectId));
+            Assert.Equal(round, await db.ProjectModels.CountAsync(m => m.ProjectId == projectId, cancellationToken: TestContext.Current.CancellationToken));
         }
     }
 
@@ -88,7 +88,7 @@ public sealed class ConcurrentCompletionTests(MomosHostFactory factory) : IClass
         await using var db = factory.CreateDbContext();
         Assert.Equal(
             Enumerable.Range(1, Rounds * Racers),
-            await db.ProjectModels.Where(m => m.ProjectId == projectId).Select(m => m.ModelVersion).Order().ToListAsync());
+            await db.ProjectModels.Where(m => m.ProjectId == projectId).Select(m => m.ModelVersion).Order().ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -104,9 +104,9 @@ public sealed class ConcurrentCompletionTests(MomosHostFactory factory) : IClass
             Assert.Single(answers, a => a.IsSuccessStatusCode);
             Assert.Single(answers, a => a.StatusCode == HttpStatusCode.Conflict);
             await using var db = factory.CreateDbContext();
-            var status = (await db.InspectionRequests.SingleAsync(r => r.Id == requestId)).Status;
+            var status = (await db.InspectionRequests.SingleAsync(r => r.Id == requestId, cancellationToken: TestContext.Current.CancellationToken)).Status;
             Assert.Equal(answers[0].IsSuccessStatusCode ? InspectionRequestStatus.Completed : InspectionRequestStatus.Failed, status);
-            Assert.Equal(answers[0].IsSuccessStatusCode, await db.ProjectModels.AnyAsync(m => m.AnalysisRequestId == requestId));
+            Assert.Equal(answers[0].IsSuccessStatusCode, await db.ProjectModels.AnyAsync(m => m.AnalysisRequestId == requestId, cancellationToken: TestContext.Current.CancellationToken));
         }
     }
 
@@ -126,7 +126,7 @@ public sealed class ConcurrentCompletionTests(MomosHostFactory factory) : IClass
                 [HttpStatusCode.Created, .. Enumerable.Repeat(HttpStatusCode.Conflict, Racers - 1)],
                 answers.Select(a => a.StatusCode).Order());
             await using var db = factory.CreateDbContext();
-            Assert.Equal(1, await db.ToolCalls.CountAsync(t => t.InspectionRequestId == requestId));
+            Assert.Equal(1, await db.ToolCalls.CountAsync(t => t.InspectionRequestId == requestId, cancellationToken: TestContext.Current.CancellationToken));
         }
     }
 
@@ -147,14 +147,14 @@ public sealed class ConcurrentCompletionTests(MomosHostFactory factory) : IClass
             await using (var db = factory.CreateDbContext())
             {
                 db.Checkups.Add(checkup);
-                await db.SaveChangesAsync();
+                await db.SaveChangesAsync(TestContext.Current.CancellationToken);
             }
 
             var answers = await Task.WhenAll(requests.Select(FailAsync));
 
             Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a.StatusCode));
             await using var after = factory.CreateDbContext();
-            Assert.Equal(CheckupStatus.Completed, (await after.Checkups.SingleAsync(c => c.Id == checkup.Id)).Status);
+            Assert.Equal(CheckupStatus.Completed, (await after.Checkups.SingleAsync(c => c.Id == checkup.Id, cancellationToken: TestContext.Current.CancellationToken)).Status);
         }
     }
 }

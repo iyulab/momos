@@ -79,7 +79,7 @@ public sealed class PassToolMonitorTests
         var monitor = new PassToolMonitor(readsBeforeNudge: 10);
         var tool = Assert.Single(monitor.Watch([AIFunctionFactory.Create(Cancel, "Slow")]));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tool.InvokeAsync([]).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tool.InvokeAsync([], TestContext.Current.CancellationToken).AsTask());
     }
 
     [Fact]

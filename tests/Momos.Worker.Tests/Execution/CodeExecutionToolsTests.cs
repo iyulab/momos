@@ -34,7 +34,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, logger);
 
-        await tools.RunCommand("cat", [".env"]);
+        await tools.RunCommand("cat", [".env"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.All(logger.Messages, message => Assert.DoesNotContain("SECRET_API_KEY", message));
         Assert.Contains(logger.Messages, message => message.Contains("cat") && message.Contains("success=True"));
@@ -51,7 +51,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, logger);
 
-        await tools.RunCommand("printenv");
+        await tools.RunCommand("printenv", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.All(logger.Messages, message => Assert.DoesNotContain("SECRET_TOKEN", message));
     }
@@ -64,7 +64,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, session, trace, NullLogger<CodeExecutionTools>.Instance);
 
-        var output = await tools.RunCommand("dotnet", ["build"], "/workspace/repo");
+        var output = await tools.RunCommand("dotnet", ["build"], "/workspace/repo", TestContext.Current.CancellationToken);
 
         Assert.Equal("build succeeded", output);
         var (executedSession, command) = provider.LastExecuted!.Value;
@@ -81,7 +81,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        await tools.RunCommand("dotnet", ["build"]);
+        await tools.RunCommand("dotnet", ["build"], cancellationToken: TestContext.Current.CancellationToken);
 
         var entry = Assert.Single(trace.Calls);
         Assert.Equal(nameof(CodeExecutionTools.RunCommand), entry.Tool);
@@ -98,7 +98,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        await tools.RunCommand("dotnet", ["build"]);
+        await tools.RunCommand("dotnet", ["build"], cancellationToken: TestContext.Current.CancellationToken);
 
         var entry = Assert.Single(trace.Calls);
         Assert.False(entry.Success);
@@ -119,7 +119,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        await tools.RunCommand("cat", [".env"]);
+        await tools.RunCommand("cat", [".env"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("SECRET_API_KEY", Assert.Single(trace.Calls).Summary);
     }
@@ -131,7 +131,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        var output = await tools.RunCommand("dotnet", ["build"]);
+        var output = await tools.RunCommand("dotnet", ["build"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("no such file", output);
         Assert.Contains("5ms", output);
@@ -150,7 +150,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        var output = await tools.RunCommand("dotnet", ["test"]);
+        var output = await tools.RunCommand("dotnet", ["test"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("exit code 1", output);
         Assert.Contains("900ms", output);
@@ -168,7 +168,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        var output = await tools.RunCommand("dotnet", ["build"]);
+        var output = await tools.RunCommand("dotnet", ["build"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("error CS1002: ; expected", output);
         Assert.Contains("Restored 3 projects", output);
@@ -187,7 +187,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, logger);
 
-        await tools.RunCommand("printenv");
+        await tools.RunCommand("printenv", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.All(logger.Messages, message => Assert.DoesNotContain("SECRET_TOKEN", message));
         Assert.DoesNotContain("SECRET_TOKEN", Assert.Single(trace.Calls).Summary);
@@ -200,7 +200,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => tools.RunCommand("dotnet", ["build"]));
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => tools.RunCommand("dotnet", ["build"], cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Equal("session died", thrown.Message);
         var entry = Assert.Single(trace.Calls);
@@ -217,7 +217,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        await Assert.ThrowsAsync<TaskCanceledException>(() => tools.RunCommand("dotnet", ["build"]));
+        await Assert.ThrowsAsync<TaskCanceledException>(() => tools.RunCommand("dotnet", ["build"], cancellationToken: TestContext.Current.CancellationToken));
 
         var entry = Assert.Single(trace.Calls);
         Assert.False(entry.Success);
@@ -230,7 +230,7 @@ public class CodeExecutionToolsTests
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);
 
-        await tools.RunCommand("ls");
+        await tools.RunCommand("ls", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(provider.LastExecuted!.Value.Command.Args);
     }
@@ -247,7 +247,7 @@ public class CodeExecutionToolsTests
         {
             ["command"] = "dotnet",
             ["args"] = new[] { "test" },
-        });
+        }, TestContext.Current.CancellationToken);
 
         Assert.Equal("42 tests passed", result?.ToString());
         Assert.Equal("dotnet", provider.LastExecuted!.Value.Command.Name);
@@ -259,7 +259,7 @@ public class CodeExecutionToolsTests
         var provider = new FakeExecutionRuntimeProvider { NextResult = new ExecutionCommandResult(true, "start" + new string('x', 40) + "total", null, 1) };
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("s"), new ToolCallTraceSink(), NullLogger<CodeExecutionTools>.Instance, maxOutputChars: 10);
 
-        var output = await tools.RunCommand("cat", ["big.txt"]);
+        var output = await tools.RunCommand("cat", ["big.txt"], cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.StartsWith("start\n[Output truncated: 50 characters in all", output);
         Assert.EndsWith("]\ntotal", output);
@@ -271,7 +271,7 @@ public class CodeExecutionToolsTests
         var provider = new FakeExecutionRuntimeProvider { NextResult = new ExecutionCommandResult(true, new string('x', 50_000), null, 1) };
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("s"), new ToolCallTraceSink(), NullLogger<CodeExecutionTools>.Instance);
 
-        Assert.Equal(50_000, (await tools.RunCommand("cat", ["big.txt"])).Length);
+        Assert.Equal(50_000, (await tools.RunCommand("cat", ["big.txt"], cancellationToken: TestContext.Current.CancellationToken)).Length);
     }
 
     /// <summary>The call runs a program with an argument list; told "shell command", an agent put

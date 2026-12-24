@@ -20,18 +20,18 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         var client = factory.CreateAuthorizedClient();
         var projectId = await ProjectAsync(client, reportLanguage: "ko");
 
-        var created = await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { commitRef = "abc1234" });
+        var created = await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { commitRef = "abc1234" }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
+        var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
         Assert.Equal("ko", checkup.Language);
         Assert.Equal(CheckupStatus.Running, checkup.Status);
         Assert.Equal([ExamProgram.DesignAnalysis, ExamProgram.StaticQuality], checkup.Exams.Select(e => e.Program));
         Assert.All(checkup.Exams, e => Assert.Equal(ExamRunStatus.Pending, e.Status));
 
         await using var db = factory.CreateDbContext();
-        var analysis = await db.InspectionRequests.SingleAsync(r => r.Id == checkup.Exams[0].RequestId);
-        var quality = await db.InspectionRequests.SingleAsync(r => r.Id == checkup.Exams[1].RequestId);
+        var analysis = await db.InspectionRequests.SingleAsync(r => r.Id == checkup.Exams[0].RequestId, cancellationToken: TestContext.Current.CancellationToken);
+        var quality = await db.InspectionRequests.SingleAsync(r => r.Id == checkup.Exams[1].RequestId, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal((InspectionRequestKind.Analysis, "abc1234", "ko"), (analysis.Kind, analysis.CommitRef, analysis.Language));
         Assert.Equal((InspectionRequestKind.StaticQuality, "abc1234"), (quality.Kind, quality.CommitRef));
     }
@@ -43,8 +43,8 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         var named = await ProjectAsync(client, reportLanguage: "ko");
         var unnamed = await ProjectAsync(client);
 
-        var overridden = await (await client.PostAsJsonAsync($"/projects/{named}/checkups", new { language = "en" })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value);
-        var defaulted = await (await client.PostAsJsonAsync($"/projects/{unnamed}/checkups", new { })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value);
+        var overridden = await (await client.PostAsJsonAsync($"/projects/{named}/checkups", new { language = "en" }, cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
+        var defaulted = await (await client.PostAsJsonAsync($"/projects/{unnamed}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("en", overridden!.Language);
         Assert.Equal("en", defaulted!.Language); // the test Host keeps the code default
@@ -58,7 +58,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         var client = factory.CreateAuthorizedClient();
         var projectId = await ProjectAsync(client);
 
-        var r = await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { language });
+        var r = await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { language }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
     }
@@ -67,10 +67,10 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     public async Task ACheckupNeedsARepository_AndAnExistingProject()
     {
         var client = factory.CreateAuthorizedClient();
-        var noRepo = (await (await client.PostAsJsonAsync("/projects", new { name = "x", purpose = "p", vision = "v", scope = "s" })).Content.ReadFromJsonAsync<ProjectResponse>(TestJsonOptions.Value))!.Id;
+        var noRepo = (await (await client.PostAsJsonAsync("/projects", new { name = "x", purpose = "p", vision = "v", scope = "s" }, cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<ProjectResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Id;
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/projects/{noRepo}/checkups", new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/projects/{Guid.NewGuid()}/checkups", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/projects/{noRepo}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/projects/{Guid.NewGuid()}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -78,12 +78,12 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     {
         var client = factory.CreateAuthorizedClient();
         var projectId = await ProjectAsync(client);
-        var first = (await (await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
-        var second = (await (await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
+        var first = (await (await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
+        var second = (await (await client.PostAsJsonAsync($"/projects/{projectId}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
 
-        Assert.Equal(first.Id, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{first.Id}", TestJsonOptions.Value))!.Id);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/checkups/{Guid.NewGuid()}")).StatusCode);
-        var list = await client.GetFromJsonAsync<List<CheckupResponse>>($"/projects/{projectId}/checkups", TestJsonOptions.Value);
+        Assert.Equal(first.Id, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{first.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/checkups/{Guid.NewGuid()}", TestContext.Current.CancellationToken)).StatusCode);
+        var list = await client.GetFromJsonAsync<List<CheckupResponse>>($"/projects/{projectId}/checkups", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal([second.Id, first.Id], list!.Select(c => c.Id));
     }
 
@@ -128,10 +128,10 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     public async Task AnExamAWorkerHasClaimed_IsShownAsRunning()
     {
         var (client, _, checkup) = await StartCheckupAsync();
-        var waiting = (await (await client.PostAsJsonAsync($"/projects/{checkup.ProjectId}/checkups", new { })).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
+        var waiting = (await (await client.PostAsJsonAsync($"/projects/{checkup.ProjectId}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken)).Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
 
-        var one = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value);
-        var list = await client.GetFromJsonAsync<List<CheckupResponse>>($"/projects/{checkup.ProjectId}/checkups", TestJsonOptions.Value);
+        var one = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
+        var list = await client.GetFromJsonAsync<List<CheckupResponse>>($"/projects/{checkup.ProjectId}/checkups", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.All(one!.Exams, e => Assert.Equal(ExamRunStatus.Running, e.Status));
         Assert.All(list!.Single(c => c.Id == checkup.Id).Exams, e => Assert.Equal(ExamRunStatus.Running, e.Status));
@@ -143,12 +143,12 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     {
         var (client, worker, checkup) = await StartCheckupAsync();
         Assert.Equal(HttpStatusCode.Created, (await SubmitQualityAsync(worker, checkup)).StatusCode);
-        Assert.Equal(CheckupStatus.Running, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.Status);
+        Assert.Equal(CheckupStatus.Running, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Status);
 
-        var submitted = await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value);
+        var submitted = await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
 
-        var after = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value);
+        var after = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(CheckupStatus.Completed, after!.Status);
         Assert.NotNull(after.CompletedAt);
         Assert.NotNull(after.ModelVersion);
@@ -157,9 +157,9 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
         Assert.Equal(after.ModelVersion, after.Exams[0].ModelVersion);
 
         // A second submission for the same request is refused and changes nothing.
-        var again = await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value);
+        var again = await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
-        Assert.Equal(after.CompletedAt, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.CompletedAt);
+        Assert.Equal(after.CompletedAt, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.CompletedAt);
     }
 
     [Fact]
@@ -167,11 +167,11 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     {
         var (client, worker, checkup) = await StartCheckupAsync();
 
-        var failed = await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value);
+        var failed = await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, failed.StatusCode);
         await SubmitQualityAsync(worker, checkup);
 
-        var after = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value);
+        var after = await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(CheckupStatus.Completed, after!.Status);
         Assert.Equal(ExamRunStatus.NotRun, after.Exams[0].Status);
         Assert.Equal("clone failed", after.Exams[0].Reason);
@@ -188,7 +188,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Created, submitted.StatusCode);
         await using var db = factory.CreateDbContext();
-        Assert.False(await db.ExamRuns.AnyAsync(e => e.RequestId == requestId));
+        Assert.False(await db.ExamRuns.AnyAsync(e => e.RequestId == requestId, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -196,39 +196,39 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     {
         var (client, worker, checkup) = await StartCheckupAsync();
 
-        var running = await client.GetAsync($"/checkups/{checkup.Id}/report");
+        var running = await client.GetAsync($"/checkups/{checkup.Id}/report", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, running.StatusCode);
-        Assert.Contains("The checkup is still running.", await running.Content.ReadAsStringAsync());
+        Assert.Contains("The checkup is still running.", await running.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         await SubmitQualityAsync(worker, checkup);
 
-        await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value);
-        var report = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value);
+        await worker.PostAsJsonAsync($"/analysis-requests/{checkup.Exams[0].RequestId}/model", ModelFixtures.ValidSubmission(), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
+        var report = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(checkup.Id, report!.CheckupId);
         Assert.Equal("en", report.Language);
         Assert.Equal("index.md", report.Documents[0].Path);
         Assert.Contains(report.Documents, d => d.Path.StartsWith("evidence/claims/", StringComparison.Ordinal));
-        var ownVersion = (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.ModelVersion!.Value;
+        var ownVersion = (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.ModelVersion!.Value;
 
         // A later analysis of the same project makes a newer model; the checkup still reports its own.
         var (_, laterRequest) = await ProjectModelEndpointsTests.StartAnalysisAsync(worker, checkup.ProjectId);
         Assert.Equal(HttpStatusCode.Created, (await ProjectModelEndpointsTests.SubmitAsync(worker, laterRequest, ModelFixtures.ValidSubmission())).StatusCode);
-        var latest = (await client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{checkup.ProjectId}/model", TestJsonOptions.Value))!.ModelVersion;
+        var latest = (await client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{checkup.ProjectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.ModelVersion;
         Assert.True(latest > ownVersion);
-        var again = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value);
+        var again = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains($"| Project model version | {ownVersion} |", again!.Documents.Single(d => d.Path == "exams/design-analysis.md").Content);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/checkups/{Guid.NewGuid()}/report")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/checkups/{Guid.NewGuid()}/report", TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
     public async Task ACheckupWhoseAnalysisNeverRan_StillHasAReport_ThatSaysWhy()
     {
         var (client, worker, checkup) = await StartCheckupAsync();
-        await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value);
+        await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         await SubmitQualityAsync(worker, checkup);
 
-        var report = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value);
+        var report = await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains("clone failed", report!.Documents.Single(d => d.Path == "manual/index.md").Content);
     }
@@ -247,12 +247,12 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
         Assert.Equal(HttpStatusCode.Created, (await SubmitQualityAsync(worker, checkup, submitted)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await SubmitQualityAsync(worker, checkup, submitted)).StatusCode);
-        await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value);
+        await worker.PostAsJsonAsync($"/inspection-requests/{checkup.Exams[0].RequestId}/fail", new { reason = "clone failed", toolCalls = Array.Empty<object>() }, TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
-        var after = (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!;
+        var after = (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
         Assert.Equal((ExamRunStatus.Partial, "repository.secrets: the scanner did not finish"), (after.Exams[1].Status, after.Exams[1].Reason));
         Assert.Equal(Commit, after.BaseCommit);
-        var report = (await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value))!.Documents;
+        var report = (await client.GetFromJsonAsync<CheckupReportResponse>($"/checkups/{checkup.Id}/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Documents;
         Assert.Contains("1 file over 50 MB", report.Single(d => d.Path == "results.md").Content);
         Assert.Contains("data/large.bin", report.Single(d => d.Path == $"followups/{FollowUp.KeyOf(ExamProgram.StaticQuality, ExamAxis.LargeFiles, "file-over-50-mb")}.md").Content);
         Assert.Contains("9 files", report.Single(d => d.Path == "exams/static-quality.md").Content);
@@ -265,7 +265,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
         await SubmitQualityAsync(worker, checkup, Results(null, [.. ExamAxis.Of(ExamProgram.StaticQuality).Select(a => new ExamResultDto(a, ExamVerdict.NotExamined, 0, "no", []))]));
 
-        Assert.Equal(ExamRunStatus.NotRun, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.Exams[1].Status);
+        Assert.Equal(ExamRunStatus.NotRun, (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.Exams[1].Status);
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
 
         Assert.Equal(HttpStatusCode.BadRequest, (await SubmitQualityAsync(worker, checkup, Results(new string('c', 40)))).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await SubmitQualityAsync(worker, checkup, Results(new string('b', 40)))).StatusCode);
-        Assert.Equal(new string('b', 40), (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!.BaseCommit);
+        Assert.Equal(new string('b', 40), (await client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.BaseCommit);
     }
 
     [Fact]
@@ -289,7 +289,7 @@ public sealed class CheckupEndpointsTests(MomosHostFactory factory) : IClassFixt
     {
         var (_, worker, checkup) = await StartCheckupAsync();
 
-        var answer = await worker.PostAsJsonAsync($"/exam-requests/{checkup.Exams[0].RequestId}/results", Results(), TestJsonOptions.Value);
+        var answer = await worker.PostAsJsonAsync($"/exam-requests/{checkup.Exams[0].RequestId}/results", Results(), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
     }

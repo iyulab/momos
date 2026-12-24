@@ -27,7 +27,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var sessionManager = new FakeSessionManager();
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
 
-        var handle = await provider.CreateSessionAsync(new ExecutionSessionRequest("python"));
+        var handle = await provider.CreateSessionAsync(new ExecutionSessionRequest("python"), TestContext.Current.CancellationToken);
 
         Assert.Equal("fake-session-id", handle.SessionId);
         Assert.Equal("python", sessionManager.LastCreatedConfig!.Language);
@@ -50,7 +50,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var sessionManager = new FakeSessionManager();
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
 
-        await provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
+        await provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
 
         Assert.Equal(RuntimePreference.Security, sessionManager.LastCreatedConfig!.RuntimePreference);
     }
@@ -62,9 +62,9 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
         var session = new ExecutionSessionHandle("fake-session-id");
 
-        await provider.ExecuteAsync(session, new ExecutionCommand("git", ["clone"], Environment: new Dictionary<string, string> { ["A"] = "1" }));
+        await provider.ExecuteAsync(session, new ExecutionCommand("git", ["clone"], Environment: new Dictionary<string, string> { ["A"] = "1" }), TestContext.Current.CancellationToken);
         var withEnvironment = Assert.IsType<ExecuteShellCommand>(sessionManager.LastExecuted!.Value.Command);
-        await provider.ExecuteAsync(session, new ExecutionCommand("git", ["status"]));
+        await provider.ExecuteAsync(session, new ExecutionCommand("git", ["status"]), TestContext.Current.CancellationToken);
         var without = Assert.IsType<ExecuteShellCommand>(sessionManager.LastExecuted!.Value.Command);
 
         Assert.Equal(new Dictionary<string, string> { ["A"] = "1" }, withEnvironment.Environment);
@@ -83,7 +83,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, logger);
 
         await Assert.ThrowsAsync<UnisolatedExecutionRuntimeException>(
-            () => provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet")));
+            () => provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken));
 
         Assert.Equal("fake-session-id", sessionManager.LastClosedSessionId);
         Assert.Contains(logger.Messages, m => m.Level == LogLevel.Warning && m.Message.Contains("Refusing"));
@@ -96,7 +96,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var logger = new RecordingLogger();
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, logger);
 
-        await provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
+        await provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(logger.Messages, m => m.Level == LogLevel.Warning);
     }
@@ -108,7 +108,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
         var handle = new ExecutionSessionHandle("session-1");
 
-        await provider.ExecuteAsync(handle, new ExecutionCommand("dotnet", ["build"], "/workspace/repo"));
+        await provider.ExecuteAsync(handle, new ExecutionCommand("dotnet", ["build"], "/workspace/repo"), TestContext.Current.CancellationToken);
 
         var (sessionId, command) = sessionManager.LastExecuted!.Value;
         Assert.Equal("session-1", sessionId);
@@ -127,8 +127,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         };
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
 
-        var result = await provider.ExecuteAsync(
-            new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]));
+        var result = await provider.ExecuteAsync(new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]), TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Equal("build failed", result.Error);
@@ -149,8 +148,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         };
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
 
-        var result = await provider.ExecuteAsync(
-            new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]));
+        var result = await provider.ExecuteAsync(new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]), TestContext.Current.CancellationToken);
 
         Assert.Equal(success, result.Success);
         Assert.Equal(stdout, result.Output);
@@ -163,7 +161,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         var sessionManager = new FakeSessionManager();
         var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
 
-        await provider.CloseSessionAsync(new ExecutionSessionHandle("session-1"));
+        await provider.CloseSessionAsync(new ExecutionSessionHandle("session-1"), TestContext.Current.CancellationToken);
 
         Assert.Equal("session-1", sessionManager.LastClosedSessionId);
     }

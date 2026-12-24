@@ -18,14 +18,14 @@ public sealed class MomosDbContextTests : IAsyncLifetime
 
     private MomosDbContext _db = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
         _db = NewContext();
         await _db.Database.MigrateAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _db.DisposeAsync();
         await _container.DisposeAsync();
@@ -46,10 +46,10 @@ public sealed class MomosDbContextTests : IAsyncLifetime
         };
 
         _db.Projects.Add(project);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         using var freshDb = NewContext();
-        var reloaded = await freshDb.Projects.FindAsync(project.Id);
+        var reloaded = await freshDb.Projects.FindAsync(new object?[] { project.Id }, TestContext.Current.CancellationToken);
 
         Assert.NotNull(reloaded);
         Assert.Equal("test-project", reloaded.Name);
@@ -62,10 +62,10 @@ public sealed class MomosDbContextTests : IAsyncLifetime
         _db.Projects.Add(project);
         var request = new InspectionRequest { ProjectId = project.Id, Status = InspectionRequestStatus.Running };
         _db.InspectionRequests.Add(request);
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var raw = await _db.Database.SqlQuery<string>(
-            $"SELECT \"Status\" FROM \"InspectionRequests\" WHERE \"Id\" = {request.Id}").ToListAsync();
+            $"SELECT \"Status\" FROM \"InspectionRequests\" WHERE \"Id\" = {request.Id}").ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("Running", Assert.Single(raw));
     }
@@ -80,20 +80,20 @@ public sealed class MomosDbContextTests : IAsyncLifetime
             seedDb.Projects.Add(project);
             var request = new InspectionRequest { ProjectId = project.Id };
             seedDb.InspectionRequests.Add(request);
-            await seedDb.SaveChangesAsync();
+            await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
             requestId = request.Id;
         }
 
         using (var firstReportDb = NewContext())
         {
             firstReportDb.InspectionReports.Add(new InspectionReport { InspectionRequestId = requestId });
-            await firstReportDb.SaveChangesAsync();
+            await firstReportDb.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         using (var secondReportDb = NewContext())
         {
             secondReportDb.InspectionReports.Add(new InspectionReport { InspectionRequestId = requestId });
-            await Assert.ThrowsAsync<DbUpdateException>(() => secondReportDb.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateException>(() => secondReportDb.SaveChangesAsync(TestContext.Current.CancellationToken));
         }
     }
 
@@ -116,18 +116,18 @@ public sealed class MomosDbContextTests : IAsyncLifetime
                 Evidence = "evidence",
             });
             seedDb.InspectionReports.Add(report);
-            await seedDb.SaveChangesAsync();
+            await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
             reportId = report.Id;
         }
 
         using (var deleteDb = NewContext())
         {
-            var report = await deleteDb.InspectionReports.SingleAsync(r => r.Id == reportId);
+            var report = await deleteDb.InspectionReports.SingleAsync(r => r.Id == reportId, cancellationToken: TestContext.Current.CancellationToken);
             deleteDb.InspectionReports.Remove(report);
-            await deleteDb.SaveChangesAsync();
+            await deleteDb.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        Assert.Empty(await _db.Findings.ToListAsync());
+        Assert.Empty(await _db.Findings.ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -148,13 +148,13 @@ public sealed class MomosDbContextTests : IAsyncLifetime
                 DurationMs = 500,
             });
             seedDb.InspectionRequests.Add(request);
-            await seedDb.SaveChangesAsync();
+            await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
             requestId = request.Id;
         }
 
         // No InspectionReport was ever created for this (failed) request — the tool call
         // must still be readable, which is the entire point of hanging it off the request.
-        var toolCall = await _db.ToolCalls.SingleAsync(t => t.InspectionRequestId == requestId);
+        var toolCall = await _db.ToolCalls.SingleAsync(t => t.InspectionRequestId == requestId, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("RunCommand", toolCall.Tool);
         Assert.False(toolCall.Success);
     }
@@ -189,14 +189,14 @@ public sealed class MomosDbContextTests : IAsyncLifetime
                 Origin = ClaimOrigin.Synthesized,
             });
             seedDb.ProjectModels.Add(projectModel);
-            await seedDb.SaveChangesAsync();
+            await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
             projectModelId = projectModel.Id;
         }
 
         using var freshDb = NewContext();
         var reloaded = await freshDb.ProjectModels
             .Include(m => m.Claims)
-            .SingleAsync(m => m.Id == projectModelId);
+            .SingleAsync(m => m.Id == projectModelId, cancellationToken: TestContext.Current.CancellationToken);
 
         var component = Assert.Single(reloaded.Components);
         Assert.Equal("cmp.a", component.Id);
@@ -242,18 +242,18 @@ public sealed class MomosDbContextTests : IAsyncLifetime
             };
             withoutCoverage = new ProjectModel { ProjectId = project.Id, ModelVersion = 2, BaseCommit = "def456", AnalysisRequestId = analysisRequest.Id };
             seedDb.ProjectModels.AddRange(withCoverage, withoutCoverage);
-            await seedDb.SaveChangesAsync();
+            await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         using var freshDb = NewContext();
-        var first = await freshDb.ProjectModels.SingleAsync(m => m.Id == withCoverage.Id);
+        var first = await freshDb.ProjectModels.SingleAsync(m => m.Id == withCoverage.Id, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(withCoverage.Flows.Single().Steps, first.Flows.Single().Steps);
         Assert.Equal(withCoverage.Invariants.Single().AppliesTo, first.Invariants.Single().AppliesTo);
         Assert.Equal(OutlineBlockKind.Flow, first.Outline.Single().Blocks[0].Kind);
         Assert.Equal("p1", first.Coverage!.Generator!.PromptVersion);
         Assert.Equal(3, first.Coverage.Rejected.Single().Count);
 
-        var second = await freshDb.ProjectModels.SingleAsync(m => m.Id == withoutCoverage.Id);
+        var second = await freshDb.ProjectModels.SingleAsync(m => m.Id == withoutCoverage.Id, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Null(second.Coverage);
         Assert.Empty(second.Flows);
         Assert.Empty(second.Outline);
@@ -276,17 +276,17 @@ public sealed class MomosDbContextTests : IAsyncLifetime
                 Success = true,
             });
             seedDb.InspectionRequests.Add(request);
-            await seedDb.SaveChangesAsync();
+            await seedDb.SaveChangesAsync(TestContext.Current.CancellationToken);
             requestId = request.Id;
         }
 
         using (var deleteDb = NewContext())
         {
-            var request = await deleteDb.InspectionRequests.SingleAsync(r => r.Id == requestId);
+            var request = await deleteDb.InspectionRequests.SingleAsync(r => r.Id == requestId, cancellationToken: TestContext.Current.CancellationToken);
             deleteDb.InspectionRequests.Remove(request);
-            await deleteDb.SaveChangesAsync();
+            await deleteDb.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        Assert.Empty(await _db.ToolCalls.Where(t => t.InspectionRequestId == requestId).ToListAsync());
+        Assert.Empty(await _db.ToolCalls.Where(t => t.InspectionRequestId == requestId).ToListAsync(cancellationToken: TestContext.Current.CancellationToken));
     }
 }

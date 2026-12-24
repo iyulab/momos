@@ -26,7 +26,7 @@ public sealed class WorkerFleetTests : IAsyncLifetime
         _factory = new MomosHostFactory { TimeProvider = _time, WorkerKeys = new() { ["first"] = "key-1", ["second"] = "key-2" } };
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.InitializeAsync();
         _operator = _factory.CreateClientWithKey(RoleKeyHandler.OperatorKey);
@@ -34,9 +34,9 @@ public sealed class WorkerFleetTests : IAsyncLifetime
         _second = _factory.CreateClientWithKey("key-2");
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        await ((IAsyncLifetime)_factory).DisposeAsync();
+        await _factory.DisposeAsync();
         _factory.Dispose();
     }
 
@@ -75,7 +75,7 @@ public sealed class WorkerFleetTests : IAsyncLifetime
         var held = (await ClaimAsync(_second))!;
         await FailAsync(_second, held);
 
-        var ended = await _operator.GetFromJsonAsync<InspectionRequestResponse>($"/inspection-requests/{id}", TestJsonOptions.Value);
+        var ended = await _operator.GetFromJsonAsync<InspectionRequestResponse>($"/inspection-requests/{id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(("second", 1, InspectionRequestStatus.Failed), (ended!.Worker, ended.Claim, ended.Status));
     }
 
@@ -90,8 +90,7 @@ public sealed class WorkerFleetTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Conflict, await BeatAsync(_first, lost));
         Assert.Equal(HttpStatusCode.Conflict, (await FailAsync(_first, lost)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await _first.PostAsJsonAsync(
-            $"/inspection-requests/{id}/report?claim={lost.Claim}", new { findings = Array.Empty<object>(), toolCalls = Array.Empty<object>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await _first.PostAsJsonAsync($"/inspection-requests/{id}/report?claim={lost.Claim}", new { findings = Array.Empty<object>(), toolCalls = Array.Empty<object>() }, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
         // The right number is not enough: it is the other Worker's.
         Assert.Equal(HttpStatusCode.Conflict, await BeatAsync(_first, held));
 
@@ -107,10 +106,8 @@ public sealed class WorkerFleetTests : IAsyncLifetime
         LetClaimsGoStale();
         var after = (await ClaimAsync(_first))!;
 
-        Assert.Equal(HttpStatusCode.Conflict, (await _first.PostAsJsonAsync(
-            $"/analysis-requests/{before.Id}/model?claim={before.Claim}", ModelFixtures.ValidSubmission(), TestJsonOptions.Value)).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await _first.PostAsJsonAsync(
-            $"/analysis-requests/{after.Id}/model?claim={after.Claim}", ModelFixtures.ValidSubmission(), TestJsonOptions.Value)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await _first.PostAsJsonAsync($"/analysis-requests/{before.Id}/model?claim={before.Claim}", ModelFixtures.ValidSubmission(), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await _first.PostAsJsonAsync($"/analysis-requests/{after.Id}/model?claim={after.Claim}", ModelFixtures.ValidSubmission(), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -193,7 +190,7 @@ public sealed class WorkerFleetTests : IAsyncLifetime
         var id = await RequestAsync();
         await ClaimAsync(_first, Owner, Shop);
 
-        var workers = (await _operator.GetFromJsonAsync<List<WorkerResponse>>("/workers"))!;
+        var workers = (await _operator.GetFromJsonAsync<List<WorkerResponse>>("/workers", cancellationToken: TestContext.Current.CancellationToken))!;
 
         Assert.Equal(["first", "second"], workers.Select(w => w.Name));
         Assert.Equal((_time.GetUtcNow(), "1.0.0"), (workers[0].LastSeenAt, workers[0].Version));

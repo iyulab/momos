@@ -40,7 +40,7 @@ public sealed class MomosHostFactory : WebApplicationFactory<Program>, IAsyncLif
     /// </summary>
     public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _dbContainer.StartAsync();
         await _knowledgeContainer.StartAsync();
@@ -119,8 +119,9 @@ public sealed class MomosHostFactory : WebApplicationFactory<Program>, IAsyncLif
         return client;
     }
 
-    async Task IAsyncLifetime.DisposeAsync()
+    public override async ValueTask DisposeAsync()
     {
+        await base.DisposeAsync();
         await _dbContainer.DisposeAsync();
         await _knowledgeContainer.DisposeAsync();
     }

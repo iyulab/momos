@@ -12,10 +12,10 @@ public sealed class SessionScopedAgentLoopTests
         var inner = new RecordingLoop();
         var loop = new SessionScopedAgentLoop(inner, new FakeExecutionRuntimeProvider(), new ExecutionSessionHandle("s"));
 
-        await loop.ContinueAsync();
-        await loop.ContinueAsync(new ChatOptions());
-        await foreach (var _ in loop.ContinueStreamingAsync()) { }
-        await foreach (var _ in loop.ContinueStreamingAsync(new ChatOptions())) { }
+        await loop.ContinueAsync(TestContext.Current.CancellationToken);
+        await loop.ContinueAsync(new ChatOptions(), TestContext.Current.CancellationToken);
+        await foreach (var _ in loop.ContinueStreamingAsync(TestContext.Current.CancellationToken)) { }
+        await foreach (var _ in loop.ContinueStreamingAsync(new ChatOptions(), TestContext.Current.CancellationToken)) { }
 
         Assert.Equal(["Continue", "Continue(options)", "ContinueStreaming", "ContinueStreaming(options)"], inner.Calls);
     }
@@ -27,10 +27,10 @@ public sealed class SessionScopedAgentLoopTests
         var loop = new SessionScopedAgentLoop(inner, new FakeExecutionRuntimeProvider(), new ExecutionSessionHandle("s"));
         var message = new ChatMessage(ChatRole.User, "hello");
 
-        await loop.RunAsync(message);
-        await loop.RunAsync(message, new ChatOptions());
-        await foreach (var _ in loop.RunStreamingAsync(message)) { }
-        await foreach (var _ in loop.RunStreamingAsync(message, new ChatOptions())) { }
+        await loop.RunAsync(message, TestContext.Current.CancellationToken);
+        await loop.RunAsync(message, new ChatOptions(), TestContext.Current.CancellationToken);
+        await foreach (var _ in loop.RunStreamingAsync(message, TestContext.Current.CancellationToken)) { }
+        await foreach (var _ in loop.RunStreamingAsync(message, new ChatOptions(), TestContext.Current.CancellationToken)) { }
 
         Assert.Equal(["Run(message, options)", "Run(message, options)", "RunStreaming(message, options)", "RunStreaming(message, options)"], inner.Calls);
         Assert.Same(inner.Tools, loop.Tools);

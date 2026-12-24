@@ -21,7 +21,7 @@ public class GpuStackLlmOptionsStartupValidationTests
         using var host = builder.Build();
 
         // The host reports every options type that failed validation in one aggregate.
-        var failure = await Assert.ThrowsAsync<AggregateException>(() => host.StartAsync());
+        var failure = await Assert.ThrowsAsync<AggregateException>(() => host.StartAsync(TestContext.Current.CancellationToken));
 
         Assert.Contains(
             failure.Flatten().InnerExceptions.OfType<OptionsValidationException>(),

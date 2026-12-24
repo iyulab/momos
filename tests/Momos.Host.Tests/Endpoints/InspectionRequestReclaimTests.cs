@@ -29,15 +29,15 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
     // owns that lifecycle itself: start the factory's containers before the client is created,
     // and tear them down (async containers, then the base WebApplicationFactory's own sync
     // disposal) after each test.
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await _factory.InitializeAsync();
         _client = _factory.CreateAuthorizedClient();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        await ((IAsyncLifetime)_factory).DisposeAsync();
+        await _factory.DisposeAsync();
         _factory.Dispose();
     }
 
@@ -128,11 +128,10 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
     [Fact]
     public async Task AnAbandonedCheckupExam_EndsAsNotRun_AndTheCheckupCompletes()
     {
-        var project = await (await _client.PostAsJsonAsync(
-            "/projects", new CreateProjectRequest("acme", "https://example.invalid/acme.git", null, "purpose", "vision", "scope")))
-            .Content.ReadFromJsonAsync<ProjectResponse>();
-        var created = await _client.PostAsJsonAsync($"/projects/{project!.Id}/checkups", new { });
-        var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value))!;
+        var project = await (await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme", "https://example.invalid/acme.git", null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+        var created = await _client.PostAsJsonAsync($"/projects/{project!.Id}/checkups", new { }, cancellationToken: TestContext.Current.CancellationToken);
+        var checkup = (await created.Content.ReadFromJsonAsync<CheckupResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
         for (var claim = 1; claim <= 3; claim++)
         {
             var claimed = new[] { (await ClaimNextAsync()).Request!.Id, (await ClaimNextAsync()).Request!.Id };
@@ -146,7 +145,7 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
         await StaleAsync();
         Assert.Null((await ClaimNextAsync()).Request);
 
-        var ended = (await _client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value))!;
+        var ended = (await _client.GetFromJsonAsync<CheckupResponse>($"/checkups/{checkup.Id}", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!;
         Assert.Equal(CheckupStatus.Completed, ended.Status);
         Assert.All(ended.Exams, exam =>
         {
@@ -161,7 +160,7 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
         var claimed = await CreateAndClaimAsync();
         _time.Advance(_factory.InspectionClaimReclaimTimeout - TimeSpan.FromMinutes(1));
 
-        var beat = await _client.PostAsync($"/inspection-requests/{claimed.Id}/heartbeat", content: null);
+        var beat = await _client.PostAsync($"/inspection-requests/{claimed.Id}/heartbeat", content: null, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, beat.StatusCode);
         _time.Advance(_factory.InspectionClaimReclaimTimeout - TimeSpan.FromMinutes(1));
 
@@ -174,10 +173,10 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
     public async Task AHeartbeatOnARequestThatIsNotRunning_IsConflict_AndOnAnUnknownOneNotFound()
     {
         var claimed = await CreateAndClaimAsync();
-        await _client.PostAsJsonAsync($"/inspection-requests/{claimed.Id}/fail", new { reason = "boom", toolCalls = Array.Empty<object>() });
+        await _client.PostAsJsonAsync($"/inspection-requests/{claimed.Id}/fail", new { reason = "boom", toolCalls = Array.Empty<object>() }, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await _client.PostAsync($"/inspection-requests/{claimed.Id}/heartbeat", content: null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await _client.PostAsync($"/inspection-requests/{Guid.NewGuid()}/heartbeat", content: null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PostAsync($"/inspection-requests/{claimed.Id}/heartbeat", content: null, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.PostAsync($"/inspection-requests/{Guid.NewGuid()}/heartbeat", content: null, cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -186,7 +185,7 @@ public sealed class InspectionRequestReclaimTests : IAsyncLifetime
         var claimed = await CreateAndClaimAsync();
 
         using var anonymous = _factory.CreateClient();
-        var response = await anonymous.PostAsync($"/inspection-requests/{claimed.Id}/heartbeat", content: null);
+        var response = await anonymous.PostAsync($"/inspection-requests/{claimed.Id}/heartbeat", content: null, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }

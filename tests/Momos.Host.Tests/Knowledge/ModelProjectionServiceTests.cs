@@ -79,7 +79,7 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
         var (failingProjectId, failingRequestId) = await ProjectModelEndpointsTests.StartAnalysisAsync(client);
         selective.FailingProjectId = failingProjectId;
         await ProjectModelEndpointsTests.SubmitAsync(client, failingRequestId, ModelFixtures.ValidSubmission());
-        await selective.FirstFailure.WaitAsync(TimeSpan.FromSeconds(30));
+        await selective.FirstFailure.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         var (otherProjectId, otherRequestId) = await ProjectModelEndpointsTests.StartAnalysisAsync(client);
         var submitted = DateTime.UtcNow;
@@ -88,7 +88,7 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
 
         Assert.NotNull(other.KnowledgeIndexedAt);
         Assert.True(DateTime.UtcNow - submitted < TimeSpan.FromSeconds(20), "the new submit waited out the retry delay");
-        Assert.Null((await client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{failingProjectId}/model", TestJsonOptions.Value))!.KnowledgeIndexedAt);
+        Assert.Null((await client.GetFromJsonAsync<ProjectModelResponse>($"/projects/{failingProjectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken))!.KnowledgeIndexedAt);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
         Assert.DoesNotContain(recording.Indexed, id => id == ModelKnowledgeProjector.DocumentId(projectId, "clm.legacy"));
         using var scope = f.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MomosDbContext>();
-        Assert.All(await db.ProjectModels.Where(m => m.ProjectId == projectId).ToListAsync(), m => Assert.NotNull(m.KnowledgeIndexedAt));
+        Assert.All(await db.ProjectModels.Where(m => m.ProjectId == projectId).ToListAsync(cancellationToken: TestContext.Current.CancellationToken), m => Assert.NotNull(m.KnowledgeIndexedAt));
     }
 
     [Fact]
@@ -130,9 +130,8 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
         await ProjectModelEndpointsTests.SubmitAsync(client, requestId, ModelFixtures.ValidSubmission());
 
         // The service has read the model and is inside the index when the correction lands.
-        await gated.Entered.WaitAsync(TimeSpan.FromSeconds(30));
-        var correction = await client.PostAsJsonAsync($"/projects/{projectId}/model/claims/clm.ref/corrections",
-            new CorrectClaimRequest(ClaimStatus.Corrected, "Lib is loaded at run time"), TestJsonOptions.Value);
+        await gated.Entered.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var correction = await client.PostAsJsonAsync($"/projects/{projectId}/model/claims/clm.ref/corrections", new CorrectClaimRequest(ClaimStatus.Corrected, "Lib is loaded at run time"), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, correction.StatusCode);
         gated.Release();
 
@@ -156,11 +155,10 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
         var client = Authorized(f);
         var (projectId, requestId) = await ProjectModelEndpointsTests.StartAnalysisAsync(client);
         await ProjectModelEndpointsTests.SubmitAsync(client, requestId, ModelFixtures.ValidSubmission());
-        await gated.Entered.WaitAsync(TimeSpan.FromSeconds(30));
+        await gated.Entered.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
-        var correction = client.PostAsJsonAsync($"/projects/{projectId}/model/claims/clm.ref/corrections",
-            new CorrectClaimRequest(ClaimStatus.Corrected, "Lib is loaded at run time"), TestJsonOptions.Value);
-        await heldSave.Reached.WaitAsync(TimeSpan.FromSeconds(30));
+        var correction = client.PostAsJsonAsync($"/projects/{projectId}/model/claims/clm.ref/corrections", new CorrectClaimRequest(ClaimStatus.Corrected, "Lib is loaded at run time"), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
+        await heldSave.Reached.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         gated.Release();
         await WaitIndexedAsync(client, projectId);
         heldSave.Release();

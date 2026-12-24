@@ -105,7 +105,7 @@ public class FindingReportingToolsTests
         var result = JsonSerializer.SerializeToElement(new { content = new[] { new { type = "text", text = "- alert: quantity < 0" } } });
         var tool = new TracedBrowserTool(
             AIFunctionFactory.Create((string element) => result, "browser_click"), new ToolCallTraceSink(), _outputs);
-        await tool.InvokeAsync(new AIFunctionArguments { ["element"] = "Save" });
+        await tool.InvokeAsync(new AIFunctionArguments { ["element"] = "Save" }, TestContext.Current.CancellationToken);
 
         Assert.Equal("Recorded.", await Report("alert: quantity < 0"));
         Assert.Contains("$ browser_click Save\n", Assert.Single(_sink.Findings).Evidence);

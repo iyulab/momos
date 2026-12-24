@@ -40,15 +40,14 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         var host = new HostApiClient(factory.CreateWorkerClient(), new WorkerCapabilities([], []));
 
         // 1: register the project, pointing at the repository the Worker will clone.
-        var created = await http.PostAsJsonAsync("/projects",
-            new CreateProjectRequest("acme-skeleton", _repository, null, "purpose", "vision", "scope"));
+        var created = await http.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-skeleton", _repository, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
-        var projectId = (await created.Content.ReadFromJsonAsync<ProjectResponse>())!.Id;
+        var projectId = (await created.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken))!.Id;
 
         // 2–4: request an analysis; the pull loop claims it, clones, extracts and submits.
         await AnalyzeAsync(http, host, projectId);
 
-        var model = await http.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var model = await http.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, model!.ModelVersion);
         Assert.Matches("^[0-9a-f]{40}$", model.BaseCommit);
         Assert.Equal(["App", "Lib"], model.Components.Select(c => c.Name).Order(StringComparer.Ordinal));
@@ -59,15 +58,14 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         Assert.Equal(HostClaimStatus.Proposed, referenceClaim.Status);
 
         // 5: the report — a tree of markdown documents whose every relative link lands on a document in it.
-        var report = await http.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value);
+        var report = await http.GetFromJsonAsync<ProjectModelReportResponse>($"/projects/{projectId}/model/report", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         var index = report!.Documents.Single(d => d.Path == "index.md").Content;
         Assert.Contains("c0 -->|references| c1", index); // components are ordered by path, so App is c0
         Assert.Contains(report.Documents, d => d.Path.StartsWith("claims/", StringComparison.Ordinal) && d.Content.Contains("App references Lib"));
         AssertEveryLinkResolves(report.Documents);
 
         // 6: correct the reference claim.
-        var corrected = await http.PostAsJsonAsync($"/projects/{projectId}/model/claims/{referenceKey}/corrections",
-            new CorrectClaimRequest(HostClaimStatus.Corrected, CorrectionText), TestJsonOptions.Value);
+        var corrected = await http.PostAsJsonAsync($"/projects/{projectId}/model/claims/{referenceKey}/corrections", new CorrectClaimRequest(HostClaimStatus.Corrected, CorrectionText), TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         corrected.EnsureSuccessStatusCode();
 
         // 7: what the inspection agent's QueryProjectKnowledge tool gets back, once the Host has
@@ -78,7 +76,7 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
         // Re-analysis of the unchanged repository: the statement is the same, so the verdict carries over.
         await AnalyzeAsync(http, host, projectId);
 
-        var reanalyzed = await http.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value);
+        var reanalyzed = await http.GetFromJsonAsync<ProjectModelResponse>($"/projects/{projectId}/model", TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(2, reanalyzed!.ModelVersion);
         var carried = reanalyzed.Claims.Single(c => c.Key == referenceKey);
         Assert.Equal(HostClaimStatus.Corrected, carried.Status);

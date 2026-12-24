@@ -33,10 +33,10 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
         // focus and commitRef are both optional, so a caller can reasonably send no body.
         var projectId = await CreateProjectAsync();
 
-        var response = await _client.PostAsync($"/projects/{projectId}/inspection-requests", content: null);
+        var response = await _client.PostAsync($"/projects/{projectId}/inspection-requests", content: null, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var body = await response.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Null(body!.Focus);
         Assert.Null(body.CommitRef);
     }
@@ -46,17 +46,16 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     {
         var projectId = await CreateProjectAsync();
 
-        var postResponse = await _client.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest("focus on login flow", null));
+        var postResponse = await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest("focus on login flow", null), cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, postResponse.StatusCode);
-        var created = await postResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var created = await postResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.NotNull(created);
         Assert.Equal(projectId, created.ProjectId);
         Assert.Equal(InspectionRequestStatus.Pending, created.Status);
 
-        var getResponse = await _client.GetAsync($"/inspection-requests/{created.Id}");
+        var getResponse = await _client.GetAsync($"/inspection-requests/{created.Id}", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
-        var fetched = await getResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var fetched = await getResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(created.Id, fetched!.Id);
     }
 
@@ -65,14 +64,13 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     {
         var projectId = await CreateProjectAsync(repositoryUrl: "https://example.invalid/acme/repo.git");
 
-        var postResponse = await _client.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, "abc123^"));
+        var postResponse = await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, "abc123^"), cancellationToken: TestContext.Current.CancellationToken);
 
-        var created = await postResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var created = await postResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("abc123^", created!.CommitRef);
 
-        var fetched = await (await _client.GetAsync($"/inspection-requests/{created.Id}"))
-            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var fetched = await (await _client.GetAsync($"/inspection-requests/{created.Id}", TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal("abc123^", fetched!.CommitRef);
     }
 
@@ -81,8 +79,7 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     {
         var projectId = await CreateProjectAsync();
 
-        var response = await _client.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, "abc123^"));
+        var response = await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, "abc123^"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -90,8 +87,7 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     [Fact]
     public async Task Post_WithUnknownProjectId_Returns404()
     {
-        var response = await _client.PostAsJsonAsync(
-            $"/projects/{Guid.NewGuid()}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        var response = await _client.PostAsJsonAsync($"/projects/{Guid.NewGuid()}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -99,7 +95,7 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     [Fact]
     public async Task Get_WithUnknownId_Returns404()
     {
-        var response = await _client.GetAsync($"/inspection-requests/{Guid.NewGuid()}");
+        var response = await _client.GetAsync($"/inspection-requests/{Guid.NewGuid()}", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -140,9 +136,8 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
         // claim-next hands out the oldest — without draining, this would claim one of those.
         await DrainClaimQueueAsync();
         var projectId = await CreateProjectAsync();
-        var created = await (await _client.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null)))
-            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var created = await (await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
         var claimed = await ClaimNextAsync();
 
@@ -157,7 +152,7 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     {
         await DrainClaimQueueAsync();
         var projectId = await CreateProjectAsync();
-        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
 
         var first = await ClaimNextAsync();
         var second = await ClaimNextAsync();
@@ -169,8 +164,7 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     [Fact]
     public async Task Fail_WithUnknownId_Returns404()
     {
-        var response = await _client.PostAsJsonAsync(
-            $"/inspection-requests/{Guid.NewGuid()}/fail", new FailInspectionRequestRequest("boom", []));
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{Guid.NewGuid()}/fail", new FailInspectionRequestRequest("boom", []), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -179,12 +173,10 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     public async Task Fail_WhileStillPending_Returns409()
     {
         var projectId = await CreateProjectAsync();
-        var created = await (await _client.PostAsJsonAsync(
-            $"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null)))
-            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var created = await (await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken))
+            .Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
 
-        var response = await _client.PostAsJsonAsync(
-            $"/inspection-requests/{created!.Id}/fail", new FailInspectionRequestRequest("boom", []));
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{created!.Id}/fail", new FailInspectionRequestRequest("boom", []), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -194,14 +186,13 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     public async Task Fail_AfterClaim_TransitionsToFailedWithReason()
     {
         var projectId = await CreateProjectAsync();
-        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = await ClaimNextAsync();
 
-        var response = await _client.PostAsJsonAsync(
-            $"/inspection-requests/{claimed.Request!.Id}/fail", new { reason = "agent loop crashed", toolCalls = Array.Empty<object>() });
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed.Request!.Id}/fail", new { reason = "agent loop crashed", toolCalls = Array.Empty<object>() }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var failed = await response.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value);
+        var failed = await response.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(InspectionRequestStatus.Failed, failed!.Status);
         Assert.Equal("agent loop crashed", failed.FailureReason);
         // A Worker that does not say the cause: recorded as not known, not as absent.
@@ -213,14 +204,12 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
     public async Task Fail_WithToolCalls_PersistsThemAgainstTheRequest()
     {
         var projectId = await CreateProjectAsync();
-        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null));
+        await _client.PostAsJsonAsync($"/projects/{projectId}/inspection-requests", new CreateInspectionRequestRequest(null, null), cancellationToken: TestContext.Current.CancellationToken);
         var claimed = await ClaimNextAsync();
 
-        var response = await _client.PostAsJsonAsync(
-            $"/inspection-requests/{claimed.Request!.Id}/fail",
-            new FailInspectionRequestRequest(
+        var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed.Request!.Id}/fail", new FailInspectionRequestRequest(
                 "agent loop crashed",
-                [new SubmitToolCallRequest("RunCommand", "dotnet build", Success: true, DurationMs: 900)]));
+                [new SubmitToolCallRequest("RunCommand", "dotnet build", Success: true, DurationMs: 900)]), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
@@ -230,7 +219,7 @@ public sealed class InspectionRequestEndpointsTests : IClassFixture<MomosHostFac
         var db = scope.ServiceProvider.GetRequiredService<MomosDbContext>();
         var toolCalls = await db.ToolCalls
             .Where(t => t.InspectionRequestId == claimed.Request.Id)
-            .ToListAsync();
+            .ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
         var toolCall = Assert.Single(toolCalls);
         Assert.Equal("RunCommand", toolCall.Tool);
         Assert.Equal("dotnet build", toolCall.Summary);

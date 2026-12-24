@@ -106,7 +106,7 @@ public sealed class PullExecutionBackgroundServiceTests
         }
 
         Assert.True(atEnd >= 2, $"expected renewals during a 600 ms run, saw {atEnd}");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
         lock (hostClient.Heartbeats)
         {
             Assert.Equal(atEnd, hostClient.Heartbeats.Count);
@@ -684,7 +684,7 @@ public sealed class PullExecutionBackgroundServiceTests
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (hostClient.ClaimCallCount < 6 && DateTime.UtcNow < deadline)
         {
-            await Task.Delay(5);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         }
         await service.StopAsync(CancellationToken.None);
 
@@ -718,7 +718,7 @@ public sealed class PullExecutionBackgroundServiceTests
             NullLogger<PullExecutionBackgroundService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
-        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
         await service.StopAsync(CancellationToken.None);
 
         Assert.Empty(hostClient.SubmittedReports);
@@ -747,7 +747,7 @@ public sealed class PullExecutionBackgroundServiceTests
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (selfUpdater.RequestedVersions.Count == 0 && DateTime.UtcNow < deadline)
         {
-            await Task.Delay(5);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         }
         await service.StopAsync(CancellationToken.None);
 
@@ -781,7 +781,7 @@ public sealed class PullExecutionBackgroundServiceTests
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (selfUpdater.RequestedVersions.Count == 0 && DateTime.UtcNow < deadline)
         {
-            await Task.Delay(5);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         }
         await service.StopAsync(CancellationToken.None);
 
@@ -815,7 +815,7 @@ public sealed class PullExecutionBackgroundServiceTests
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (hostClient.ClaimCallCount < 6 && DateTime.UtcNow < deadline)
         {
-            await Task.Delay(5);
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         }
         await service.StopAsync(CancellationToken.None);
 

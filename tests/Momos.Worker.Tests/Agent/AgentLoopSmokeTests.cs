@@ -32,9 +32,9 @@ public class AgentLoopSmokeTests
         {
             Provider = "fake",
             Model = "fake-model",
-        });
+        }, TestContext.Current.CancellationToken);
 
-        var response = await agentLoop.RunAsync("hi");
+        var response = await agentLoop.RunAsync("hi", TestContext.Current.CancellationToken);
 
         Assert.Contains("hello from momos", response.Content);
     }

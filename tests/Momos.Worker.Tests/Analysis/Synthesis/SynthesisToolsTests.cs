@@ -361,7 +361,7 @@ public sealed class SynthesisToolsTests
             ["statement"] = "Requests queue in the Queue type.",
             ["confidence"] = "High",
             ["evidence"] = new[] { new Dictionary<string, object?> { ["kind"] = "Code", ["path"] = "src/App/Queue.cs", ["symbol"] = "Queue" } },
-        });
+        }, TestContext.Current.CancellationToken);
 
         Assert.Equal($"Recorded as {ModelIds.SynthesizedClaim("queue by name")}.", answer?.ToString());
         Assert.Equal(1, stage.StagedClaimCount);
