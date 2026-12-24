@@ -146,7 +146,7 @@ public sealed class Inspector(
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp));
+            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice)));
             var outcome = await runner.RunAsync(
                 token => loops.CreateInspectionLoopAsync(session, project.Id, tools, browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
                 prompt, new PassLimits(budget, slice), missing);

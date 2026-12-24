@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
 using Momos.Worker.Agent;
 
 namespace Momos.Worker.Tests.Agent;
@@ -122,6 +123,20 @@ public sealed class PassToolMonitorTests
         Assert.Contains("Finish now.", refused, StringComparison.Ordinal);
         Assert.Equal(1, monitor.RefusedReads);
         Assert.Equal("Recorded 2.", await Text(propose, new() { ["count"] = 2 })); // proposals go on, without repeating it
+    }
+
+    [Fact]
+    public async Task TimeNearlyUp_IsAnnounced_AndReadingStops()
+    {
+        var clock = new FakeTimeProvider();
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10, wrapUp: new(new TokenBudget(1_000), "Finish now.", new(clock, TimeSpan.FromSeconds(100))));
+        var (read, _) = Tools(monitor);
+
+        clock.Advance(TimeSpan.FromSeconds(79));
+        Assert.Equal("ran a", await Text(read, Read("a")));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Contains("20 seconds are left. Finish now.", await Text(read, Read("b")), StringComparison.Ordinal);
     }
 
     [Fact]

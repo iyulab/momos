@@ -13,14 +13,24 @@ namespace Momos.Worker.Agent;
 /// what went wrong instead of function invocation's generic failure text, which gives the agent
 /// nothing to correct. And after <c>readsBeforeNudge</c> reading calls in a row it appends a
 /// reminder to propose what was found: a pass cut by its budget keeps only what it proposed.
-/// Once most of the token budget is spent it says so with <see cref="WrapUp.Instruction"/> and from
+/// Once most of the token budget or of the time is spent it says so with <see cref="WrapUp.Instruction"/> and from
 /// then on answers reading calls with that instruction instead of running them: the call that crosses
 /// the limit fails without warning, and an agent that is only asked to finish keeps reading until then.
 /// </summary>
 public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null, PassToolMonitor.WrapUp? wrapUp = null)
 {
-    /// <summary>What to tell the agent when <paramref name="Budget"/> is nearly spent.</summary>
-    public sealed record WrapUp(TokenBudget Budget, string Instruction);
+    /// <summary>What to tell the agent when <paramref name="Budget"/> or <paramref name="Time"/> is nearly spent.</summary>
+    public sealed record WrapUp(TokenBudget Budget, string Instruction, PassTime? Time = null);
+
+    /// <summary>The time a pass has, counted from when this was made.</summary>
+    public sealed class PassTime(TimeProvider clock, TimeSpan limit)
+    {
+        private readonly long _started = clock.GetTimestamp();
+
+        public TimeSpan Limit => limit;
+
+        public TimeSpan Left => limit - clock.GetElapsedTime(_started);
+    }
 
     /// <summary>Share of the budget left when the agent is told to finish. A model call of an
     /// analysis pass costs 2 to 4% of a default chapter budget, so a fifth leaves room for several.</summary>
@@ -82,7 +92,9 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
     }
 
     private string? WrapUpNotice() =>
-        wrapUp is { Budget: var budget } && budget.Remaining <= budget.Limit * WrapUpShare
+        wrapUp?.Time is { } time && time.Left <= time.Limit * WrapUpShare
+            ? string.Create(CultureInfo.InvariantCulture, $"[momos] {Math.Max(0, time.Left.TotalSeconds):0} seconds are left. {wrapUp.Instruction}")
+            : wrapUp is { Budget: var budget } && budget.Remaining <= budget.Limit * WrapUpShare
             ? string.Create(CultureInfo.InvariantCulture, $"[momos] {budget.Remaining:N0} of {budget.Limit:N0} tokens are left. {wrapUp.Instruction}")
             : null;
 

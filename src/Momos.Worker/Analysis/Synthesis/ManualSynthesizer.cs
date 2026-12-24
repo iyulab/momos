@@ -112,7 +112,7 @@ public sealed class ManualSynthesizer(
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new PassToolMonitor(o.ReadsBeforeNudge, logger, new(budget, wrapUp));
+            var monitor = new PassToolMonitor(o.ReadsBeforeNudge, logger, new(budget, wrapUp, slice is { } passTime ? new(time, passTime) : null));
             var rejectedBefore = draft.Rejections.Values.Sum();
             logger.LogInformation("Analysis pass {Pass} started — {Slice} and {Tokens} token(s) at most",
                 pass, slice is { } sl ? $"{sl.TotalSeconds:0}s" : "the remaining time", tokens);

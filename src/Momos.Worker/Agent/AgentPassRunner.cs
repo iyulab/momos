@@ -22,6 +22,10 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
     public const string TimeBudgetReached = "time budget reached";
     public const string TokenBudgetReached = "token budget reached";
 
+    /// <summary>What the follow-up gets even when the pass used up its slice: an agent asked for its result with
+    /// seconds left does not get to answer, and everything the pass did is lost for want of one more call.</summary>
+    public static readonly TimeSpan MinFollowUp = TimeSpan.FromSeconds(90);
+
     /// <param name="open">Opens the pass's conversation.</param>
     /// <param name="prompt">What the agent is asked to do.</param>
     /// <param name="limits">What the pass may use.</param>
@@ -41,6 +45,7 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
             return new PassOutcome(TokenBudgetReached);
         }
 
+        var started = time.GetTimestamp();
         using var slice = new CancellationTokenSource(limits.Slice ?? Timeout.InfiniteTimeSpan, time);
         using var passDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp, slice.Token);
 
@@ -52,7 +57,10 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
                 await loop.RunAsync(prompt, passDeadline.Token);
                 if (missing?.Invoke() is { } reminder)
                 {
-                    await FollowUpAsync(loop, reminder, passDeadline.Token);
+                    var left = limits.Slice is { } all ? all - time.GetElapsedTime(started) : Timeout.InfiniteTimeSpan;
+                    using var followUp = new CancellationTokenSource(limits.Slice is null || left > MinFollowUp ? left : MinFollowUp, time);
+                    using var followUpDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp, followUp.Token);
+                    await FollowUpAsync(loop, reminder, followUpDeadline.Token);
                 }
             }
 

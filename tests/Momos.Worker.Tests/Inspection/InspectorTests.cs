@@ -265,6 +265,7 @@ public sealed class InspectorTests
         Assert.Contains("DB=Host=postgres dotnet test --filter OrderOnDatabase", prompt);
         Assert.Contains("An order needs a customer.", prompt);
         Assert.Contains("run the reset command first", prompt);
+        Assert.Contains("do not write that out again", prompt);
         Assert.Contains("dotnet build", prompt);
         Assert.DoesNotContain("tests/ExampleTest.cs", prompt);
         Assert.DoesNotContain("cannot start their own", prompt);
@@ -448,6 +449,31 @@ public sealed class InspectorTests
         Assert.Equal(
             ["SuspicionDropped a1 True", "SuspicionDropped a2 True", "SuspicionUnsettled a3 False", "SuspicionNotTried a4 False", "SuspicionNotTried a5 False"],
             Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ATesterWhoStopsWithoutAVerdictJustBeforeItsTimeIsUp_StillGetsToAnswer()
+    {
+        var clock = new FakeTimeProvider();
+        _clock = clock;
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c =>
+        {
+            if (c.Name == "dotnet")
+            {
+                clock.Advance(TimeSpan.FromSeconds(260));
+            }
+
+            return respond(c);
+        };
+        // Runs its test, stops after 290 of 300 seconds, and answers the reminder fifteen seconds later.
+        var check = new FakeChatClient([Try(), Done(), Drop()], Done()) { Clock = clock, Delay = TimeSpan.FromSeconds(15) };
+
+        var record = await InspectAsync(
+            new() { MaxDuration = TimeSpan.FromMinutes(10), MinCheckDuration = TimeSpan.FromMinutes(5) },
+            Pass(Area("ordering")), Pass(Suspect("a1"), Suspect("a2"), Suspect("a3")), check, Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal("SuspicionDropped a1 True", Outcomes(record)[0]);
     }
 
     [Fact]

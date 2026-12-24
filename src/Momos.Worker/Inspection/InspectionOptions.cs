@@ -40,12 +40,12 @@ public sealed class InspectionOptions
     public int ReadsBeforeNudge { get; set; } = 8;
 
     /// <summary>Wall-clock time the passes may take. Passes after the survey share what is left of it evenly.</summary>
-    public TimeSpan MaxDuration { get; set; } = TimeSpan.FromMinutes(45);
+    public TimeSpan MaxDuration { get; set; } = TimeSpan.FromMinutes(90);
 
-    /// <summary>What a pass that tries a suspicion may take even if its even share is less. Most are done within
-    /// two minutes, some take three; with many suspicions the even share cuts all of them short of a verdict.
+    /// <summary>What a pass that tries a suspicion may take even if its even share is less. One tried on the project's
+    /// real database takes three to six minutes; with many suspicions the even share cuts all of them short of a verdict.
     /// Those for which no time is left are then the ones ranked last, and are recorded as not tried.</summary>
-    public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(4);
+    public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(6);
 
     public static bool IsValid(InspectionOptions o) =>
         o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
