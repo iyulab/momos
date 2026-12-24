@@ -79,10 +79,12 @@ public sealed class EvidenceVerifierTests
     }
 
     [Theory]
-    [InlineData("Claim()", "1-2", "symbol outside the cited lines", "it does appear elsewhere in the file")]
+    [InlineData("Claim()", "1-2", "symbol outside the cited lines", "but in line 4: fix Lines")]
+    [InlineData("Claim()", "4-40", "line range outside the file", "is in line 4.")]
+    [InlineData("Queue {", null, "symbol spaced differently", "at line 2. Copy it exactly: 'Queue\n{'")]
     [InlineData("Release()", "1-2", "symbol not in the file", "copied exactly from the file")]
     [InlineData("Release()", null, "symbol not in the file", "copied exactly from the file")]
-    public async Task AMissedSymbol_SaysWhetherOnlyTheLinesAreWrong(string symbol, string? lines, string cause, string advice)
+    public async Task AMissedSymbol_SaysWhereTheTextIs(string symbol, string? lines, string cause, string advice)
     {
         var (verifier, _) = Verifier();
 

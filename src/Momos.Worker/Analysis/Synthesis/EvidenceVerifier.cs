@@ -63,7 +63,9 @@ public sealed partial class EvidenceVerifier(IExecutionRuntimeProvider runtime, 
             var count = content.EndsWith('\n') ? lines.Length - 1 : lines.Length;
             if (start < 1 || end < start || end > count)
             {
-                return (NotFound($"Lines {start}-{end} are outside '{path}' ({count} lines).", "line range outside the file"), e);
+                var real = LinesOf(content, e.Symbol!);
+                var where = real.Count > 0 ? $" '{e.Symbol}' is in line {string.Join(", ", real)}." : "";
+                return (NotFound($"Lines {start}-{end} are outside '{path}' ({count} lines).{where}", "line range outside the file"), e);
             }
 
             searched = string.Join('\n', lines[(start - 1)..end]);
@@ -75,12 +77,49 @@ public sealed partial class EvidenceVerifier(IExecutionRuntimeProvider runtime, 
             return (Verdict.Accept, e with { Lines = normalizedLines });
         }
 
-        // Wrong lines around a right quote is the one miss the agent can fix without reading again.
-        return normalizedLines is not null && content.Contains(e.Symbol!, StringComparison.Ordinal)
-            ? (NotFound($"'{e.Symbol}' does not appear in lines {normalizedLines} of '{path}', but it does appear elsewhere in the file: fix Lines or leave them out.",
-                "symbol outside the cited lines"), e)
+        // Wrong lines around a right quote, or a quote that differs only in its spacing: the agent can fix
+        // either without reading again, once it is told where the text is.
+        var places = LinesOf(content, e.Symbol!);
+        if (places.Count > 0)
+        {
+            return (NotFound($"'{e.Symbol}' does not appear in lines {normalizedLines} of '{path}', but in line {string.Join(", ", places)}: fix Lines.",
+                "symbol outside the cited lines"), e);
+        }
+
+        return SpacedDifferently(content, e.Symbol!) is { } found
+            ? (NotFound($"'{path}' has that text with other spacing, at line {found.Line}. Copy it exactly: '{found.Text}'.", "symbol spaced differently"), e)
             : (NotFound($"'{e.Symbol}' does not appear in '{path}'. Symbol must be text copied exactly from the file.", "symbol not in the file"), e);
     }
+
+    /// <summary>The lines the text starts on, the first few when there are more.</summary>
+    private static List<int> LinesOf(string content, string text)
+    {
+        var lines = new List<int>();
+        for (var at = content.IndexOf(text, StringComparison.Ordinal); at >= 0 && lines.Count < 3; at = content.IndexOf(text, at + text.Length, StringComparison.Ordinal))
+        {
+            var line = LineAt(content, at);
+            if (lines.Count == 0 || lines[^1] != line)
+            {
+                lines.Add(line);
+            }
+        }
+
+        return lines;
+    }
+
+    private static (int Line, string Text)? SpacedDifferently(string content, string text)
+    {
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2)
+        {
+            return null;
+        }
+
+        var match = Regex.Match(content, string.Join(@"\s+", words.Select(Regex.Escape)), RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        return match.Success ? (LineAt(content, match.Index), match.Value) : null;
+    }
+
+    private static int LineAt(string content, int index) => content.AsSpan(0, index).Count('\n') + 1;
 
     private async Task<(Verdict, EvidencePayload)> CommitAsync(EvidencePayload e, CancellationToken cancellationToken)
     {
