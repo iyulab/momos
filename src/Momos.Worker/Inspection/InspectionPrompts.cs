@@ -359,6 +359,7 @@ public static class InspectionPrompts
             {
                 text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"The project's database: {database.Connection}")
                     .AppendLine("A clean one with the schema, from the workspace root:").AppendLine(database.ResetCommand);
+                text.AppendLine("The notes above were written before it was there: where they say that something cannot run for want of it, it can now.");
             }
 
             if (setup.Database?.Test is { } test)

@@ -334,6 +334,7 @@ public sealed class InspectorTests
         Assert.Contains("do not write that out again", prompt);
         Assert.Contains("dotnet build", prompt);
         Assert.DoesNotContain("tests/ExampleTest.cs", prompt);
+        Assert.Contains("written before it was there", prompt);
         Assert.DoesNotContain("cannot start their own", prompt);
     }
 
