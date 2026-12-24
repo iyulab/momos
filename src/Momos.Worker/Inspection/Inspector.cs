@@ -40,9 +40,9 @@ public sealed class Inspector(
         var o = options.Value;
         var started = time.GetUtcNow();
         var total = new TokenBudget(o.MaxTotalTokens);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(o.MaxDuration);
-        var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, logger);
+        using var timeout = new CancellationTokenSource(o.MaxDuration, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, time, logger);
         var browserText = browser is null ? null : InspectionPrompts.Browser(project.DeploymentUrl!, browser.SecretNames);
         Exception? failure = null;
 

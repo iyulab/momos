@@ -56,6 +56,8 @@ public sealed class ManualSynthesizerTests
 
     private static ManualSynthesizer Build(AnalysisOptions? options, params FakeChatClient[] passes) => Build(options, null, passes);
 
+    /// <summary>On the clock of the first pass that has one.</summary>
+
     private static ManualSynthesizer Build(AnalysisOptions? options, ILogger<ManualSynthesizer>? logger, params FakeChatClient[] passes)
     {
         var services = new ServiceCollection();
@@ -68,7 +70,7 @@ public sealed class ManualSynthesizerTests
         var loops = services.BuildServiceProvider().GetRequiredService<IAnalysisAgentLoopFactory>();
         return new ManualSynthesizer(loops, runtime, Options.Create(options ?? new AnalysisOptions()),
             Options.Create(new GpuStackLlmOptions { Endpoint = "http://llm.invalid", ApiKey = "k", Model = "configured-model" }),
-            TimeProvider.System, logger ?? NullLogger<ManualSynthesizer>.Instance);
+            passes.FirstOrDefault(p => p.Clock is not null)?.Clock ?? TimeProvider.System, logger ?? NullLogger<ManualSynthesizer>.Instance);
     }
 
     private static Task<ProjectModelPayload> Run(ManualSynthesizer synthesizer, CancellationToken cancellationToken = default, string? language = null) =>
@@ -366,7 +368,7 @@ public sealed class ManualSynthesizerTests
     {
         var synthesizer = Build(new AnalysisOptions { MaxDuration = TimeSpan.FromMilliseconds(500) },
             Pass(Call("ProposeChapter", Chapter("System map", "system-map")), Done()),
-            new FakeChatClient([Call("ProposeClaim", Assessment("slow"))], Done()) { Delay = TimeSpan.FromSeconds(10) });
+            new FakeChatClient([Call("ProposeClaim", Assessment("slow"))], Done()) { Delay = TimeSpan.FromSeconds(10), Clock = new() });
 
         var model = await Run(synthesizer, TestContext.Current.CancellationToken);
 
@@ -382,7 +384,7 @@ public sealed class ManualSynthesizerTests
         var second = Pass(Call("ProposeClaim", Assessment("second")), Done());
         var synthesizer = Build(new AnalysisOptions { MaxDuration = TimeSpan.FromSeconds(2) },
             Pass(Call("ProposeChapter", Chapter("System map", "system-map")), Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Done()),
-            new FakeChatClient([], Done()) { Delay = TimeSpan.FromSeconds(10) },
+            new FakeChatClient([], Done()) { Delay = TimeSpan.FromSeconds(1.5), Clock = new() },
             second);
 
         var model = await Run(synthesizer, TestContext.Current.CancellationToken);

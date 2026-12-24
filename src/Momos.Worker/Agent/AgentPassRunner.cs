@@ -17,7 +17,7 @@ public sealed record PassLimits(TokenBudget Budget, TimeSpan? Slice = null, Canc
 /// ends with the reason instead of an exception: what that costs is the caller's to decide. Only a
 /// shutdown of the Worker gets through.
 /// </summary>
-public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadline, CancellationToken shutdown, ILogger logger)
+public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadline, CancellationToken shutdown, TimeProvider time, ILogger logger)
 {
     public const string TimeBudgetReached = "time budget reached";
     public const string TokenBudgetReached = "token budget reached";
@@ -41,11 +41,8 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
             return new PassOutcome(TokenBudgetReached);
         }
 
-        using var passDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp);
-        if (limits.Slice is { } slice)
-        {
-            passDeadline.CancelAfter(slice);
-        }
+        using var slice = new CancellationTokenSource(limits.Slice ?? Timeout.InfiniteTimeSpan, time);
+        using var passDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp, slice.Token);
 
         try
         {

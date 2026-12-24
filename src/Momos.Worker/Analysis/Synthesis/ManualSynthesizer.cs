@@ -44,9 +44,9 @@ public sealed class ManualSynthesizer(
         var verifier = new EvidenceVerifier(runtime, session, skeleton.BaseCommit);
         var total = new TokenBudget(o.MaxTotalTokens);
         var gaps = new List<CoverageGapPayload>();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(o.MaxDuration);
-        var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, logger);
+        using var timeout = new CancellationTokenSource(o.MaxDuration, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, time, logger);
 
         var overview = draft.Stage(section: null);
         var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger, language: language ?? "en");

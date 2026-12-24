@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Momos.Worker.Tests.Agent;
 
@@ -49,6 +50,9 @@ public sealed class FakeChatClient : IChatClient
     /// stand in for a slow model and observe a deadline or a shutdown cut it off.</summary>
     public TimeSpan Delay { get; init; }
 
+    /// <summary>When set, <see cref="Delay"/> passes on this clock at once instead of in real time.</summary>
+    public FakeTimeProvider? Clock { get; init; }
+
     public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
@@ -58,7 +62,12 @@ public sealed class FakeChatClient : IChatClient
         LastMessages = [.. messages];
         // A real client stops on a cancelled token; so does this one.
         cancellationToken.ThrowIfCancellationRequested();
-        if (Delay > TimeSpan.Zero)
+        if (Clock is not null)
+        {
+            Clock.Advance(Delay);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        else if (Delay > TimeSpan.Zero)
         {
             await Task.Delay(Delay, cancellationToken);
         }
