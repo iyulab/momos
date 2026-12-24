@@ -84,7 +84,8 @@ public sealed class Inspector(
             var rules = new StoredRuleTools(o.MaxSuspicionsPerArea, sources);
             await RunAsync("stored data", rules.All(), InspectionPrompts.StoredRules(project, focus, areas, o.MaxSuspicionsPerArea, browserText),
                 o.MaxStoredRulesTokens, InspectionPrompts.StoredRulesWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count + 1)),
-                missing: () => rules.WithoutRule is { Count: > 0 } open ? InspectionPrompts.StoredRulesUnfinished(open) : null);
+                missing: () => rules.WithoutRule is { Count: > 0 } open ? InspectionPrompts.StoredRulesUnfinished(open)
+                    : rules.Rules.Count == 0 ? InspectionPrompts.StoredRulesNotBegun : null);
             logger.LogInformation(
                 "{Rules} rule(s) for stored data written down, {Unenforced} to try:\n{List}", rules.Rules.Count, rules.Suspicions.Count, string.Join('\n', rules.Rules));
             found.AddRange(rules.Suspicions.Select((s, rank) => (rank, s)));

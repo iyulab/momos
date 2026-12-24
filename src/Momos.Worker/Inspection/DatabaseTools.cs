@@ -16,6 +16,9 @@ public sealed class DatabaseTools(
     private const int MaxOutput = 3_000;
     private const int MaxReadsInARow = 12;
 
+    // Starting the project and signing in is what makes the test long, and what the testers after this one copy.
+    private const int MaxTest = 16_000;
+
     /// <summary>The database as it was proved to work, with the test once that ran too; null until then.</summary>
     public PreparedDatabase? Prepared { get; private set; }
 
@@ -80,7 +83,7 @@ public sealed class DatabaseTools(
             return "Rejected: call RecordDatabase first.";
         }
 
-        if (await sources.ReadWrittenAsync(test, cancellationToken) is not { } content)
+        if (await sources.ReadWrittenAsync(test, cancellationToken, MaxTest) is not { } content)
         {
             return $"Rejected: there is no file '{test}'. Give its path from the workspace root.";
         }

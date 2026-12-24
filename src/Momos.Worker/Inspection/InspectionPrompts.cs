@@ -34,6 +34,9 @@ public static class InspectionPrompts
     public const string StoredRulesWrapUp = "Stop reading. Call RecordRule for the rules you know of now, then finish.";
 
     /// <summary>Asked once of a tester who stopped before every record it named had a turn.</summary>
+    public const string StoredRulesNotBegun =
+        "You have written nothing down. If the project stores records that its users create or change, call NameRecords with what you have seen, then RecordRule for each. If it stores none, finish.";
+
     public static string StoredRulesUnfinished(IReadOnlyList<string> records) =>
         $"These records have no rule yet: {string.Join(", ", records)}. For each, read its definition, say what tells two of them apart " +
         "and whether anything stops the same one from being stored twice, and call RecordRule.";

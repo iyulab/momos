@@ -72,6 +72,17 @@ public sealed class DatabaseToolsTests
     }
 
     [Fact]
+    public async Task ALongTest_IsHandedOnWhole()
+    {
+        _test += new string('x', 10_000);
+        var tools = await ToolsAsync();
+        await Record(tools);
+        await RecordTest(tools);
+
+        Assert.Equal(_test, tools.Prepared!.Test!.Content);
+    }
+
+    [Fact]
     public async Task ACommandThatOnlyWorksOnce_IsReturnedWithItsOutput()
     {
         var tools = await ToolsAsync();

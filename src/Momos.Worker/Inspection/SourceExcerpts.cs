@@ -27,8 +27,8 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
     }
 
     /// <summary>A file as it is in the sandbox now — one a tester wrote; null when there is none.</summary>
-    public async Task<string?> ReadWrittenAsync(string file, CancellationToken cancellationToken) =>
-        await ContentAsync("cat", ["--", Relative(file)], cancellationToken) is { } content ? Cap(content) : null;
+    public async Task<string?> ReadWrittenAsync(string file, CancellationToken cancellationToken, int maxChars = MaxChars) =>
+        await ContentAsync("cat", ["--", Relative(file)], cancellationToken) is { } content ? Cap(content, maxChars) : null;
 
     private async Task<string?> ContentAsync(string command, string[] args, CancellationToken cancellationToken)
     {
@@ -38,7 +38,7 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
 
     private static string Relative(string file) => file.Trim().StartsWith("./", StringComparison.Ordinal) ? file.Trim()[2..] : file.Trim();
 
-    private static string Cap(string text) => text.Length <= MaxChars ? text : text[..MaxChars] + "\n[cut here]";
+    private static string Cap(string text, int max = MaxChars) => text.Length <= max ? text : text[..max] + "\n[cut here]";
 
     private static (int First, int Last)? Range(string? lines) =>
         lines is not null && LineRange().Match(lines) is { Success: true } m && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var first)

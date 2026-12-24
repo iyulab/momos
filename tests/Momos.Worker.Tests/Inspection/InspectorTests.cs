@@ -180,6 +180,14 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task APassOverTheStoredDataThatWritesNothingDown_IsAskedOnce()
+    {
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Contains(InspectionPrompts.StoredRulesNotBegun, Prompt(_storedData));
+    }
+
+    [Fact]
     public async Task ARuleBeforeTheRecordsAreNamed_IsRejected()
     {
         _storedData = Pass(Rule("r1"));
