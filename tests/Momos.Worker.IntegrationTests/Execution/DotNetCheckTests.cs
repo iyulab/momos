@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using Momos.Worker.Execution;
 using Momos.Worker.Quality;
 
@@ -20,11 +21,32 @@ public sealed class DotNetCheckTests
         Assert.True(created.Success, created.Error);
         var outcomes = new Dictionary<string, AxisOutcome>();
 
-        await new DotNetCheck(runtime).ExamineAsync(session, outcomes.Add, CancellationToken.None);
+        await new DotNetCheck(runtime, Options.Create(new StaticQualityOptions()), TimeProvider.System).ExamineAsync(session, outcomes.Add, CancellationToken.None);
 
         Assert.Equal((verdict, null), (outcomes["build"].Verdict, outcomes["build"].Reason));
         var followUp = Assert.Single(outcomes["build"].FollowUps, f => f.RuleId == rule);
         Assert.Equal(("src dir/C.cs", 1), (followUp.Locations[0].Path, followUp.Locations[0].StartLine));
         Assert.Equal((ExamVerdict.Normal, null), (outcomes["dependencies.vulnerable"].Verdict, outcomes["dependencies.vulnerable"].Reason));
+    }
+
+    [Theory]
+    [InlineData("""<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" /><PackageReference Include="xunit" Version="2.9.3" /><PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />""", "{}")]
+    [InlineData("""<PackageReference Include="xunit.v3" Version="4.0.4" />""", """{"test":{"runner":"Microsoft.Testing.Platform"}}""")]
+    public async Task WhatTheTestsSay_IsReadForBothRunners(string packages, string globalJson)
+    {
+        using var runtime = new LocalProcessExecutionRuntimeProvider();
+        var session = await runtime.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
+        var project = $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup><ItemGroup>{packages}</ItemGroup></Project>";
+        const string Source = "public class T { [Xunit.Fact] public void Good() { } [Xunit.Fact] public void Bad() => Xunit.Assert.Fail(\"no\"); }";
+        var created = await runtime.ExecuteAsync(session, new ExecutionCommand(
+            "sh", ["-ec", "git init -q; printf '%s' \"$1\" > App.csproj; printf '%s' \"$2\" > T.cs; printf '%s' \"$3\" > global.json; git add .", "sh", project, Source, globalJson]), TestContext.Current.CancellationToken);
+        Assert.True(created.Success, created.Error);
+        var outcomes = new Dictionary<string, AxisOutcome>();
+
+        await new DotNetCheck(runtime, Options.Create(new StaticQualityOptions()), TimeProvider.System).ExamineAsync(session, outcomes.Add, CancellationToken.None);
+
+        var tests = outcomes["tests"];
+        Assert.Equal((ExamVerdict.Watch, 1, null), (tests.Verdict, tests.Count, tests.Reason));
+        Assert.Equal("1 failed, 1 passed, 0 skipped\nT.Bad", Assert.Single(tests.Evidence).Excerpt);
     }
 }

@@ -164,7 +164,7 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
             new AnalysisMustNotRunTheAgent(),
             _runtime,
             DeterministicAnalyzer(_runtime),
-            new StaticQualityExam(_runtime, [new LargeFilesAxis(_runtime), new NoScanner(), new DotNetCheck(_runtime)], Options.Create(new StaticQualityOptions()), TimeProvider.System, NullLogger<StaticQualityExam>.Instance),
+            new StaticQualityExam(_runtime, [new LargeFilesAxis(_runtime), new NoScanner(), new DotNetCheck(_runtime, Options.Create(new StaticQualityOptions()), TimeProvider.System)], Options.Create(new StaticQualityOptions()), TimeProvider.System, NullLogger<StaticQualityExam>.Instance),
             new SandboxCloneCheckout(_runtime, new NoGitCredentials(), NullLogger<SandboxCloneCheckout>.Instance),
             new NoBrowser(),
             new NoSelfUpdate(),

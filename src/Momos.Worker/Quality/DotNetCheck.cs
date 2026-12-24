@@ -1,22 +1,24 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
 using Momos.Worker.Execution;
 
 namespace Momos.Worker.Quality;
 
 /// <summary>
-/// The axes the .NET SDK answers: known vulnerabilities and deprecations of the packages, and the build. They
-/// share one restore, which is why they are one check.
+/// The axes the .NET SDK answers: known vulnerabilities and deprecations of the packages, the build and the
+/// tests. They share one restore and one build, which is why they are one check.
 /// </summary>
 /// <remarks>
 /// A failed restore is no verdict: a private feed the sandbox may not read is not the repository's fault. When only
 /// some of the solutions could be read, what was found in them stands, but nothing is called normal.
 /// </remarks>
-public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQualityCheck
+public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOptions<StaticQualityOptions> options, TimeProvider time) : IQualityCheck
 {
     public const string Vulnerable = "dependencies.vulnerable";
     public const string Deprecated = "dependencies.deprecated";
     public const string Build = "build";
+    public const string Tests = "tests";
 
     private const int MaxTargets = 10;
     private const int MaxDiagnosticBytes = 4_000_000;
@@ -26,6 +28,17 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQu
     private const string InstallSdk = $"""
         mkdir -p {Directory} && curl -fsSL --retry 2 --max-time 60 -o {Directory}/dotnet-install.sh https://dot.net/v1/dotnet-install.sh \
           && bash {Directory}/dotnet-install.sh --version "$1" --install-dir {SdkDirectory} --no-path
+        """;
+
+    // $1 is the solution or project, $2 the option that names it, $3 the seconds the tests may take, $4 where the
+    // output goes. The runner is chosen by the global.json the SDK finds, and the two take different arguments.
+    private const string RunTests = $$"""
+        d=$PWD; while [ "$d" != / ] && [ ! -f "$d/global.json" ]; do d=$(dirname "$d"); done
+        out=$4; limit=$3
+        if grep -qs 'Microsoft.Testing.Platform' "$d/global.json"; then set -- "$2" "$1" --no-build; else set -- "$1" --no-build -nologo -tl:off; fi
+        guard=; if command -v timeout > /dev/null; then guard="timeout -k 10 $limit"; fi
+        mkdir -p {{Directory}} && $guard dotnet test "$@" > "$out" 2>&1
+        case $? in 0) echo ended;; 124|137) echo out of time;; *) echo failed;; esac
         """;
 
     private const string UseOwnSdk = $"export DOTNET_ROOT={SdkDirectory} PATH=\"{SdkDirectory}:$PATH\" && ";
@@ -39,7 +52,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQu
         ["MSBUILDDISABLENODEREUSE"] = "1",
     };
 
-    public IReadOnlyList<string> Axes => [Vulnerable, Deprecated, Build];
+    public IReadOnlyList<string> Axes => [Vulnerable, Deprecated, Build, Tests];
 
     public async Task ExamineAsync(ExecutionSessionHandle session, Action<string, AxisOutcome> judged, CancellationToken cancellationToken)
     {
@@ -104,6 +117,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQu
         var (outdated, _, _) = await ReportAsync(run, restored, ["--outdated"], cancellationToken);
         measured.Add(new("packages-behind-latest", Number(outdated.Select(e => e.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count())));
         judged(Build, await BuildAsync(run, restored, measured, cancellationToken));
+        judged(Tests, await TestsAsync(run, restored, cancellationToken));
     }
 
     /// <summary>The SDK's version, after fetching the one the repository pins when the sandbox has no match.</summary>
@@ -198,6 +212,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQu
                 cancellationToken);
             var said = BuildDiagnostic.Parse(log.Output);
             diagnostics.AddRange(said);
+            target.Builds = built.Success;
             if (!log.Success || (!built.Success && !said.Any(d => d.IsError && d.IsAboutCode)))
             {
                 unread.Add(run.About(target, "the build did not finish"));
@@ -221,6 +236,65 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQu
             ],
             [.. rules.Select(r => FollowUp(run, Build, r.Rule, r.Severity, r.Places[0].Message, r.Places.Select(d => (d.Path, d.Line, d.Project, (string?)null)))).OfType<FollowUpPayload>()],
             measured);
+    }
+
+    /// <summary>A failing test is something to watch and no follow-up: what it needs, such as a database, may be
+    /// missing in the sandbox, and nothing here can tell that from a defect.</summary>
+    private async Task<AxisOutcome> TestsAsync(Run run, List<Target> targets, CancellationToken cancellationToken)
+    {
+        var started = time.GetTimestamp();
+        var reports = new List<TestReport>();
+        var unread = new List<string>(run.Unread);
+        var tried = new List<Target>();
+        foreach (var target in targets)
+        {
+            var left = options.Value.MaxTestDuration - time.GetElapsedTime(started);
+            if (!target.Builds || left < TimeSpan.FromSeconds(1))
+            {
+                unread.Add(run.About(target, target.Builds ? "no time was left for the tests" : "the code does not build here"));
+                continue;
+            }
+
+            tried.Add(target);
+            var file = $"{Directory}/tests-{Guid.NewGuid():N}.txt";
+            var option = target.File.EndsWith("proj", StringComparison.OrdinalIgnoreCase) ? "--project" : "--solution";
+            var ended = (await ShellAsync(run, target, RunTests, [target.File, option, Number((int)left.TotalSeconds), file], cancellationToken)).Output?.Trim();
+            var log = await runtime.ExecuteAsync(
+                run.Session, new ExecutionCommand("sh", ["-c", $"grep -aE '{TestReport.Lines}' {file} | head -c {MaxDiagnosticBytes}"]), cancellationToken);
+            var report = TestReport.Parse(log.Output);
+            reports.Add(report);
+            if (ended == "out of time")
+            {
+                unread.Add(run.About(target, "the tests did not end in the time they have"));
+            }
+            else if (report.Aborted)
+            {
+                unread.Add(run.About(target, "a test run was aborted"));
+            }
+            else if (report.Total == 0 && ended != "ended")
+            {
+                unread.Add(run.About(target, "the tests could not be run"));
+            }
+        }
+
+        var failed = reports.Sum(r => r.Failed);
+        var total = reports.Sum(r => r.Total);
+        if (total == 0 && unread.Count == 0)
+        {
+            unread.Add("no test ran");
+        }
+
+        return Judged(
+            failed > 0 ? ExamVerdict.Watch : ExamVerdict.Normal,
+            failed,
+            unread,
+            tried.Count == 0
+                ? []
+                : [new ExamEvidencePayload(
+                    Said("dotnet test", tried, ["--no-build"]),
+                    Lines([$"{Number(failed)} failed, {Number(reports.Sum(r => r.Passed))} passed, {Number(reports.Sum(r => r.Skipped))} skipped", .. reports.SelectMany(r => r.FailedTests).Distinct(StringComparer.Ordinal).Select(n => Cut(n, 200))]))],
+            [],
+            []);
     }
 
     /// <summary>What was found stands, with the reason why it may not be all; that nothing was found counts only
@@ -317,6 +391,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime) : IQu
         public string File => path[(path.LastIndexOf('/') + 1)..];
         public string Directory => path[..(path.LastIndexOf('/') + 1)];
         public string? Unread { get; set; }
+        public bool Builds { get; set; }
 
         /// <summary>Whether it runs on an SDK fetched for it instead of the sandbox's.</summary>
         public bool HasOwnSdk { get; set; }

@@ -213,7 +213,7 @@ Worker 전용 엔드포인트는 `Authorization: Bearer`로 보내는 그 Worker
   커밋 id)을 보내고, 응답의 `{commit}`을 읽는다. 같은 검진의 다른 검사가 먼저 정한 커밋이 있으면 그것이 돌아온다 — 그 사이 브랜치가
   움직여도 한 결과지가 두 커밋을 말하지 않는다. 검진에 속하지 않은 요청이면 보낸 값이 그대로 돌아온다.
 - 정적 품질 검사를 마친 Worker는 `POST /exam-requests/{id}/results`로 제출한다: `{baseCommit, results, followUps, measurements}`.
-  - `results[]`는 [검사 축](checkup-axes.md)마다 정확히 하나 — `{axisKey, verdict, count, reason, evidence: [{command, excerpt}]}`. `verdict`는
+  - `results[]`는 [검사 축](checkup-axes.md)마다 하나까지 — 빠진 축은 Host가 «Worker가 모르는 축»이라는 이유의 `NotExamined`로 채우고, Host가 모르는 축이 들면 `400`이다. `{axisKey, verdict, count, reason, evidence: [{command, excerpt}]}`. `verdict`는
     `Normal`·`Watch`·`Abnormal`·`NotExamined`. 판정에는 근거가, `NotExamined`에는 이유가 있어야 한다. `Watch`·`Abnormal`의
     `reason`은 그 판정이 리포의 일부만 읽고 나온 것임을 뜻한다 — `Normal`에는 `reason`을 붙일 수 없다.
   - `followUps[]`는 규칙마다 하나 — `{axisKey, ruleId, severity, grade, statement, locations: [{path, startLine, endLine, note}], locationCount}`.

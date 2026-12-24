@@ -81,6 +81,7 @@ public static partial class ServiceCollectionExtensions
             .AddOptions<StaticQualityOptions>()
             .Bind(configuration.GetSection(StaticQualityOptions.SectionName))
             .Validate(o => o.MaxDuration > TimeSpan.Zero && o.MaxDuration < TimeSpan.FromDays(1), $"{StaticQualityOptions.SectionName}:{nameof(StaticQualityOptions.MaxDuration)} must be longer than zero and shorter than a day")
+            .Validate(o => o.MaxTestDuration > TimeSpan.Zero && o.MaxTestDuration < TimeSpan.FromDays(1), $"{StaticQualityOptions.SectionName}:{nameof(StaticQualityOptions.MaxTestDuration)} must be longer than zero and shorter than a day")
             .ValidateOnStart();
         services.AddSingleton<IStaticQualityExam, StaticQualityExam>();
         services

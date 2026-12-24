@@ -71,7 +71,7 @@ public static class ExamRequestEndpoints
             }
 
             request.Status = InspectionRequestStatus.Completed;
-            await CheckupProgress.OnExamSubmittedAsync(db, exam, submitted, timeProvider, cancellationToken);
+            await CheckupProgress.OnExamSubmittedAsync(db, exam, submitted.WithEveryAxis(exam.Program), timeProvider, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Results.Created($"/checkups/{exam.CheckupId}", null);

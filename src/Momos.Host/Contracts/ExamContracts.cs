@@ -32,9 +32,14 @@ public sealed partial record SubmitExamResultsRequest(
         }
 
         var axes = ExamAxis.Of(program);
-        foreach (var axis in axes.Where(a => Results.Count(r => r.AxisKey == a) != 1))
+        if (Results.Count == 0)
         {
-            errors.Add($"There must be exactly one result for '{axis}'.");
+            errors.Add("There must be a result for at least one axis.");
+        }
+
+        foreach (var axis in axes.Where(a => Results.Count(r => r.AxisKey == a) > 1))
+        {
+            errors.Add($"There is more than one result for '{axis}'.");
         }
 
         foreach (var r in Results)
@@ -106,6 +111,14 @@ public sealed partial record SubmitExamResultsRequest(
 
         return errors;
     }
+
+    /// <summary>The same submission with every axis of the program in it. A Worker older than an axis does not know
+    /// it, and the report says so instead of leaving the axis out.</summary>
+    public SubmitExamResultsRequest WithEveryAxis(string program) => this with
+    {
+        Results = [.. Results, .. ExamAxis.Of(program).Where(a => Results.All(r => r.AxisKey != a))
+            .Select(a => new ExamResultDto(a, ExamVerdict.NotExamined, 0, "the Worker does not know this axis", []))],
+    };
 
     private static bool TooLong(string? text) => text is { Length: > MaxText };
 

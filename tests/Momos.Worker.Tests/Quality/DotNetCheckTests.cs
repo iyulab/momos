@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using Momos.Worker.Execution;
 using Momos.Worker.Quality;
 using Momos.Worker.Tests.Execution;
@@ -20,6 +21,8 @@ public sealed class DotNetCheckTests
         public string Deprecated { get; init; } = Report();
         public bool Builds { get; init; } = true;
         public string Log { get; init; } = "";
+        public string TestsEnded { get; init; } = "ended";
+        public string TestLog { get; init; } = "Passed!  - Failed:     0, Passed:    57, Skipped:     1, Total:    58, Duration: 281 ms - App.Tests.dll (net10.0)";
         public List<ExecutionCommand> Commands { get; } = [];
         private bool _installed;
 
@@ -27,7 +30,7 @@ public sealed class DotNetCheckTests
         {
             var runtime = new FakeExecutionRuntimeProvider { Respond = Answer };
             var outcomes = new Dictionary<string, AxisOutcome>();
-            await new DotNetCheck(runtime).ExamineAsync(new("s"), outcomes.Add, CancellationToken.None);
+            await new DotNetCheck(runtime, Options.Create(new StaticQualityOptions()), TimeProvider.System).ExamineAsync(new("s"), outcomes.Add, CancellationToken.None);
             return outcomes;
         }
 
@@ -51,7 +54,8 @@ public sealed class DotNetCheckTests
                 ["list", _, _, "--deprecated", ..] => Ok(Deprecated),
                 ["list", _, _, "--outdated", ..] => Ok(Report(Package("A.Pack", "1.0.0"), Package("a.pack", "1.0.0"))),
                 ["build", ..] => Builds ? Ok() : Failed,
-                _ => Ok(Log),
+                [_, "--solution" or "--project", ..] => Ok(TestsEnded + "\n"),
+                _ => Ok(command.Args[1].Contains("/tests-", StringComparison.Ordinal) ? TestLog : Log),
             };
         }
 
@@ -87,7 +91,7 @@ public sealed class DotNetCheckTests
         var outcomes = await sandbox.ExamineAsync();
 
         Assert.All(outcomes.Values, o => Assert.Equal((ExamVerdict.Normal, 0, null), (o.Verdict, o.Count, o.Reason)));
-        Assert.Equal(["dependencies.vulnerable", "dependencies.deprecated", "build"], outcomes.Keys);
+        Assert.Equal(["dependencies.vulnerable", "dependencies.deprecated", "build", "tests"], outcomes.Keys);
         Assert.Equal("dotnet build App.slnx --no-restore -nologo -tl:off", Assert.Single(outcomes["build"].Evidence).Command);
         Assert.Contains(new ExamMeasurementPayload("packages-behind-latest", "1"), outcomes["build"].Measurements);
         // The SDK looks for global.json from the working directory up.
@@ -206,13 +210,59 @@ public sealed class DotNetCheckTests
     }
 
     [Fact]
+    public async Task AFailingTest_IsSomethingToWatch_AndNoFollowUp()
+    {
+        const string VsTest = """
+              Failed App.Tests.OrderTests.Total(quantity: 2) [415 ms]
+            Failed!  - Failed:     1, Passed:    26, Skipped:     2, Total:    29, Duration: 5 s - App.Tests.dll (net10.0)
+            Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 5 s - Other.Tests.dll (net10.0)
+            """;
+        const string Platform = """
+            failed App.Tests.OrderTests.Total(quantity: 2) (968ms)
+            Test run summary: Failed!
+              failed: 1
+              succeeded: 29
+              skipped: 2
+            """;
+        foreach (var log in new[] { VsTest, Platform })
+        {
+            var outcome = (await new Sandbox { TestsEnded = "failed", TestLog = log }.ExamineAsync())["tests"];
+
+            Assert.Equal((ExamVerdict.Watch, 1, null), (outcome.Verdict, outcome.Count, outcome.Reason));
+            Assert.Equal("1 failed, 29 passed, 2 skipped\nApp.Tests.OrderTests.Total(quantity: 2)", Assert.Single(outcome.Evidence).Excerpt);
+            Assert.Empty(outcome.FollowUps);
+        }
+    }
+
+    [Theory]
+    [InlineData("ended", "", "no test ran")]
+    [InlineData("failed", "", "the tests could not be run")]
+    [InlineData("out of time", "Passed!  - Failed:     0, Passed:    57, Skipped:     1, Total:    58, Duration: 1 s - A.dll (net10.0)", "the tests did not end in the time they have")]
+    [InlineData("failed", "Passed!  - Failed:     0, Passed:    57, Skipped:     1, Total:    58, Duration: 1 s - A.dll (net10.0)\nTest Run Aborted.", "a test run was aborted")]
+    public async Task TestsThatDidNotAllRun_AreNotCalledNormal(string ended, string log, string reason)
+    {
+        var outcome = (await new Sandbox { TestsEnded = ended, TestLog = log }.ExamineAsync())["tests"];
+
+        Assert.Equal((ExamVerdict.NotExamined, 0, reason), (outcome.Verdict, outcome.Count, outcome.Reason));
+    }
+
+    [Fact]
+    public async Task CodeThatDoesNotBuild_IsNotTested()
+    {
+        var sandbox = new Sandbox { Builds = false, Log = "/work/repo/a.cs(1,1): error CS0029: no [/work/repo/a.csproj]" };
+
+        Assert.Equal("the code does not build here", (await sandbox.ExamineAsync())["tests"].Reason);
+        Assert.DoesNotContain(sandbox.Commands, c => c.Args.Contains("--solution"));
+    }
+
+    [Fact]
     public async Task WhatKeepsTheSdkFromReading_IsTheReason()
     {
         async Task<string?> ReasonAsync(Sandbox sandbox)
         {
             var outcomes = await sandbox.ExamineAsync();
             Assert.All(outcomes.Values, o => Assert.Equal(ExamVerdict.NotExamined, o.Verdict));
-            Assert.Equal(3, outcomes.Count);
+            Assert.Equal(4, outcomes.Count);
             return outcomes["build"].Reason;
         }
 

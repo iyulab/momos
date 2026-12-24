@@ -34,10 +34,34 @@ internal sealed record AxisText
         ("ko", ExamAxis.Deprecated) => DeprecatedKorean,
         ("en", ExamAxis.Build) => BuildEnglish,
         ("ko", ExamAxis.Build) => BuildKorean,
+        ("en", ExamAxis.Tests) => TestsEnglish,
+        ("ko", ExamAxis.Tests) => TestsKorean,
         _ => throw new ArgumentOutOfRangeException(nameof(axisKey), $"{language}/{axisKey}", "No report text for this axis."),
     };
 
     private static string Plural(int n, string one, string many) => $"{n.ToString(CultureInfo.InvariantCulture)} {(n == 1 ? one : many)}";
+
+    private static readonly AxisText TestsEnglish = new()
+    {
+        Name = "Tests",
+        Rule = "Watch: a test fails in the sandbox. This axis never says abnormal and has no follow-ups: a test that needs a database or another service the sandbox does not have fails as well, and this checkup cannot tell the two apart. A repository without tests is not examined.",
+        Found = n => Plural(n, "test that fails here", "tests that fail here"),
+        Title = rule => $"A test fails ({rule})",
+        Problem = "The repository's own tests were run in the sandbox, and some of them failed.",
+        Why = "A failing test is either a defect or a test that asks for something the sandbox does not have.",
+        Suggestion = "Compare the failed tests with the project's own test run at this commit.",
+    };
+
+    private static readonly AxisText TestsKorean = new()
+    {
+        Name = "시험",
+        Rule = "주의: 샌드박스에서 실패하는 시험이 있다. 이 축은 «이상»도 재검 권고도 내지 않는다 — DB처럼 샌드박스에 없는 것이 필요한 시험도 실패하고, 이 검진은 그 둘을 가리지 못한다. 시험이 없는 리포는 미시행이다.",
+        Found = n => $"여기서 실패하는 시험 {n.ToString(CultureInfo.InvariantCulture)}건",
+        Title = rule => $"시험이 실패한다({rule})",
+        Problem = "리포 자신의 시험을 샌드박스에서 돌렸고 일부가 실패했다.",
+        Why = "실패한 시험은 결함이거나, 샌드박스에 없는 것을 필요로 하는 시험이다.",
+        Suggestion = "이 커밋에서 프로젝트가 스스로 돌린 시험 결과와 견준다.",
+    };
 
     private static readonly AxisText LargeFilesEnglish = new()
     {

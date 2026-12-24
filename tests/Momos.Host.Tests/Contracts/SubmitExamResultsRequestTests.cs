@@ -17,10 +17,22 @@ public sealed class SubmitExamResultsRequestTests
     [Fact]
     public void AnHonestSubmission_HasNoErrors() => Assert.Empty(Valid.Errors(ExamProgram.StaticQuality));
 
+    [Fact]
+    public void AnAxisTheWorkerDoesNotKnow_IsFilledInAsNotExamined()
+    {
+        var older = Valid with { Results = [.. Rest, Large] };
+
+        Assert.Empty(older.Errors(ExamProgram.StaticQuality));
+        var complete = older.WithEveryAxis(ExamProgram.StaticQuality);
+        Assert.Equal(ExamAxis.Of(ExamProgram.StaticQuality).Order(), complete.Results.Select(r => r.AxisKey).Order());
+        Assert.Equal((ExamVerdict.NotExamined, "the Worker does not know this axis"), complete.Results.Where(r => r.AxisKey == ExamAxis.Secrets).Select(r => (r.Verdict, r.Reason)).Single());
+        Assert.Same(Large, complete.Results.Single(r => r.AxisKey == ExamAxis.LargeFiles));
+    }
+
     public static TheoryData<string, SubmitExamResultsRequest> Refused => new()
     {
         { "a short commit", Valid with { BaseCommit = "abc1234" } },
-        { "an axis left out", Valid with { Results = [.. Rest, Large] } },
+        { "no results", Valid with { Results = [], FollowUps = [] } },
         { "an axis twice", Valid with { Results = [.. Rest, Large, Large, Secrets] } },
         { "an unknown axis", Valid with { Results = [.. Rest, Large, Secrets, Large with { AxisKey = "nope" }] } },
         { "a verdict without evidence", Valid with { Results = [.. Rest, Large with { Evidence = [] }, Secrets] } },

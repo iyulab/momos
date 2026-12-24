@@ -41,6 +41,9 @@ public sealed class StaticQualityOptions
 
     /// <summary>The longest the whole exam may take. The axes not judged by then say so.</summary>
     public TimeSpan MaxDuration { get; set; } = TimeSpan.FromMinutes(20);
+
+    /// <summary>The longest the repository's own tests may take, within the whole.</summary>
+    public TimeSpan MaxTestDuration { get; set; } = TimeSpan.FromMinutes(10);
 }
 
 public sealed record AxisOutcome(

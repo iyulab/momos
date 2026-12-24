@@ -45,8 +45,11 @@ public static class ExamAxis
     /// <summary>What the compiler and the analyzers say.</summary>
     public const string Build = "build";
 
+    /// <summary>What the repository's own tests say when they run in the sandbox.</summary>
+    public const string Tests = "tests";
+
     public static IReadOnlyList<string> Of(string program) =>
-        program == ExamProgram.StaticQuality ? [Build, Vulnerable, Deprecated, Secrets, LargeFiles] : [];
+        program == ExamProgram.StaticQuality ? [Build, Tests, Vulnerable, Deprecated, Secrets, LargeFiles] : [];
 }
 
 /// <summary>A command a verdict rests on, and as much of its answer as shows why.</summary>
@@ -69,7 +72,6 @@ public sealed class ExamResult
     /// <summary>How many things the verdict is about; zero when it is normal or the axis was not examined.</summary>
     public required int Count { get; init; }
 
-    /// <summary>Why the axis was not examined.</summary>
     /// <summary>Why the axis was not examined, or, beside something that was found, why there may be more.</summary>
     public string? Reason { get; init; }
 
