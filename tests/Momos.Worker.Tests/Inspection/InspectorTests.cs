@@ -117,9 +117,11 @@ public sealed class InspectorTests
         Assert.DoesNotContain("Suspected: empty order", Prompt(second));
     }
 
-    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false) => Call("RecordRule", new()
+    private static ChatResponse Records(params string[] names) => Call("NameRecords", new() { ["records"] = names });
+
+    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false, string on = "Order") => Call("RecordRule", new()
     {
-        ["record"] = "Order",
+        ["record"] = on,
         ["rule"] = rule,
         ["file"] = "Order.cs",
         ["lines"] = "3",
@@ -131,7 +133,7 @@ public sealed class InspectorTests
     [Fact]
     public async Task ARuleNothingEnforces_IsTried_AndAnEnforcedOneIsNot()
     {
-        _storedData = Pass(Rule("an order has a customer", enforcedAt: "Order.cs 2-3"), Rule("a number exists once", brokenBy: "submit the form twice"));
+        _storedData = Pass(Records("Order"), Rule("an order has a customer", enforcedAt: "Order.cs 2-3"), Rule("a number exists once", brokenBy: "submit the form twice"));
         var area = Pass(Suspect("empty order"));
         var rule = Pass(Try(), Drop());
 
@@ -147,7 +149,7 @@ public sealed class InspectorTests
     [Fact]
     public async Task OfMoreUnenforcedRulesThanCanBeTried_ThoseOrdinaryWorkBreaksComeFirst()
     {
-        _storedData = Pass(Rule("r1"), Rule("r2", ordinary: true), Rule("r3", ordinary: true));
+        _storedData = Pass(Records("Order"), Rule("r1"), Rule("r2", ordinary: true), Rule("r3", ordinary: true));
 
         var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
 
@@ -155,9 +157,37 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task OfTheRulesOrdinaryWorkBreaks_OneOfEveryRecordComesFirst()
+    {
+        _storedData = Pass(Records("Order", "Proof"), Rule("r1", ordinary: true), Rule("r2", ordinary: true), Rule("r3", ordinary: true, on: "Proof"));
+
+        var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped Order: nothing enforces that r1 True", "SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ARecordLeftWithoutARule_IsAskedForOnce()
+    {
+        _storedData = new FakeChatClient([Records("Order", "OrderItem", "Proof"), Rule("r1", "Order.cs 2", on: "dbo.Order"), Done(), Rule("r2", "Order.cs 2", on: "Proof (table)")], Done());
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Contains("no rule yet: OrderItem, Proof.", Prompt(_storedData));
+    }
+
+    [Fact]
+    public async Task ARuleBeforeTheRecordsAreNamed_IsRejected()
+    {
+        _storedData = Pass(Rule("r1"));
+
+        Assert.Empty(Outcomes(await InspectAsync(null, Pass(Area("a")), Pass())));
+    }
+
+    [Fact]
     public async Task ARuleWithNeitherAPlaceNorAnActionThatBreaksIt_IsRejected()
     {
-        _storedData = Pass(Rule("r1", brokenBy: null));
+        _storedData = Pass(Records("Order"), Rule("r1", brokenBy: null));
 
         Assert.Empty(Outcomes(await InspectAsync(null, Pass(Area("a")), Pass())));
     }
@@ -170,7 +200,7 @@ public sealed class InspectorTests
     [InlineData("src/Order.cs L40-L52 (the unique index)", "src/Order.cs")]
     public async Task ThePlaceThatEnforcesARule_IsLookedUp(string enforcedAt, string file)
     {
-        _storedData = Pass(Rule("r1", enforcedAt));
+        _storedData = Pass(Records("Order"), Rule("r1", enforcedAt));
 
         var record = await InspectAsync(null, Pass(Area("a")), Pass());
 

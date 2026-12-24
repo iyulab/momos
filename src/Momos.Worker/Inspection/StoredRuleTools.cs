@@ -9,21 +9,53 @@ namespace Momos.Worker.Inspection;
 /// What the pass over the stored data writes down: each rule that must hold, with the place that enforces it.
 /// A rule for which no such place can be named is a suspicion. Asking for the place, and reading it, is the
 /// point: asked only what may go wrong, a tester names what the code does and overlooks what it never does.
+/// The kinds of record are named before any rule, and those left without one are asked for: left to itself, a
+/// tester stays with the one or two records everybody thinks of first.
 /// </summary>
 public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts sources)
 {
+    private const int MaxRecords = 24;
+
+    private readonly List<string> _records = [];
+    private readonly HashSet<string> _covered = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _known = [];
     private readonly List<string> _rules = [];
-    private readonly List<(bool Ordinary, Suspicion Suspicion)> _unenforced = [];
+    private readonly List<(bool Ordinary, int Rank, Suspicion Suspicion)> _unenforced = [];
 
     /// <summary>The rules written down, each with what was named as enforcing it.</summary>
     public IReadOnlyList<string> Rules => _rules;
 
-    /// <summary>The rules nothing enforces, those that ordinary work breaks first.</summary>
+    /// <summary>The rules nothing enforces: those that ordinary work breaks first, and of these one of every record
+    /// before the second of any.</summary>
     public IReadOnlyList<Suspicion> Suspicions =>
-        [.. _unenforced.OrderByDescending(u => u.Ordinary).Take(maxSuspicions).Select(u => u.Suspicion)];
+        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
 
-    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(RecordRule)];
+    /// <summary>The records that were named and have no rule yet.</summary>
+    public IReadOnlyList<string> WithoutRule => [.. _records.Where(r => !_covered.Contains(r))];
+
+    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(NameRecords), AIFunctionFactory.Create(RecordRule)];
+
+    [Description("Name every kind of record this project stores that its users create or change, before you write down rules for them.")]
+    public string NameRecords(
+        [Description("The tables, collections or files, as the code names them, those the users write most often first.")] string[] records)
+    {
+        foreach (var record in (records ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()))
+        {
+            if (_records.Count < MaxRecords && !_records.Contains(record, StringComparer.OrdinalIgnoreCase))
+            {
+                _records.Add(record);
+            }
+        }
+
+        return _records.Count == 0 ? "Rejected: name at least one record." : "Recorded." + StillOpen();
+    }
+
+    private string StillOpen() => WithoutRule is { Count: > 0 } open ? $" Without a rule so far: {string.Join(", ", open)}." : "";
+
+    // The model says "Order", "dbo.Order" or "Order (the order table)" for the same record.
+    private void Cover(string record) =>
+        _covered.UnionWith(_records.Where(r => Regex.IsMatch(record, $@"(?<!\w){Regex.Escape(r)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            || Regex.IsMatch(r, $@"(?<!\w){Regex.Escape(record.Trim())}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)));
 
     [Description("Write down one rule that must always hold for something this project stores, and the place that enforces it.")]
     public async Task<string> RecordRule(
@@ -40,6 +72,11 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         if (string.IsNullOrWhiteSpace(record) || string.IsNullOrWhiteSpace(rule) || string.IsNullOrWhiteSpace(file))
         {
             return "Rejected: Record, Rule and File must not be empty.";
+        }
+
+        if (_records.Count == 0)
+        {
+            return "Rejected: call NameRecords first.";
         }
 
         var key = ModelIds.NormalizeTopic($"{record} {rule}");
@@ -59,7 +96,8 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
             _known.Add(key);
             _rules.Add($"{record.Trim()}: {rule.Trim()} — {enforcedAt.Trim()}");
-            return "Recorded.";
+            Cover(record);
+            return "Recorded." + StillOpen();
         }
 
         if (string.IsNullOrWhiteSpace(brokenBy))
@@ -75,10 +113,12 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
         _known.Add(key);
         _rules.Add($"{record.Trim()}: {rule.Trim()} — nothing");
-        _unenforced.Add((ordinaryWork, new Suspicion(
+        Cover(record);
+        var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record.Trim()}:", StringComparison.OrdinalIgnoreCase));
+        _unenforced.Add((ordinaryWork, rank, new Suspicion(
             $"{record.Trim()}: nothing enforces that {rule.Trim()}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
             $"The action is refused, or the stored data still follows the rule: {rule.Trim()}", code)));
-        return "Recorded. A tester will try it.";
+        return "Recorded. A tester will try it." + StillOpen();
     }
 
     // The first place named, when several are: "src/Orders.cs 40-52; src/Import.cs 8".
