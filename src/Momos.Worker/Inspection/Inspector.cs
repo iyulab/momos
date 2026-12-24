@@ -87,6 +87,8 @@ public sealed class Inspector(
             ? survey.Areas
             : [new InspectionArea("The project as a whole", "not named — find what its users do first", project.Purpose)];
 
+        var baseline = hasSources ? await WorkspaceBaseline.TakeAsync(runtime, session, cancellationToken) : null;
+
         // The passes that only write down get half of the time that is left; trying what they found gets the other half.
         var found = new List<(int Rank, Suspicion Suspicion)>();
         if (hasSources)
@@ -125,6 +127,11 @@ public sealed class Inspector(
             {
                 record.ToolCalls.Add(new ToolCallEntry("SuspicionNotTried", title, Success: false, 0));
                 continue;
+            }
+
+            if (baseline is not null && !await baseline.RestoreAsync(cancellationToken))
+            {
+                logger.LogWarning("The files another tester changed could not be put back");
             }
 
             var share = left / (suspicions.Count - i);

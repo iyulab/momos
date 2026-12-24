@@ -190,7 +190,7 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
     [Description("Drop the suspicion because you ran it and the project did the right thing.")]
     public string DropSuspicion(
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
-        [Description("True only if there is no way to run it in this sandbox.")] bool cannotBeRun = false)
+        [Description("True only if you tried and this sandbox has no way to run it. Not when the behavior is intended or the suspicion is wrong.")] bool cannotBeRun = false)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {

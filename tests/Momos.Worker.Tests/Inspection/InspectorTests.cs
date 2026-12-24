@@ -608,4 +608,16 @@ public sealed class InspectorTests
         await Assert.ThrowsAsync<HttpRequestException>(() => InspectAsync(null,
             Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2"), Suspect("a3")), Pass(Try(), Drop()), new FakeChatClient([], down), new FakeChatClient([], down)));
     }
+
+    [Fact]
+    public async Task EachSuspicion_BeginsFromTheFilesAsTheyWerePrepared()
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c.Name == "sh" ? new ExecutionCommandResult(true, "", null, 1) : respond(c);
+
+        await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        var steps = _runtime.ExecutedCommands.Select(e => e.Command).Where(c => c.Name is "sh" or "dotnet").Select(c => c.Name == "dotnet" ? "try" : c.Args[1].Contains("checkout-index") ? "put back" : "remember");
+        Assert.Equal(["remember", "put back", "try", "put back", "try"], steps);
+    }
 }

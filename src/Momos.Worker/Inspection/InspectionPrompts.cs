@@ -256,6 +256,7 @@ public static class InspectionPrompts
             .AppendLine("   you can to where the user's input enters. Let it show the value that came out next to the value that should have.")
             .AppendLine("   If the notes below say that this part of the project cannot run here, do not go on reading: try once, then drop it with cannotBeRun.")
             .AppendLine("3. Run it. If it does not compile or start, fix the test; that is not the project's defect.")
+            .AppendLine("   If the answer is that the user is not signed in or may not do it, give the test a user who may.")
             .AppendLine("4. If the project did the wrong thing, call ReportFinding and quote the output that shows it. If it did the right thing,")
             .AppendLine("   or it cannot be run here, call DropSuspicion. Remove your test, then finish.")
             .AppendLine()
