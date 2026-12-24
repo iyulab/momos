@@ -15,8 +15,8 @@ public interface IInspector
 }
 
 /// <summary>
-/// Runs an inspection as separate conversations: a survey, then a pass per area that only writes down
-/// what may be wrong, then a pass per suspicion that has to try it. One long conversation reads until its
+/// Runs an inspection as separate conversations: a survey, then a pass over the stored data and one per area
+/// that only write down what may be wrong, then a pass per suspicion that has to try it. One long conversation reads until its
 /// budget is gone; here what the reading found is written down, and each try starts with its own allowance.
 /// <para>
 /// A suspicion nobody settled, and a pass that ended early, are entries in the trace: a report without
@@ -61,12 +61,22 @@ public sealed class Inspector(
             ? survey.Areas
             : [new InspectionArea("The project as a whole", "not named — find what its users do first", project.Purpose)];
 
+        // The passes that only write down get half of the time that is left; trying what they found gets the other half.
         var found = new List<(int Rank, Suspicion Suspicion)>();
+        var hasSources = !string.IsNullOrEmpty(project.RepositoryUrl);
+        if (hasSources)
+        {
+            var rules = new StoredRuleTools(o.MaxSuspicionsPerArea, sources);
+            await RunAsync("stored data", rules.All(), InspectionPrompts.StoredRules(project, focus, areas, o.MaxSuspicionsPerArea, browserText),
+                o.MaxAreaTokens, InspectionPrompts.StoredRulesWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count + 1)));
+            logger.LogInformation("{Rules} rule(s) for stored data written down, {Unenforced} to try", rules.Rules, rules.Suspicions.Count);
+            found.AddRange(rules.Suspicions.Select((s, rank) => (rank, s)));
+        }
+
         for (var i = 0; i < areas.Count; i++)
         {
             var earlier = found.ConvertAll(f => f.Suspicion);
-            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, string.IsNullOrEmpty(project.RepositoryUrl) ? null : sources);
-            // The areas together get half of the time that is left; trying what they found gets the other half.
+            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null);
             await RunAsync($"area: {areas[i].Name}", tools.All(),
                 InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, browserText),
                 o.MaxAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)));

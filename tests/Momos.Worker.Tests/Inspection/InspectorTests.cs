@@ -68,8 +68,12 @@ public sealed class InspectorTests
 
     private ISessionServices? _services;
 
+    /// <summary>The pass over the stored data, which every inspection of a repository has right after the survey.</summary>
+    private FakeChatClient _storedData = Pass();
+
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
+        passes = [passes[0], _storedData, .. passes[1..]];
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -109,6 +113,67 @@ public sealed class InspectorTests
         Assert.Contains("3:     Submit();", Prompt(first));
         Assert.Contains("Suspected: empty order", Prompt(first));
         Assert.DoesNotContain("Suspected: empty order", Prompt(second));
+    }
+
+    private static ChatResponse Rule(string rule, string? enforcedAt = null, string? brokenBy = "do it", bool ordinary = false) => Call("RecordRule", new()
+    {
+        ["record"] = "Order",
+        ["rule"] = rule,
+        ["file"] = "Order.cs",
+        ["lines"] = "3",
+        ["enforcedAt"] = enforcedAt,
+        ["brokenBy"] = brokenBy,
+        ["ordinaryWork"] = ordinary,
+    });
+
+    [Fact]
+    public async Task ARuleNothingEnforces_IsTried_AndAnEnforcedOneIsNot()
+    {
+        _storedData = Pass(Rule("an order has a customer", enforcedAt: "Order.cs 2-3"), Rule("a number exists once", brokenBy: "submit the form twice"));
+        var area = Pass(Suspect("empty order"));
+        var rule = Pass(Try(), Drop());
+
+        var record = await InspectAsync(null, Pass(Area("ordering")), area, rule, Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped Order: nothing enforces that a number exists once True", "SuspicionDropped empty order True"], Outcomes(record));
+        Assert.Contains("ordering.cs", Prompt(_storedData));
+        Assert.Contains("Trigger: submit the form twice", Prompt(rule));
+        Assert.Contains("3:     Submit();", Prompt(rule));
+        Assert.Contains("- Order: nothing enforces that a number exists once", Prompt(area));
+    }
+
+    [Fact]
+    public async Task OfMoreUnenforcedRulesThanCanBeTried_ThoseOrdinaryWorkBreaksComeFirst()
+    {
+        _storedData = Pass(Rule("r1"), Rule("r2", ordinary: true), Rule("r3", ordinary: true));
+
+        var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped Order: nothing enforces that r2 True", "SuspicionDropped Order: nothing enforces that r3 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ARuleWithNeitherAPlaceNorAnActionThatBreaksIt_IsRejected()
+    {
+        _storedData = Pass(Rule("r1", brokenBy: null));
+
+        Assert.Empty(Outcomes(await InspectAsync(null, Pass(Area("a")), Pass())));
+    }
+
+    [Theory]
+    [InlineData("src/Order.cs 40-52", "src/Order.cs")]
+    [InlineData("src/Order.cs:40", "src/Order.cs")]
+    [InlineData("My App/Order.sql", "My App/Order.sql")]
+    [InlineData("src/Order.cs 40-52; src/Import.cs 8", "src/Order.cs")]
+    [InlineData("src/Order.cs L40-L52 (the unique index)", "src/Order.cs")]
+    public async Task ThePlaceThatEnforcesARule_IsLookedUp(string enforcedAt, string file)
+    {
+        _storedData = Pass(Rule("r1", enforcedAt));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Empty(Outcomes(record));
+        Assert.Contains(_runtime.ExecutedCommands, c => c.Command.Name == "git" && c.Command.Args.Contains($"HEAD:{file}"));
     }
 
     [Fact]

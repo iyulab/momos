@@ -31,6 +31,8 @@ public static class InspectionPrompts
     public const string SurveyWrapUp =
         "Stop exploring. Call RecordSetup with what you know works if you have not, then ProposeArea for each area; without areas the testers have nothing to start from.";
 
+    public const string StoredRulesWrapUp = "Stop reading. Call RecordRule for the rules you know of now, then finish.";
+
     public const string AreaWrapUp = "Stop reading. Call ProposeSuspicion for what you have now, then finish.";
 
     public const string CheckWrapUp =
@@ -73,6 +75,37 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
+    public static string StoredRules(ProjectInfo project, string? focus, IReadOnlyList<InspectionArea> areas, int max, string? browser)
+    {
+        var text = new StringBuilder()
+            .AppendLine("List what must always hold for the data this project stores, and find what enforces each rule. Another tester will")
+            .AppendLine("try the rules that nothing enforces.")
+            .AppendLine()
+            .AppendLine("Go through what the areas below write, one kind of record at a time, those the users write most often first:")
+            .AppendLine("1. Read its definition: the schema with its keys, constraints and indexes, and the class it is mapped to.")
+            .AppendLine("2. Ask what a person who relies on these records takes for granted about them: which of them may exist only once and by")
+            .AppendLine("   what they are told apart, what may not be missing or out of range, what they must belong to, what must add up with")
+            .AppendLine("   other records, what may no longer change once something has happened.")
+            .AppendLine("3. For each rule, look for the place that enforces it: a constraint in the schema, or a check on every way that writes the")
+            .AppendLine("   record. Open that place and read it; a name or a comment enforces nothing, and a check in a user interface does not")
+            .AppendLine("   hold for the other ways in. Then call RecordRule, also for the rules that are enforced.")
+            .AppendLine()
+            .AppendLine(CultureInfo.InvariantCulture, $"Up to {max} of the rules that nothing enforces will be tried, those that ordinary work breaks before the others. Leave out")
+            .AppendLine("rules nobody would miss, and what a comment or a document says is allowed on purpose. If the project stores nothing,")
+            .AppendLine("finish at once. Do not run anything: that is the next tester's part.")
+            .AppendLine()
+            .AppendLine("The areas:")
+            .AppendLine("<data>");
+        foreach (var area in areas)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"- {area.Name}: {area.Files}");
+        }
+
+        text.AppendLine("</data>");
+        AppendProject(text, project, focus, browser);
+        return text.ToString();
+    }
+
     public static string Area(ProjectInfo project, string? focus, InspectionArea area, SandboxSetup? setup, IReadOnlyList<Suspicion> earlier, int max, string? browser)
     {
         var text = new StringBuilder()
@@ -85,9 +118,6 @@ public static class InspectionPrompts
             .AppendLine("  what may be absent. Open both sides; do not assume that they match.")
             .AppendLine("- For each input, take the values at and beyond the edges, and the ones that are missing or of another form.")
             .AppendLine("- For each action, take it twice, take it late, and take it when the thing it acts on is already finished or gone.")
-            .AppendLine("- For each thing that is stored, ask what must always hold for it: what may exist only once, what must add up, what")
-            .AppendLine("  must belong to something, what comes before what. Then find what enforces it, a constraint in the schema or a check")
-            .AppendLine("  in the code, and read it. Where nothing does, the ordinary action that breaks it is a suspicion.")
             .AppendLine("- For each failure, ask what the user gets to see.")
             .AppendLine("What a comment, a test or a document says is meant to be so is no suspicion: read what stands next to the code first.")
             .AppendLine("Put first what a single user runs into during ordinary work. Races, attacks and rare sizes come last: they are hard to")
