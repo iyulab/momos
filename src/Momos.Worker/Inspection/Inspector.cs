@@ -63,9 +63,17 @@ public sealed class Inspector(
         {
             var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
             record.RefuseCommand = tools.RefuseCommand;
-            await RunAsync("database", [.. tools.All(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup()),
-                o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 4,
-                missing: () => tools.IsSettled ? null : InspectionPrompts.DatabaseWrapUp);
+            await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup()),
+                o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
+                missing: () => tools.Prepared is null && tools.Without is null ? InspectionPrompts.DatabaseWrapUp : null);
+            database = tools.Prepared;
+            if (database is not null)
+            {
+                await RunAsync("database test", tools.ForTest(), InspectionPrompts.DatabaseTest(project, Setup()),
+                    o.MaxDatabaseTokens, InspectionPrompts.DatabaseTestWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
+                    missing: () => tools.Prepared!.Test is null && tools.Without is null ? InspectionPrompts.DatabaseTestWrapUp : null);
+            }
+
             record.RefuseCommand = null;
             database = tools.Prepared;
             logger.LogInformation(

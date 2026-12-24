@@ -8,7 +8,8 @@ namespace Momos.Worker.Inspection;
 /// <summary>
 /// What the pass that sets up the project's database hands on. It is only taken once its commands have run:
 /// notes on a database that nobody could rebuild cost every tester after it the same search again. The database
-/// and a test that uses it are taken one after the other, so that the first is not lost when the second fails.
+/// and a test that uses it are made in two passes, so that the first is not lost when the second fails and leaves
+/// its long way there out of the second one's conversation.
 /// </summary>
 public sealed class DatabaseTools(
     IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, SourceExcerpts sources, ServiceTools services, ToolCallTraceSink trace, RunOutputLedger outputs)
@@ -25,10 +26,9 @@ public sealed class DatabaseTools(
     /// <summary>Why there is none, or no test for it, in the tester's own words; null when it gave no reason.</summary>
     public string? Without { get; private set; }
 
-    public bool IsSettled => Prepared?.Test is not null || Without is not null;
+    public IReadOnlyList<AIFunction> ForDatabase() => [AIFunctionFactory.Create(RecordDatabase), AIFunctionFactory.Create(GiveUpDatabase)];
 
-    public IReadOnlyList<AIFunction> All() =>
-        [AIFunctionFactory.Create(RecordDatabase), AIFunctionFactory.Create(RecordDatabaseTest), AIFunctionFactory.Create(GiveUpDatabase)];
+    public IReadOnlyList<AIFunction> ForTest() => [AIFunctionFactory.Create(RecordDatabaseTest), AIFunctionFactory.Create(GiveUpDatabase)];
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
     public string? RefuseCommand(CommandKind kind) =>
@@ -63,7 +63,7 @@ public sealed class DatabaseTools(
         }
 
         Prepared = new PreparedDatabase(resetCommand.Trim(), connection.Trim(), null);
-        return "It works, also a second time. Recorded. Now the test: write it, run it, and call RecordDatabaseTest.";
+        return "It works, also a second time. Recorded. Finish now.";
     }
 
     [Description("Hand over a test that runs the project against the recorded database; the testers after you copy it. Its command is run once more before it is taken.")]

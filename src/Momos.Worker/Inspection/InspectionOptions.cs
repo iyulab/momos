@@ -19,7 +19,8 @@ public sealed class InspectionOptions
     /// <summary>Tokens the survey may spend.</summary>
     public long MaxSurveyTokens { get; set; } = 600_000;
 
-    /// <summary>Tokens for setting up the project's own database, when the operator offers a service for one.</summary>
+    /// <summary>Tokens for setting up the project's own database, and again for the test that runs the project
+    /// against it, when the operator offers a service for one.</summary>
     public long MaxDatabaseTokens { get; set; } = 1_000_000;
 
     /// <summary>Tokens the pass over one area may spend.</summary>

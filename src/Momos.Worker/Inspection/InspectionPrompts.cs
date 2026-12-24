@@ -53,8 +53,12 @@ public static class InspectionPrompts
         "If you have not run it yet, run it once now and then decide; if it cannot be run here, call DropSuspicion with cannotBeRun.";
 
     public const string DatabaseWrapUp =
-        "You are not done yet. If what creates the database works, call RecordDatabase; if a test runs the project against it, call RecordDatabaseTest. " +
-        "Both run your commands and tell you what fails. If you cannot get further, call GiveUpDatabase and say what stopped you.";
+        "You are not done yet. If what creates the database works, call RecordDatabase; it runs your command and tells you what fails. " +
+        "If you cannot get further, call GiveUpDatabase and say what stopped you.";
+
+    public const string DatabaseTestWrapUp =
+        "You are not done yet. If a test runs the project against the database, call RecordDatabaseTest; it runs your command and tells you what fails. " +
+        "If you cannot get further, call GiveUpDatabase and say what stopped you.";
 
     /// <summary>One task only: a database the later testers can use without looking for anything.</summary>
     public static string Database(ProjectInfo project, IReadOnlyList<string> services, SandboxSetup? setup)
@@ -72,14 +76,27 @@ public static class InspectionPrompts
             .AppendLine("   known, let it go over the refused ones again until none is left or a round changes nothing. Some files are not meant to be")
             .AppendLine("   run, such as checks or data for one customer: use the ones that define the schema. Write it after a few looks and let its")
             .AppendLine("   errors tell you the rest. Call RecordDatabase, which runs the command twice.")
-            .AppendLine("3. Only then find how the project reads its connection and how its existing tests start it and sign in. Write one test that")
-            .AppendLine("   starts the project itself, set to that database, and sends it one input the way a user does. Take the simplest request that")
-            .AppendLine("   stores a record, not the most important one, and print the answer. Where an existing test replaces the database by one in")
-            .AppendLine("   memory, take the replacement out. Tests that start their own containers cannot do that here. Call RecordDatabaseTest, which")
-            .AppendLine("   runs it. Keep what starts the project, signs in and stores the records everything needs in a class of its own in that file,")
-            .AppendLine("   apart from the test: the testers after you use that class from their own tests.")
             .AppendLine()
-            .AppendLine("Leave your files and the build in place.");
+            .AppendLine("Another tester then writes the first test against it. Leave your files in place.");
+        AppendSetup(text, setup);
+        AppendProject(text, project, focus: null, browser: null);
+        return text.ToString();
+    }
+
+    public static string DatabaseTest(ProjectInfo project, SandboxSetup? setup)
+    {
+        var text = new StringBuilder()
+            .AppendLine("The project's real database is ready, with its schema, in a service next to the sandbox. Write the first test that runs the")
+            .AppendLine("project against it, for the testers after you to copy. That is your only task: do not look for defects.")
+            .AppendLine()
+            .AppendLine("1. Find how the project reads its connection, and how its existing tests start it and sign in. Where they replace the database")
+            .AppendLine("   by one in memory, take the replacement out. Tests that start their own containers cannot do that here.")
+            .AppendLine("2. Write a test that starts the project itself, set to that database, and sends it one input the way a user does. Take the")
+            .AppendLine("   simplest request that stores a record, not the most important one, and print the answer. Keep what starts the project, signs")
+            .AppendLine("   in and stores the records everything needs in a class of its own in that file, apart from the test: the testers after you use")
+            .AppendLine("   that class from their own tests.")
+            .AppendLine("3. Write it after a few looks and let its errors tell you the rest. The database keeps what earlier runs stored: reset it")
+            .AppendLine("   before you run again. Call RecordDatabaseTest, which runs the test. Leave the file and the build in place.");
         AppendSetup(text, setup);
         AppendProject(text, project, focus: null, browser: null);
         return text.ToString();

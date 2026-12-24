@@ -61,13 +61,11 @@ public sealed class DatabaseToolsTests
 
         await Record(tools);
         Assert.Equal(new PreparedDatabase(Reset, "Host=postgres;Database=shop", null), tools.Prepared);
-        Assert.False(tools.IsSettled);
         // What the test printed goes back: a runner that found no test succeeds too.
         Assert.Contains("stored 1", await RecordTest(tools));
 
         Assert.Equal([Reset, Reset, Run], _ran);
         Assert.Equal(new DatabaseTest("tests/OnDatabase.cs", _test!, Run, "An order needs a customer."), tools.Prepared!.Test);
-        Assert.True(tools.IsSettled);
         Assert.DoesNotContain(_trace.Calls, c => !c.Success || c.Summary.Contains("Host=", StringComparison.Ordinal));
     }
 
@@ -108,7 +106,6 @@ public sealed class DatabaseToolsTests
 
         Assert.NotNull(tools.Prepared);
         Assert.Null(tools.Prepared.Test);
-        Assert.True(tools.IsSettled);
     }
 
     [Fact]
