@@ -55,13 +55,13 @@ public sealed record AxisOutcome(
 }
 
 public sealed class StaticQualityExam(
-    IExecutionRuntimeProvider runtime, IEnumerable<IQualityCheck> checks, IOptions<StaticQualityOptions> options, ILogger<StaticQualityExam> logger) : IStaticQualityExam
+    IExecutionRuntimeProvider runtime, IEnumerable<IQualityCheck> checks, IOptions<StaticQualityOptions> options, TimeProvider time, ILogger<StaticQualityExam> logger) : IStaticQualityExam
 {
     public async Task<ExamResultsPayload> ExamineAsync(ExecutionSessionHandle session, CancellationToken cancellationToken)
     {
         var baseCommit = await CommitCheckout.HeadAsync(runtime, session, cancellationToken);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(options.Value.MaxDuration);
+        using var timeout = new CancellationTokenSource(options.Value.MaxDuration, time);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         var results = new List<ExamResultPayload>();
         var followUps = new List<FollowUpPayload>();
         var measurements = new List<ExamMeasurementPayload>();

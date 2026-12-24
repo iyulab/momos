@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Momos.Worker.Execution;
 using Momos.Worker.Quality;
 using Momos.Worker.Tests.Execution;
@@ -10,6 +11,7 @@ public sealed class StaticQualityExamTests
 {
     private const long MB = 1024 * 1024;
     private static readonly ExecutionSessionHandle Session = new("s");
+    private readonly FakeTimeProvider _time = new();
 
     private static FakeExecutionRuntimeProvider Answering(Func<ExecutionCommand, ExecutionCommandResult> respond) => new() { Respond = respond };
 
@@ -109,8 +111,8 @@ public sealed class StaticQualityExamTests
         }
     }
 
-    private static Task<ExamResultsPayload> ExamAsync(TimeSpan limit, params IQualityCheck[] checks) =>
-        new StaticQualityExam(Answering(_ => Ok("abc123\n")), checks, Options.Create(new StaticQualityOptions { MaxDuration = limit }), NullLogger<StaticQualityExam>.Instance)
+    private Task<ExamResultsPayload> ExamAsync(TimeSpan limit, params IQualityCheck[] checks) =>
+        new StaticQualityExam(Answering(_ => Ok("abc123\n")), checks, Options.Create(new StaticQualityOptions { MaxDuration = limit }), _time, NullLogger<StaticQualityExam>.Instance)
             .ExamineAsync(Session, CancellationToken.None);
 
     [Fact]
@@ -127,7 +129,15 @@ public sealed class StaticQualityExamTests
     [Fact]
     public async Task WhatTheTimeLimitCutsOff_IsNotExamined_AndWhatWasJudgedStands()
     {
-        var results = await ExamAsync(TimeSpan.FromMilliseconds(50), new Check(token => Task.Delay(Timeout.Infinite, token)), new Check(_ => Task.CompletedTask));
+        var limit = TimeSpan.FromMinutes(20);
+        var overruns = new Check(token =>
+        {
+            _time.Advance(limit);
+            return Task.Delay(Timeout.Infinite, token);
+        });
+
+        var results = await ExamAsync(limit, overruns, new Check(_ => Task.CompletedTask));
+
 
         Assert.Equal([ExamVerdict.Normal, ExamVerdict.NotExamined, ExamVerdict.NotExamined, ExamVerdict.NotExamined], results.Results.Select(r => r.Verdict));
         Assert.All(results.Results.Skip(1), r => Assert.Equal("the time limit of the exam was reached", r.Reason));
