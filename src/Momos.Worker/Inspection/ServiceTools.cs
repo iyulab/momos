@@ -12,8 +12,12 @@ namespace Momos.Worker.Inspection;
 public sealed class ServiceTools(ISessionServices services, ExecutionSessionHandle session, ToolCallTraceSink trace)
 {
     private readonly SortedDictionary<string, string> _started = new(StringComparer.Ordinal);
+    private readonly SortedSet<string> _hosts = new(StringComparer.Ordinal);
 
     public IReadOnlyList<string> Offered => services.Offered;
+
+    /// <summary>The host names the started ones answer to.</summary>
+    public IReadOnlyCollection<string> Hosts => _hosts;
 
     public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(StartService)];
 
@@ -37,6 +41,7 @@ public sealed class ServiceTools(ISessionServices services, ExecutionSessionHand
             return $"{result.Error}\nDo not try it again: go on without it and record that it is missing.";
         }
 
+        _hosts.Add(result.Host ?? name);
         _started[name] = $"{name}: host {result.Host}{(result.Connection is null ? string.Empty : $", connect with {result.Connection}")}";
         return $"Running. {_started[name]}";
     }
@@ -45,5 +50,5 @@ public sealed class ServiceTools(ISessionServices services, ExecutionSessionHand
     public SandboxSetup? Describe(SandboxSetup? setup) =>
         _started.Count == 0
             ? setup
-            : new SandboxSetup($"{setup?.Notes}\n\nRunning next to the sandbox:\n{string.Join('\n', _started.Values)}".TrimStart(), setup?.Example);
+            : new SandboxSetup($"{setup?.Notes}\n\nRunning next to the sandbox:\n{string.Join('\n', _started.Values)}".TrimStart(), setup?.Example, setup?.Database);
 }

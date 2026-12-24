@@ -73,9 +73,12 @@ public sealed class InspectorTests
     /// <summary>The pass over the stored data, which every inspection of a repository has right after the survey.</summary>
     private FakeChatClient _storedData = Pass();
 
+    /// <summary>The pass that sets up the project's database, which there is when there are services.</summary>
+    private FakeChatClient _database = Pass(Call("NoDatabase", new() { ["reason"] = "It keeps no data." }));
+
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
-        passes = [passes[0], _storedData, .. passes[1..]];
+        passes = _services is null ? [passes[0], _storedData, .. passes[1..]] : [passes[0], _database, _storedData, .. passes[1..]];
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -209,21 +212,62 @@ public sealed class InspectorTests
     }
 
     [Fact]
-    public async Task AServiceTheSurveyStarted_IsKnownToTheTestersAfterIt()
+    public async Task AServiceThatWasStarted_IsKnownToTheTestersAfterIt_EvenWithoutADatabaseInIt()
     {
         _services = new Database();
-        var survey = Pass(Call("StartService", new() { ["service"] = "postgres" }), Setup("dotnet test"), Area("ordering"));
+        var survey = Pass(Setup("dotnet test"), Area("ordering"));
+        _database = Pass(Call("StartService", new() { ["service"] = "postgres" }), Call("NoDatabase", new() { ["reason"] = "No schema in the repository." }));
         var area = Pass(Suspect("empty order"));
         var check = Pass(Try(), Drop());
 
         await InspectAsync(null, survey, area, check);
 
-        Assert.Contains("There are: postgres.", Prompt(survey));
+        Assert.DoesNotContain(survey.LastOptions!.Tools!, t => t.Name == "StartService");
+        Assert.Contains("There are: postgres.", Prompt(_database));
+        Assert.Contains("dotnet test", Prompt(_database));
         Assert.Contains("postgres: host postgres, connect with Host=postgres", Prompt(area));
         Assert.Contains("postgres: host postgres, connect with Host=postgres", Prompt(check));
         Assert.DoesNotContain(area.LastOptions!.Tools!, t => t.Name == "StartService");
         Assert.Contains(check.LastOptions!.Tools!, t => t.Name == "StartService");
         Assert.Contains("cannot start their own", Prompt(check));
+    }
+
+    [Fact]
+    public async Task ADatabaseThatWasProvedToWork_IsWhatEveryTesterStartsFrom()
+    {
+        _services = new Database();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c.Name == "sh" ? new ExecutionCommandResult(true, "stored 1", null, 1) : respond(c);
+        _database = Pass(Call("StartService", new() { ["service"] = "postgres" }), Call("RecordDatabase", new()
+        {
+            ["resetCommand"] = "dotnet run --project /tmp/reset",
+            ["exampleTest"] = "tests/OrderOnDatabase.cs",
+            ["exampleCommand"] = "DB=Host=postgres dotnet test --filter OrderOnDatabase",
+            ["notes"] = "An order needs a customer.",
+        }));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, Pass(Setup("dotnet build"), Area("ordering")), Pass(Suspect("empty order")), check);
+
+        var prompt = Prompt(check);
+        Assert.Contains("dotnet run --project /tmp/reset", prompt);
+        Assert.Contains("DB=Host=postgres dotnet test --filter OrderOnDatabase", prompt);
+        Assert.Contains("An order needs a customer.", prompt);
+        Assert.Contains("run the reset command first", prompt);
+        Assert.Contains("dotnet build", prompt);
+        Assert.DoesNotContain("tests/ExampleTest.cs", prompt);
+        Assert.DoesNotContain("cannot start their own", prompt);
+    }
+
+    [Fact]
+    public async Task APassThatLeavesNoDatabaseAndNoReason_IsAskedOnce()
+    {
+        _services = new Database();
+        _database = Pass();
+
+        await InspectAsync(null, Pass(Area("ordering")), Pass());
+
+        Assert.Contains(InspectionPrompts.DatabaseWrapUp, Prompt(_database));
     }
 
     [Fact]

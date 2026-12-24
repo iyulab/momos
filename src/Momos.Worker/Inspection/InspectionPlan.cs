@@ -3,7 +3,14 @@ namespace Momos.Worker.Inspection;
 /// <summary>How to run the project in the sandbox, as the survey left it.</summary>
 /// <param name="Notes">The commands that work, and what does not.</param>
 /// <param name="Example">A small test that ran, with its path in the first line; null when there is none.</param>
-public sealed record SandboxSetup(string Notes, string? Example);
+public sealed record SandboxSetup(string Notes, string? Example, PreparedDatabase? Database = null);
+
+/// <summary>The project's own database in a service next to the sandbox, handed on after both commands ran.</summary>
+/// <param name="ResetCommand">Makes it clean again, with the schema.</param>
+/// <param name="ExampleTest">The path of a test that runs the project against it.</param>
+/// <param name="Example">What is in that test.</param>
+/// <param name="ExampleCommand">Runs that test alone.</param>
+public sealed record PreparedDatabase(string ResetCommand, string ExampleTest, string Example, string ExampleCommand, string? Notes);
 
 /// <summary>A part of the project worth testing, as the survey named it.</summary>
 public sealed record InspectionArea(string Name, string Files, string ExpectedBehavior);

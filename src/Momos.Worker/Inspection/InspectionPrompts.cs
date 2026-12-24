@@ -49,6 +49,36 @@ public static class InspectionPrompts
         "If you ran it and the project did the right thing, call DropSuspicion and say what you saw. " +
         "If you have not run it yet, run it once now and then decide; if it cannot be run here, call DropSuspicion with cannotBeRun.";
 
+    public const string DatabaseWrapUp =
+        "The testers after you have no database yet. If what you have works, call RecordDatabase now; it runs your commands and tells you what fails. " +
+        "Otherwise call NoDatabase and say what stopped you.";
+
+    /// <summary>One task only: a database the later testers can use without looking for anything.</summary>
+    public static string Database(ProjectInfo project, IReadOnlyList<string> services, SandboxSetup? setup)
+    {
+        var text = new StringBuilder()
+            .AppendLine("Set up this project's database for the testers after you. That is your only task: do not look for defects.")
+            .AppendLine()
+            .AppendLine(CultureInfo.InvariantCulture, $"StartService runs a real service next to the sandbox. There are: {string.Join(", ", services)}. If the project keeps its data in none of")
+            .AppendLine("these, call NoDatabase at once.")
+            .AppendLine()
+            .AppendLine("1. Find what creates the project's schema: SQL files, migrations, or the project's own start. Find how the project reads its")
+            .AppendLine("   connection. Start the service.")
+            .AppendLine("2. Make one command that drops the database and creates it again with the whole schema. The sandbox probably has no client for")
+            .AppendLine("   the database: write a small program in a new folder of its own, in the project's language and with the driver the project")
+            .AppendLine("   already uses. Let it print and fail on every statement the database refuses. When files depend on each other and their order is not")
+            .AppendLine("   known, let it go over the refused ones again until none is left or a round changes nothing. Some files are not meant to be")
+            .AppendLine("   run, such as checks or data for one customer: use the ones that define the schema.")
+            .AppendLine("3. Write one test that starts the project itself, set to that database, and sends it one input the way a user does: a request")
+            .AppendLine("   that stores a record, then one that reads it back. Print both answers. An existing test shows how the project is started and")
+            .AppendLine("   how a request signs in; where that one replaces the database by one in memory, take the replacement out. Tests that start")
+            .AppendLine("   their own containers cannot do that here.")
+            .AppendLine("4. Call RecordDatabase. It runs both commands and tells you what fails. Leave your files and the build in place.");
+        AppendSetup(text, setup);
+        AppendProject(text, project, focus: null, browser: null);
+        return text.ToString();
+    }
+
     public static string Survey(ProjectInfo project, string? focus, int maxAreas, IReadOnlyList<string> services, string? browser)
     {
         var text = new StringBuilder()
@@ -68,12 +98,8 @@ public static class InspectionPrompts
         if (services.Count > 0)
         {
             text.AppendLine()
-                .AppendLine(CultureInfo.InvariantCulture, $"StartService runs a real service next to the sandbox. There are: {string.Join(", ", services)}. If the project keeps its data")
-                .AppendLine("in one of these, start it, create the project's schema in it from what the repository has for that, and let your new test")
-                .AppendLine("use it: an in-memory stand-in has none of the real one's constraints, transactions and locks, so what goes wrong with it")
-                .AppendLine("is often no defect, and defects stay hidden. Say in the notes how to get a clean database with the schema.")
-                .AppendLine("Tests that start their own containers cannot do that here. Then let your new test start the project itself, set to")
-                .AppendLine("the service's address: the testers after you copy that one, not the existing ones.");
+                .AppendLine(CultureInfo.InvariantCulture, $"Real services can run next to the sandbox: {string.Join(", ", services)}. The tester after you sets up the project's database in")
+                .AppendLine("one of them. Leave that to them: here, use a test that needs no database.");
         }
 
         AppendProject(text, project, focus, browser);
@@ -166,6 +192,7 @@ public static class InspectionPrompts
             .AppendLine("1. Start from the code and the example test below. Read further only what you need to write the test.")
             .AppendLine("2. Write one small test or script that does what the trigger says through the project's own code, entering as close as")
             .AppendLine("   you can to where the user's input enters. Let it show the value that came out next to the value that should have.")
+            .AppendLine("   If the notes below say that this part of the project cannot run here, do not go on reading: try once, then drop it with cannotBeRun.")
             .AppendLine("3. Run it. If it does not compile or start, fix the test; that is not the project's defect.")
             .AppendLine("4. If the project did the wrong thing, call ReportFinding and quote the output that shows it. If it did the right thing,")
             .AppendLine("   or it cannot be run here, call DropSuspicion. Remove your test, then finish.")
@@ -181,7 +208,14 @@ public static class InspectionPrompts
             .AppendLine("- you had to call inside the project past a check that every real caller goes through;")
             .AppendLine("- no user, caller or stored record is worse off for it.")
             .AppendLine();
-        if (services.Count > 0)
+        if (setup?.Database is not null)
+        {
+            text.AppendLine("The project's real database is ready, with its schema; the example test below runs the project against it. Copy that test and")
+                .AppendLine("change what it sends. How to connect, sign in and create the schema is settled: do not look for it again. Other testers used the")
+                .AppendLine("database before you, so run the reset command first.")
+                .AppendLine();
+        }
+        else if (services.Count > 0)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"StartService runs a real service next to the sandbox: {string.Join(", ", services)}. That the existing tests cannot start their own")
                 .AppendLine("container does not mean the suspicion cannot be run here: start the project against the service in your own test.")
@@ -234,7 +268,18 @@ public static class InspectionPrompts
         if (setup is not null)
         {
             text.AppendLine().AppendLine("How to run things here, from the tester who prepared the sandbox:").AppendLine("<data>").AppendLine(setup.Notes);
-            if (setup.Example is not null)
+            if (setup.Database is { } database)
+            {
+                text.AppendLine().AppendLine("The project's database. A clean one with the schema, from the workspace root:").AppendLine(database.ResetCommand);
+                if (database.Notes is not null)
+                {
+                    text.AppendLine().AppendLine(database.Notes);
+                }
+
+                text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"The example test, {database.ExampleTest}, which ran against it with:").AppendLine(database.ExampleCommand)
+                    .AppendLine().AppendLine(database.Example);
+            }
+            else if (setup.Example is not null)
             {
                 text.AppendLine().AppendLine("A test that ran here:").AppendLine(setup.Example);
             }

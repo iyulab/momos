@@ -50,11 +50,23 @@ public sealed class Inspector(
         var survey = new SurveyTools(o.MaxAreas, sources);
         var services = sessionServices is null ? null : new ServiceTools(sessionServices, session, record.ToolCalls);
         var startService = services?.All() ?? [];
-        var surveyed = await RunAsync("survey", [.. survey.All(), .. startService], InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText),
+        var surveyed = await RunAsync("survey", survey.All(), InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText),
             o.MaxSurveyTokens, InspectionPrompts.SurveyWrapUp, o.ReadsBeforeNudge * 2, slice: o.MaxDuration / 3);
         if (surveyed.ModelCallFailed is { } surveyFailure && survey.Areas.Count == 0)
         {
             ExceptionDispatchInfo.Throw(surveyFailure);
+        }
+
+        // On its own, not as part of the survey: a survey with this among its tasks left it for last and gave it up.
+        PreparedDatabase? database = null;
+        if (services is not null && !string.IsNullOrEmpty(project.RepositoryUrl))
+        {
+            var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls);
+            await RunAsync("database", [.. tools.All(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup()),
+                o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 4,
+                missing: () => tools.IsSettled ? null : InspectionPrompts.DatabaseWrapUp);
+            database = tools.Prepared;
+            logger.LogInformation("Database for the testers: {Result}", database is null ? $"none; {tools.Without ?? "no reason given"}" : database.ExampleTest);
         }
 
         IReadOnlyList<InspectionArea> areas = survey.Areas.Count > 0
@@ -117,7 +129,11 @@ public sealed class Inspector(
             ExceptionDispatchInfo.Throw(failure);
         }
 
-        SandboxSetup? Setup() => services is null ? survey.Setup : services.Describe(survey.Setup);
+        SandboxSetup? Setup()
+        {
+            var setup = database is null ? survey.Setup : new SandboxSetup(survey.Setup?.Notes ?? string.Empty, survey.Setup?.Example, database);
+            return services is null ? setup : services.Describe(setup);
+        }
 
         TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
 
