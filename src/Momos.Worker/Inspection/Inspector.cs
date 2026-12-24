@@ -68,8 +68,9 @@ public sealed class Inspector(
         {
             var rules = new StoredRuleTools(o.MaxSuspicionsPerArea, sources);
             await RunAsync("stored data", rules.All(), InspectionPrompts.StoredRules(project, focus, areas, o.MaxSuspicionsPerArea, browserText),
-                o.MaxAreaTokens, InspectionPrompts.StoredRulesWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count + 1)));
-            logger.LogInformation("{Rules} rule(s) for stored data written down, {Unenforced} to try", rules.Rules, rules.Suspicions.Count);
+                o.MaxStoredRulesTokens, InspectionPrompts.StoredRulesWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count + 1)));
+            logger.LogInformation(
+                "{Rules} rule(s) for stored data written down, {Unenforced} to try:\n{List}", rules.Rules.Count, rules.Suspicions.Count, string.Join('\n', rules.Rules));
             found.AddRange(rules.Suspicions.Select((s, rank) => (rank, s)));
         }
 
@@ -91,8 +92,16 @@ public sealed class Inspector(
             record.RefuseCommand = tools.RefuseCommand;
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
+            var left = Left();
+            if (left <= TimeSpan.Zero || total.IsExhausted)
+            {
+                record.ToolCalls.Add(new ToolCallEntry("SuspicionNotTried", title, Success: false, 0));
+                continue;
+            }
+
+            var share = left / (suspicions.Count - i);
             await RunAsync($"check: {title}", [.. tools.All(), .. startService], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], browserText),
-                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / (suspicions.Count - i),
+                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
                 missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null);
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
             record.ToolCalls.Add(new ToolCallEntry(

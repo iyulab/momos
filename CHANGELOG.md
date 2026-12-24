@@ -13,6 +13,16 @@ momos는 `0.x` 단계다. 공개 계약은 아직 고정되지 않았고, 더 �
 
 ## [Unreleased]
 
+### Added
+
+- 검사가 영역을 읽기 전에, 저장되는 데이터에서 늘 지켜져야 하는 것과 그것을 지키는 자리(스키마의 제약 · 코드의 검사)를 적는다. 지키는
+  자리가 없는 규칙은 의심으로 올라가 실행으로 확인된다. 토큰 한도는 `Momos:Worker:Inspection:MaxStoredRulesTokens`(기본 1000000).
+
+### Changed
+
+- 의심이 많아 시간이 모자랄 때 모든 확인을 짧게 끊지 않는다. 의심 하나는 적어도 `Momos:Worker:Inspection:MinCheckDuration`(기본 4분)까지
+  쓸 수 있고, 시간이 다하면 남은 의심은 호출 기록에 `SuspicionNotTried`로 남는다.
+
 ## [0.3.0]
 
 ⚠ **Host와 함께 올린다.** 프로토콜 7을 쓰는 Host는 0.2.0 Worker에게 일을 주지 않는다.

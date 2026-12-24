@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Momos.Worker.Agent;
 using Momos.Worker.Execution;
 using Momos.Worker.Inspection;
@@ -67,6 +68,7 @@ public sealed class InspectorTests
     }
 
     private ISessionServices? _services;
+    private TimeProvider _clock = TimeProvider.System;
 
     /// <summary>The pass over the stored data, which every inspection of a repository has right after the survey.</summary>
     private FakeChatClient _storedData = Pass();
@@ -82,7 +84,7 @@ public sealed class InspectorTests
         services.AddIronHiveAgentEngine();
         var inspector = new Inspector(
             services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>(), _runtime,
-            Options.Create(options ?? new InspectionOptions()), TimeProvider.System, NullLogger<Inspector>.Instance, _services);
+            Options.Create(options ?? new InspectionOptions()), _clock, NullLogger<Inspector>.Instance, _services);
         var session = new ExecutionSessionHandle("s");
         var record = new InspectionRecord(_runtime, session);
         await inspector.InspectAsync(session, Project, "orders first", browser: null, record, CancellationToken.None);
@@ -334,6 +336,33 @@ public sealed class InspectorTests
             Pass(Area("a"), Area("b")), Pass(Suspect("a1"), Suspect("a2")), Pass(Suspect("b1")), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));
 
         Assert.Equal(["SuspicionDropped a1 True", "SuspicionDropped b1 True", "SuspicionDropped a2 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task WhenTimeRunsOut_WhatWasRankedLastIsNotTried_InsteadOfEveryCheckCutShort()
+    {
+        var clock = new FakeTimeProvider();
+        // Every command takes four minutes, more than an even share of ten minutes among five.
+        _clock = clock;
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c =>
+        {
+            if (c.Name == "dotnet")
+            {
+                clock.Advance(TimeSpan.FromMinutes(4));
+            }
+
+            return respond(c);
+        };
+
+        var record = await InspectAsync(
+            new() { MaxDuration = TimeSpan.FromMinutes(10), MinCheckDuration = TimeSpan.FromMinutes(5) },
+            Pass(Area("ordering")), Pass(Suspect("a1"), Suspect("a2"), Suspect("a3"), Suspect("a4"), Suspect("a5")),
+            Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(
+            ["SuspicionDropped a1 True", "SuspicionDropped a2 True", "SuspicionUnsettled a3 False", "SuspicionNotTried a4 False", "SuspicionNotTried a5 False"],
+            Outcomes(record));
     }
 
     [Fact]

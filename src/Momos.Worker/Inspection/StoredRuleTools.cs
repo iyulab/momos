@@ -12,11 +12,12 @@ namespace Momos.Worker.Inspection;
 /// </summary>
 public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts sources)
 {
-    private readonly HashSet<string> _rules = [];
+    private readonly HashSet<string> _known = [];
+    private readonly List<string> _rules = [];
     private readonly List<(bool Ordinary, Suspicion Suspicion)> _unenforced = [];
 
-    /// <summary>Rules written down, enforced or not.</summary>
-    public int Rules => _rules.Count;
+    /// <summary>The rules written down, each with what was named as enforcing it.</summary>
+    public IReadOnlyList<string> Rules => _rules;
 
     /// <summary>The rules nothing enforces, those that ordinary work breaks first.</summary>
     public IReadOnlyList<Suspicion> Suspicions =>
@@ -42,7 +43,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         }
 
         var key = ModelIds.NormalizeTopic($"{record} {rule}");
-        if (_rules.Contains(key))
+        if (_known.Contains(key))
         {
             return "Rejected: that rule is already written down.";
         }
@@ -56,7 +57,8 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
                 return $"Rejected: there is no file '{path}' in the repository. Give the file and lines that enforce the rule, or leave EnforcedAt empty if nothing does.";
             }
 
-            _rules.Add(key);
+            _known.Add(key);
+            _rules.Add($"{record.Trim()}: {rule.Trim()} — {enforcedAt.Trim()}");
             return "Recorded.";
         }
 
@@ -71,7 +73,8 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             return $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
         }
 
-        _rules.Add(key);
+        _known.Add(key);
+        _rules.Add($"{record.Trim()}: {rule.Trim()} — nothing");
         _unenforced.Add((ordinaryWork, new Suspicion(
             $"{record.Trim()}: nothing enforces that {rule.Trim()}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
             $"The action is refused, or the stored data still follows the rule: {rule.Trim()}", code)));

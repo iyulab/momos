@@ -22,6 +22,10 @@ public sealed class InspectionOptions
     /// <summary>Tokens the pass over one area may spend.</summary>
     public long MaxAreaTokens { get; set; } = 400_000;
 
+    /// <summary>Tokens the pass over the stored data may spend. It covers every area at once, so an area's
+    /// allowance ends it before it reaches the later records.</summary>
+    public long MaxStoredRulesTokens { get; set; } = 1_000_000;
+
     /// <summary>Tokens the pass that tries one suspicion may spend. Passes left to finish on their own took up
     /// to 870,000, and half of them more than 400,000.</summary>
     public long MaxCheckTokens { get; set; } = 1_000_000;
@@ -35,7 +39,12 @@ public sealed class InspectionOptions
     /// <summary>Wall-clock time the passes may take. Passes after the survey share what is left of it evenly.</summary>
     public TimeSpan MaxDuration { get; set; } = TimeSpan.FromMinutes(45);
 
+    /// <summary>What a pass that tries a suspicion may take even if its even share is less. Most are done within
+    /// two minutes, some take three; with many suspicions the even share cuts all of them short of a verdict.
+    /// Those for which no time is left are then the ones ranked last, and are recorded as not tried.</summary>
+    public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(4);
+
     public static bool IsValid(InspectionOptions o) =>
-        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxSurveyTokens > 0 && o.MaxAreaTokens > 0 && o.MaxCheckTokens > 0
-        && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero;
+        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxSurveyTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
+        && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.MinCheckDuration >= TimeSpan.Zero;
 }
