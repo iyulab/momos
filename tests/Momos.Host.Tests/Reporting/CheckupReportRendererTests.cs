@@ -118,6 +118,10 @@ public sealed partial class CheckupReportRendererTests
         Assert.Contains("- `src/a.cs:3`\n- `src/b.cs:5-9`\n- and 20 more\n", page);
         Assert.Contains("&lt;b&gt;a token", page);
         Assert.EndsWith("`momos-finding:0123456789ab`\n", page);
+        // An issue cannot follow a link to another page of the report, and has to say what was looked at.
+        Assert.DoesNotContain("](", page);
+        Assert.Contains("Seen in ", page);
+        Assert.Contains("Verdicts: abnormal **0** · watch **1** · normal 0 · not examined 1\n", Doc(docs, "index.md"));
         Assert.Contains("(0123456789ab.md) | 22 |", Doc(docs, "followups/index.md"));
         Assert.Contains("  - Committed secrets — **Watch** · 22 places", Doc(docs, "index.md"));
         Assert.DoesNotContain("not everything was read", Doc(docs, "results.md"));

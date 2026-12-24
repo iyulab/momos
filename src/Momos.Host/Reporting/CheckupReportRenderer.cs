@@ -50,7 +50,7 @@ public static class CheckupReportRenderer
             new(Results, ResultsPage(checkup, model, t)),
             new(FollowUps, FollowUpsPage(checkup, t)),
         };
-        documents.AddRange(Raised(checkup).Select(f => new ReportDocument(FollowUpPath(f), FollowUpPage(checkup.Language, f, t))));
+        documents.AddRange(Raised(checkup).Select(f => new ReportDocument(FollowUpPath(f), FollowUpPage(checkup, f, t))));
         documents.AddRange(checkup.Exams.Select(e => new ReportDocument(ExamRecord(e.Program), ExamPage(checkup, e, model, t))));
 
         if (!hasChapters)
@@ -78,6 +78,12 @@ public static class CheckupReportRenderer
             .Line();
 
         md.Line($"## {t.ExamStatusHeading}").Line();
+        var verdicts = checkup.Exams.SelectMany(e => e.Results).ToLookup(v => v.Verdict);
+        if (verdicts.Count > 0)
+        {
+            md.Line(t.Tally(verdicts[ExamVerdict.Abnormal].Count(), verdicts[ExamVerdict.Watch].Count(), verdicts[ExamVerdict.Normal].Count(), verdicts[ExamVerdict.NotExamined].Count())).Line();
+        }
+
         foreach (var program in ExamProgram.All)
         {
             var exam = checkup.Exams.FirstOrDefault(e => e.Program == program);
@@ -265,15 +271,16 @@ public static class CheckupReportRenderer
         return md.ToString();
     }
 
-    /// <summary>One follow-up, written so that its page can be filed as an issue as it is. The last line is
-    /// how a later checkup recognises it.</summary>
-    private static string FollowUpPage(string language, FollowUp f, ReportText t)
+    /// <summary>One follow-up, written so that its page can be filed as an issue as it is: it says which commit
+    /// was looked at and links to no other page of the report, which an issue could not follow. The last line
+    /// is how a later checkup recognises it.</summary>
+    private static string FollowUpPage(Checkup checkup, FollowUp f, ReportText t)
     {
-        var axis = AxisText.For(language, f.AxisKey);
+        var axis = AxisText.For(checkup.Language, f.AxisKey);
         var md = new StringBuilder()
             .Line($"# [{t.Severity(f.Severity)} · {t.Grade(f.Grade)}] {axis.Title(Inline(f.RuleId))}")
             .Line()
-            .Line(t.BackToFollowUps)
+            .Line(t.SeenIn((checkup.BaseCommit ?? checkup.CommitRef) is { } commit ? Code(commit) : t.DefaultBranch, Date(checkup.CompletedAt ?? checkup.CreatedAt)))
             .Line()
             .Line($"## {t.ProblemHeading}").Line()
             .Line(axis.Problem).Line();

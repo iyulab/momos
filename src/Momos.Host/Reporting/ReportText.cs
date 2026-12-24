@@ -84,7 +84,10 @@ internal sealed record ReportText
     /// <summary>The scanner's own words, already escaped.</summary>
     public required Func<string, string> ToolSays { get; init; }
 
-    public required string BackToFollowUps { get; init; }
+    public required Func<string, string, string> SeenIn { get; init; }
+
+    /// <summary>How many axes came out abnormal, to watch, normal and not examined, in that order.</summary>
+    public required Func<int, int, int, int, string> Tally { get; init; }
     public required string EvidenceHeading { get; init; }
     public required string MeasurementsHeading { get; init; }
 
@@ -194,7 +197,7 @@ internal sealed record ReportText
         },
         ChaptersWritten = (written, total) => $"{written} of {total} chapters written",
         NoFollowUps = "No follow-ups: the programs that ran raised none. What they did not look at is under the limits in the summary.",
-        FollowUpsIntro = "What to look at again, most severe first. The same cause in many places is one follow-up.",
+        FollowUpsIntro = "What to look at again, most severe first. The same cause in many places is one follow-up. Each page is written to be the body of an issue as it is: `gh issue create --title \"…\" --body-file <key>.md`.",
         VerdictsHeading = "Verdicts",
         AxisColumn = "Axis",
         VerdictColumn = "Verdict",
@@ -218,7 +221,8 @@ internal sealed record ReportText
         WhyHeading = "Why it matters",
         SuggestionHeading = "Suggestion",
         ToolSays = text => $"The tool's own words: {text}",
-        BackToFollowUps = "Back to the [follow-ups](index.md).",
+        SeenIn = (commit, date) => $"Seen in {commit} · {date}",
+        Tally = (abnormal, watch, normal, notExamined) => $"Verdicts: abnormal **{abnormal}** · watch **{watch}** · normal {normal} · not examined {notExamined}",
         EvidenceHeading = "Commands and their answers",
         MeasurementsHeading = "Measurements",
         RequestLabel = "Request",
@@ -273,7 +277,7 @@ internal sealed record ReportText
         },
         ChaptersWritten = (written, total) => $"장 {total}개 중 {written}개 작성",
         NoFollowUps = "재검 권고 없음 — 실행된 검사가 지적한 것이 없다. 보지 않은 것은 요약의 «이번 검진의 한계»에 있다.",
-        FollowUpsIntro = "다시 볼 것을 심한 것부터 적는다. 같은 원인이 여러 곳에 있으면 한 건으로 묶는다.",
+        FollowUpsIntro = "다시 볼 것을 심한 것부터 적는다. 같은 원인이 여러 곳에 있으면 한 건으로 묶는다. 페이지 하나가 그대로 이슈 하나의 본문이다: `gh issue create --title \"…\" --body-file <키>.md`.",
         VerdictsHeading = "판정",
         AxisColumn = "축",
         VerdictColumn = "판정",
@@ -303,7 +307,8 @@ internal sealed record ReportText
         WhyHeading = "왜 문제인가",
         SuggestionHeading = "제안",
         ToolSays = text => $"도구의 원문: {text}",
-        BackToFollowUps = "[재검 권고](index.md)로 돌아가기.",
+        SeenIn = (commit, date) => $"{commit}에서 봄 · {date}",
+        Tally = (abnormal, watch, normal, notExamined) => $"판정: 이상 **{abnormal}** · 주의 **{watch}** · 정상 {normal} · 미시행 {notExamined}",
         EvidenceHeading = "명령과 그 답",
         MeasurementsHeading = "측정값",
         RequestLabel = "요청",
