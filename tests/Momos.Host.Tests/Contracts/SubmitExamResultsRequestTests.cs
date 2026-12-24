@@ -29,6 +29,15 @@ public sealed class SubmitExamResultsRequestTests
         Assert.Same(Large, complete.Results.Single(r => r.AxisKey == ExamAxis.LargeFiles));
     }
 
+    [Fact]
+    public void WhatStoppedSeveralAxes_IsSaidOnce()
+    {
+        ExamResultDto Open(string axis, string reason) => new(axis, ExamVerdict.NotExamined, 0, reason, []);
+
+        Assert.Null(CheckupProgress.AxesLeftOpen(Rest));
+        Assert.Equal("build, tests: no SDK; repository.secrets: no scanner", CheckupProgress.AxesLeftOpen([Open("build", "no SDK"), Secrets, Open("tests", "no SDK"), Large]));
+    }
+
     public static TheoryData<string, SubmitExamResultsRequest> Refused => new()
     {
         { "a short commit", Valid with { BaseCommit = "abc1234" } },

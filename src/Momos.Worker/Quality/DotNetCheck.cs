@@ -85,7 +85,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
         var run = new Run(session, (root.Output ?? "").Trim(), [.. all.Take(MaxTargets).Select(t => new Target(t))]);
         if (all.Count > MaxTargets)
         {
-            run.Unread.Add($"only the first {MaxTargets} of {all.Count} solutions and projects were read");
+            run.Unread.Add(new(null, $"only the first {MaxTargets} of {all.Count} solutions and projects were read"));
         }
 
         var measured = new List<ExamMeasurementPayload> { new("dotnet-targets", $"{run.Targets.Count} of {all.Count}") };
@@ -164,7 +164,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
         if (packages.Count == 0 && unread.Count == run.Unread.Count && !sources.Any(s => Uri.TryCreate(s, UriKind.Absolute, out var uri) && (uri.Host == "nuget.org" || uri.Host.EndsWith(".nuget.org", StringComparison.OrdinalIgnoreCase))))
         {
             // The tool says nothing of a source that has no such data, and its answer looks like a clean one.
-            unread.Add("nuget.org is not among the package sources, and it is where the answer comes from");
+            unread.Add(new(null, "nuget.org is not among the package sources, and it is where the answer comes from"));
         }
 
         var excerpt = packages.Count == 0 ? "no packages" : Lines(packages.Select(p =>
@@ -179,12 +179,12 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
             []);
     }
 
-    private async Task<(List<PackageReport.Entry> Entries, List<string> Sources, List<string> Unread)> ReportAsync(
+    private async Task<(List<PackageReport.Entry> Entries, List<string> Sources, List<Gap> Unread)> ReportAsync(
         Run run, List<Target> targets, string[] question, CancellationToken cancellationToken)
     {
         var entries = new List<PackageReport.Entry>();
         var sources = new List<string>();
-        var unread = new List<string>(run.Unread);
+        var unread = new List<Gap>(run.Unread);
         foreach (var target in targets)
         {
             var answer = await DotNetAsync(run, target, ["list", target.File, "package", .. question, "--no-restore", "--format", "json"], cancellationToken);
@@ -205,7 +205,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
     {
         string[] options = ["--no-restore", "-nologo", "-tl:off"];
         var diagnostics = new List<BuildDiagnostic>();
-        var unread = new List<string>(run.Unread);
+        var unread = new List<Gap>(run.Unread);
         foreach (var target in targets)
         {
             var (built, said) = await CompileAsync(run, target, options, "[A-Za-z]+[0-9]+", cancellationToken);
@@ -251,7 +251,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
             "-p:RunAnalyzers=true", "-p:TreatWarningsAsErrors=false", "-p:CodeAnalysisTreatWarningsAsErrors=false",
         ];
         var found = new List<BuildDiagnostic>();
-        var unread = new List<string>(run.Unread);
+        var unread = new List<Gap>(run.Unread);
         var read = new List<Target>();
         foreach (var target in targets)
         {
@@ -313,7 +313,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
     {
         var started = time.GetTimestamp();
         var reports = new List<TestReport>();
-        var unread = new List<string>(run.Unread);
+        var unread = new List<Gap>(run.Unread);
         var tried = new List<Target>();
         foreach (var target in targets)
         {
@@ -350,7 +350,7 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
         var total = reports.Sum(r => r.Total);
         if (total == 0 && unread.Count == 0)
         {
-            unread.Add("no test ran");
+            unread.Add(new(null, "no test ran"));
         }
 
         return Judged(
@@ -369,10 +369,14 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
     /// <summary>What was found stands, with the reason why it may not be all; that nothing was found counts only
     /// when everything was read.</summary>
     private static AxisOutcome Judged(
-        ExamVerdict verdict, int count, List<string> unread, IReadOnlyList<ExamEvidencePayload> evidence, IReadOnlyList<FollowUpPayload> followUps, IReadOnlyList<ExamMeasurementPayload> measured) =>
+        ExamVerdict verdict, int count, List<Gap> unread, IReadOnlyList<ExamEvidencePayload> evidence, IReadOnlyList<FollowUpPayload> followUps, IReadOnlyList<ExamMeasurementPayload> measured) =>
         new(verdict == ExamVerdict.Normal && unread.Count > 0 ? ExamVerdict.NotExamined : verdict, count, Reason(unread), evidence, followUps, measured);
 
-    private static string? Reason(List<string> unread) => unread.Count == 0 ? null : Cut(string.Join("; ", unread.Distinct(StringComparer.Ordinal)), 1000);
+    private static string? Reason(List<Gap> unread) => unread.Count == 0 ? null : Cut(string.Join("; ", unread.Distinct().GroupBy(g => g.Why, StringComparer.Ordinal).Select(g =>
+        g.Any(gap => gap.Target is null) ? g.Key : $"{string.Join(", ", g.Select(gap => gap.Target))}: {g.Key}")), 1000);
+
+    /// <summary>Something that was not read, and the solution or project it is about when there is more than one.</summary>
+    private sealed record Gap(string? Target, string Why);
 
     private static FollowUpPayload? FollowUp(
         Run run, string axis, string rule, FollowUpSeverity severity, string statement, IEnumerable<(string Path, int? Line, string Project, string? Note)> places)
@@ -452,9 +456,9 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
     private sealed record Run(ExecutionSessionHandle Session, string Root, List<Target> Targets)
     {
         /// <summary>Why the answer does not cover the whole repository.</summary>
-        public List<string> Unread { get; } = [];
+        public List<Gap> Unread { get; } = [];
 
-        public string About(Target target, string reason) => Targets.Count == 1 ? reason : $"{target.Path}: {reason}";
+        public Gap About(Target target, string reason) => new(Targets.Count == 1 ? null : target.Path, reason);
 
         public string? Relative(string path) => path.StartsWith($"{Root}/", StringComparison.Ordinal) ? path[(Root.Length + 1)..] : null;
     }

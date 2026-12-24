@@ -310,6 +310,11 @@ public sealed class DotNetCheckTests
     }
 
     [Fact]
+    public async Task WhatStoppedSeveralSolutions_IsSaidOnce() => Assert.Equal(
+        "a/A.sln, b/B.sln: the packages could not be restored",
+        (await new Sandbox { Files = ["a/A.sln", "b/B.sln"], Restores = _ => false }.ExamineAsync())["build"].Reason);
+
+    [Fact]
     public void Targets_AreTheTopmostSolutions_OrTheProjects()
     {
         Assert.Equal(["App.slnx"], DotNetCheck.Targets(["App.slnx", "App.sln", "samples/S.sln", "src/A/A.csproj"]));

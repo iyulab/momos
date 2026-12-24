@@ -41,6 +41,13 @@ public static class CheckupProgress
         Advance(checkup, time);
     }
 
+    /// <summary>What axes were not read in full, and why. What stopped several of them is said once.</summary>
+    public static string? AxesLeftOpen(IEnumerable<ExamResultDto> results)
+    {
+        var said = results.Where(r => r.Reason is not null).GroupBy(r => r.Reason).Select(g => $"{string.Join(", ", g.Select(r => r.AxisKey))}: {g.Key}").ToList();
+        return said.Count == 0 ? null : Truncate(string.Join("; ", said));
+    }
+
     /// <summary>Records what an exam that judges axes found. An axis it could not examine leaves the exam
     /// partial; when it examined none, it did not run.</summary>
     public static async Task OnExamSubmittedAsync(MomosDbContext db, ExamRun exam, SubmitExamResultsRequest submitted, TimeProvider time, CancellationToken ct)
@@ -48,7 +55,7 @@ public static class CheckupProgress
         var skipped = submitted.Results.Where(r => r.Reason is not null).ToList();
         exam.Status = skipped.Count == 0 ? ExamRunStatus.Completed
             : submitted.Results.Any(r => r.Verdict != ExamVerdict.NotExamined) ? ExamRunStatus.Partial : ExamRunStatus.NotRun;
-        exam.Reason = skipped.Count == 0 ? null : Truncate(string.Join("; ", skipped.Select(r => $"{r.AxisKey}: {r.Reason}")));
+        exam.Reason = AxesLeftOpen(skipped);
         exam.Measurements = [.. submitted.Measurements];
 
         // Added to the sets, not to the exam's lists: their keys are already set, and an entity found
