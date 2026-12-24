@@ -16,6 +16,10 @@ public sealed class InspectionOptions
     /// <summary>The most suspicions one area's pass may write down.</summary>
     public int MaxSuspicionsPerArea { get; set; } = 5;
 
+    /// <summary>The most rules for stored data that are tried because nothing enforces them. More than an area's: they
+    /// cover all of its data, and were looked up in the schema before they were taken.</summary>
+    public int MaxStoredRulesTried { get; set; } = 10;
+
     /// <summary>Tokens the survey may spend.</summary>
     public long MaxSurveyTokens { get; set; } = 600_000;
 
@@ -49,6 +53,6 @@ public sealed class InspectionOptions
     public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(6);
 
     public static bool IsValid(InspectionOptions o) =>
-        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
+        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
         && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.MinCheckDuration >= TimeSpan.Zero;
 }

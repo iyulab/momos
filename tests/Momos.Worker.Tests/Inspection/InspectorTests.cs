@@ -158,7 +158,7 @@ public sealed class InspectorTests
     {
         _storedData = Pass(Records("Order"), Rule("r1"), Rule("r2", ordinary: true), Rule("r3", ordinary: true));
 
-        var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
+        var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
 
         Assert.Equal(["SuspicionDropped Order: nothing enforces that r2 True", "SuspicionDropped Order: nothing enforces that r3 True"], Outcomes(record));
     }
@@ -168,7 +168,7 @@ public sealed class InspectorTests
     {
         _storedData = Pass(Records("Order", "Proof"), Rule("r1", ordinary: true), Rule("r2", ordinary: true), Rule("r3", ordinary: true, on: "Proof"));
 
-        var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
+        var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
 
         Assert.Equal(["SuspicionDropped Order: nothing enforces that r1 True", "SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
     }
@@ -178,7 +178,7 @@ public sealed class InspectorTests
     {
         _storedData = Pass(Records("Order", "Proof"), Rule("r1", ordinary: true), Rule("r2", ordinary: true, on: "Proof"), Rule("r3", ordinary: true, on: "Proof", onlyOnce: true));
 
-        var record = await InspectAsync(new InspectionOptions { MaxSuspicionsPerArea = 1 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
+        var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 1 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
 
         Assert.Equal(["SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
     }
