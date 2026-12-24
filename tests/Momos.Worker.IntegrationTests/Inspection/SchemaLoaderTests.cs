@@ -1,0 +1,59 @@
+using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
+using Momos.Worker.IntegrationTests.Execution;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+namespace Momos.Worker.IntegrationTests.Inspection;
+
+/// <summary>The program is only text until something compiles it: here it is built and run as in a sandbox, against a real server.</summary>
+public sealed class SchemaLoaderTests : IAsyncLifetime
+{
+    private static readonly string DriverVersion = typeof(NpgsqlConnection).Assembly.GetName().Version!.ToString(3);
+
+    private readonly PostgreSqlContainer _server = new PostgreSqlBuilder("postgres:16-alpine").Build();
+    private readonly LocalProcessExecutionRuntimeProvider _sandbox = new();
+
+    public async ValueTask InitializeAsync() => await _server.StartAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _sandbox.Dispose();
+        await _server.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task FilesThatDependOnEachOther_AreAppliedInAnOrderThatWorks_AndTheRefusedOnesNamed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The sandbox is a Linux one; the program is started by a shell script.");
+        var token = TestContext.Current.CancellationToken;
+        var session = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), token);
+        await ShAsync(session, $"""
+            git init -q . && mkdir -p schema/tables schema/other
+            echo '<Project><ItemGroup><PackageReference Include="Npgsql" Version="{DriverVersion}" /></ItemGroup></Project>' > app.csproj
+            echo 'CREATE TABLE a_line (id int PRIMARY KEY, order_id int NOT NULL REFERENCES b_order (id));' > schema/tables/a.sql
+            echo 'CREATE TABLE b_order (id int PRIMARY KEY); CREATE UNIQUE INDEX ON b_order (id);' > schema/tables/b.sql
+            echo 'CREATE VIEW x AS SELECT nothing FROM nowhere;' > schema/other/x.sql
+            git add . && git commit -qm x
+            """);
+
+        var loader = Assert.Single(await SchemaLoader.PlaceAsync(_sandbox, session, token));
+        var connection = new NpgsqlConnectionStringBuilder(_server.GetConnectionString()) { Database = "it's new" }.ConnectionString.Replace("'", "'\\''", StringComparison.Ordinal);
+
+        // Twice: the second time there is a database to replace.
+        await ShAsync(session, $"{loader} '{connection}' schema/tables");
+        Assert.Contains("BASE TABLE: 2", await ShAsync(session, $"{loader} '{connection}' schema/tables"));
+
+        var refused = await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{loader} '{connection}' schema"]), token);
+        Assert.False(refused.Success);
+        Assert.Contains("Refused: schema/other/x.sql", refused.Error);
+        Assert.Contains("2 of 3 batches", refused.Output);
+    }
+
+    private async Task<string> ShAsync(ExecutionSessionHandle session, string line)
+    {
+        var result = await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", line]), TestContext.Current.CancellationToken);
+        Assert.True(result.Success, $"{result.Output}\n{result.Error}");
+        return result.Output!;
+    }
+}

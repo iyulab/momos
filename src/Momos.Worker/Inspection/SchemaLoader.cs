@@ -1,0 +1,244 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.Inspection;
+
+/// <summary>
+/// Puts a program into the sandbox that builds a database out of a project's SQL files. Splitting them into
+/// batches and finding an order in which they apply is the same work for every project, and a tester left to write
+/// it spends most of its pass there. The driver is the one the project itself uses, at its version, so nothing is
+/// brought in that the project does not have.
+/// </summary>
+public static partial class SchemaLoader
+{
+    private const string Folder = "/tmp/momos";
+
+    private static readonly (string Package, string Engine)[] Drivers =
+    [
+        ("Microsoft.Data.SqlClient", "sqlserver"),
+        ("Microsoft.EntityFrameworkCore.SqlServer", "sqlserver"),
+        ("Npgsql", "postgres"),
+        ("Npgsql.EntityFrameworkCore.PostgreSQL", "postgres"),
+    ];
+
+    /// <summary>The commands that are ready to use, one for each database engine the project has a driver for.
+    /// Empty when it has none, or when the program does not build in this sandbox.</summary>
+    public static async Task<IReadOnlyList<string>> PlaceAsync(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, CancellationToken cancellationToken)
+    {
+        var references = await runtime.ExecuteAsync(session, new ExecutionCommand("git",
+            ["grep", "-h", "-I", "-E", "<Package(Reference|Version) ", "HEAD", "--", "*.csproj", "*.fsproj", "*.vbproj", "*.props", "*.targets"]), cancellationToken);
+        if (!references.Success)
+        {
+            return [];
+        }
+
+        var ready = new List<string>();
+        foreach (var (engine, package, version) in DriversIn(references.Output ?? ""))
+        {
+            // Encoded, so that nothing in the program means anything to the shell.
+            var path = $"{Folder}/apply-{engine}";
+            var line = $"mkdir -p {Folder} && cd {Folder} && printf %s '{Encoded(Program(engine, package, version))}' | base64 -d > {path}.cs"
+                + $" && printf %s '{Encoded(Script(engine))}' | base64 -d > {path} && chmod +x {path} && dotnet build {path}.cs --nologo -v q";
+            if ((await runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", line]), cancellationToken)).Success)
+            {
+                ready.Add(path);
+            }
+        }
+
+        return ready;
+    }
+
+    /// <summary>The first driver of each engine that is referenced with a plain version.</summary>
+    internal static IEnumerable<(string Engine, string Package, string Version)> DriversIn(string references)
+    {
+        var versions = PackageItem().Matches(references)
+            .GroupBy(m => m.Groups["id"].Value, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Groups["version"].Value, StringComparer.OrdinalIgnoreCase);
+        return Drivers.Where(d => versions.ContainsKey(d.Package)).DistinctBy(d => d.Engine).Select(d => (d.Engine, d.Package, versions[d.Package]));
+    }
+
+    private static string Encoded(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")));
+
+    // It runs from its own folder: a global.json of the project may ask for an SDK that knows no single-file programs.
+    private static string Script(string engine) => string.Create(CultureInfo.InvariantCulture, $"""
+        #!/bin/sh
+        root=$(pwd)
+        cd {Folder} && exec dotnet run apply-{engine}.cs -- "$root" "$@"
+
+        """);
+
+    internal static string Program(string engine, string package, string version) => Source
+        .Replace("__PACKAGE__", $"{package}@{version}", StringComparison.Ordinal)
+        .Replace("__NAMESPACE__", engine == "sqlserver" ? "Microsoft.Data.SqlClient" : "Npgsql", StringComparison.Ordinal)
+        .Replace("__CONNECTION__", engine == "sqlserver" ? "SqlConnection" : "NpgsqlConnection", StringComparison.Ordinal)
+        .Replace("__SQLSERVER__", engine == "sqlserver" ? "true" : "false", StringComparison.Ordinal);
+
+    private const string Source = """
+        #:package __PACKAGE__
+        #:property PublishAot=false
+        #:property NuGetAudit=false
+        using System.Data.Common;
+        using System.Text.RegularExpressions;
+        using __NAMESPACE__;
+
+        const bool sqlServer = __SQLSERVER__;
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("Usage: <connection with Database=...> <file or folder> ...");
+            return 2;
+        }
+
+        var settings = new DbConnectionStringBuilder { ConnectionString = args[1] };
+        var database = new[] { "Database", "Initial Catalog" }.Where(settings.ContainsKey).Select(k => (string)settings[k]).FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(database) || database.ToLowerInvariant() is "master" or "postgres")
+        {
+            Console.Error.WriteLine("The connection must name the database to create, as Database=...");
+            return 2;
+        }
+
+        var files = new List<string>();
+        foreach (var given in args[2..])
+        {
+            var path = Path.Combine(args[0], given);
+            if (Directory.Exists(path))
+            {
+                files.AddRange(Directory.EnumerateFiles(path, "*.sql", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+            }
+            else if (File.Exists(path))
+            {
+                files.Add(path);
+            }
+            else
+            {
+                Console.Error.WriteLine($"There is no '{given}'.");
+                return 2;
+            }
+        }
+
+        var batches = new List<(string File, string Sql)>();
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file);
+            if (sqlServer)
+            {
+                // What only the command-line client understands.
+                text = Regex.Replace(text, @"^[ \t]*:.*$", "", RegexOptions.Multiline).Replace("$(DatabaseName)", database);
+            }
+
+            batches.AddRange((sqlServer ? Regex.Split(text, @"^[ \t]*GO(?:[ \t]+\d+)?[ \t]*;?[ \t]*(?:--.*)?\r?$", RegexOptions.Multiline | RegexOptions.IgnoreCase) : [text])
+                .Where(b => !string.IsNullOrWhiteSpace(b)).Select(b => (Path.GetRelativePath(args[0], file), b)));
+        }
+
+        if (batches.Count == 0)
+        {
+            Console.Error.WriteLine("There is no SQL in these files.");
+            return 2;
+        }
+
+        settings["Database"] = sqlServer ? "master" : "postgres";
+        using (var server = Open())
+        {
+            var quoted = sqlServer ? $"[{database.Replace("]", "]]")}]" : $"\"{database.Replace("\"", "\"\"")}\"";
+            Run(server, null, sqlServer
+                ? $"IF DB_ID(N'{database.Replace("'", "''")}') IS NOT NULL BEGIN ALTER DATABASE {quoted} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE {quoted}; END"
+                : $"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)");
+            Run(server, null, $"CREATE DATABASE {quoted}");
+        }
+
+        settings["Database"] = database;
+        using var connection = Open();
+        var refused = new List<(string File, string Sql, string Error)>();
+        for (var left = batches; left.Count > 0; left = [.. refused.Select(r => (r.File, r.Sql))])
+        {
+            refused.Clear();
+            foreach (var (file, sql) in left)
+            {
+                if (Apply(sql) is { } error)
+                {
+                    refused.Add((file, sql, error));
+                }
+            }
+
+            if (refused.Count == left.Count)
+            {
+                break;
+            }
+        }
+
+        using (var count = connection.CreateCommand())
+        {
+            count.CommandText = "SELECT table_type, COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') GROUP BY table_type";
+            if (sqlServer)
+            {
+                count.CommandText = count.CommandText.Replace("information_schema.tables", "INFORMATION_SCHEMA.TABLES").Replace("table_type", "TABLE_TYPE").Replace("table_schema", "TABLE_SCHEMA");
+            }
+
+            using var kinds = count.ExecuteReader();
+            while (kinds.Read())
+            {
+                Console.WriteLine($"{kinds.GetValue(0)}: {kinds.GetValue(1)}");
+            }
+        }
+
+        Console.WriteLine($"{batches.Count - refused.Count} of {batches.Count} batches from {files.Count} files were applied to {database}.");
+        foreach (var (file, _, error) in refused.Take(20))
+        {
+            Console.Error.WriteLine($"Refused: {file}: {error.ReplaceLineEndings(" ")}");
+        }
+
+        return refused.Count == 0 ? 0 : 1;
+
+        DbConnection Open()
+        {
+            var opened = new __CONNECTION__(settings.ConnectionString);
+            opened.Open();
+            return opened;
+        }
+
+        // In a transaction, so that a batch refused half-way leaves nothing behind that its next try would trip over.
+        string? Apply(string sql)
+        {
+            for (var alone = false; ; alone = true)
+            {
+                using var transaction = alone ? null : connection.BeginTransaction();
+                try
+                {
+                    Run(connection, transaction, sql);
+                    transaction?.Commit();
+                    return null;
+                }
+                catch (DbException e)
+                {
+                    try
+                    {
+                        transaction?.Rollback();
+                    }
+                    catch (Exception)
+                    {
+                        // The server already did.
+                    }
+
+                    if (alone || !e.Message.Contains("transaction", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return e.Message;
+                    }
+                }
+            }
+        }
+
+        static void Run(DbConnection on, DbTransaction? transaction, string sql)
+        {
+            using var command = on.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            command.CommandTimeout = 120;
+            command.ExecuteNonQuery();
+        }
+
+        """;
+
+    [GeneratedRegex(@"Include\s*=\s*""(?<id>[^""]+)""[^>]*?\bVersion\s*=\s*""(?<version>\d[\w.+-]*)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PackageItem();
+}

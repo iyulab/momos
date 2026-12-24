@@ -62,8 +62,9 @@ public sealed class Inspector(
         if (services is not null && !string.IsNullOrEmpty(project.RepositoryUrl))
         {
             var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
+            var loaders = await SchemaLoader.PlaceAsync(runtime, session, cancellationToken);
             record.RefuseCommand = tools.RefuseCommand;
-            await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup()),
+            await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup(), loaders),
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
                 missing: () => tools.Prepared is null && tools.Without is null ? InspectionPrompts.DatabaseWrapUp : null);
             database = tools.Prepared;

@@ -61,7 +61,7 @@ public static class InspectionPrompts
         "If you cannot get further, call GiveUpDatabase and say what stopped you.";
 
     /// <summary>One task only: a database the later testers can use without looking for anything.</summary>
-    public static string Database(ProjectInfo project, IReadOnlyList<string> services, SandboxSetup? setup)
+    public static string Database(ProjectInfo project, IReadOnlyList<string> services, SandboxSetup? setup, IReadOnlyList<string> loaders)
     {
         var text = new StringBuilder()
             .AppendLine("Set up this project's database for the testers after you. That is your only task: do not look for defects.")
@@ -75,8 +75,18 @@ public static class InspectionPrompts
             .AppendLine("   already uses. Let it print and fail on every statement the database refuses. When files depend on each other and their order is not")
             .AppendLine("   known, let it go over the refused ones again until none is left or a round changes nothing. Some files are not meant to be")
             .AppendLine("   run, such as checks or data for one customer: use the ones that define the schema. Write it after a few looks and let its")
-            .AppendLine("   errors tell you the rest. Call RecordDatabase, which runs the command twice.")
-            .AppendLine()
+            .AppendLine("   errors tell you the rest. Call RecordDatabase, which runs the command twice.");
+        if (loaders.Count > 0)
+        {
+            text.AppendLine()
+                .AppendLine("If the schema is in SQL files, do not write that program: it is there already.")
+                .AppendLine(CultureInfo.InvariantCulture, $"  {string.Join("\n  ", loaders.Select(l => $"{l} '<connection with Database=the name you choose>' <file or folder> ..."))}")
+                .AppendLine("From the workspace root it drops that database, creates it again and applies the .sql files, folders with everything below them,")
+                .AppendLine("over and over until all are in or none of the refused ones goes in any more; it prints those and fails. Name the folders that")
+                .AppendLine("define the schema and leave out the files that keep being refused because they are not part of it.");
+        }
+
+        text.AppendLine()
             .AppendLine("Another tester then writes the first test against it. Leave your files in place.");
         AppendSetup(text, setup);
         AppendProject(text, project, focus: null, browser: null);
