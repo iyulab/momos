@@ -50,8 +50,8 @@ public static class InspectionPrompts
         "If you have not run it yet, run it once now and then decide; if it cannot be run here, call DropSuspicion with cannotBeRun.";
 
     public const string DatabaseWrapUp =
-        "The testers after you have no database yet. If what you have works, call RecordDatabase now; it runs your commands and tells you what fails. " +
-        "Otherwise call NoDatabase and say what stopped you.";
+        "You are not done yet. If what creates the database works, call RecordDatabase; if a test runs the project against it, call RecordDatabaseTest. " +
+        "Both run your commands and tell you what fails. If you cannot get further, call GiveUpDatabase and say what stopped you.";
 
     /// <summary>One task only: a database the later testers can use without looking for anything.</summary>
     public static string Database(ProjectInfo project, IReadOnlyList<string> services, SandboxSetup? setup)
@@ -60,20 +60,22 @@ public static class InspectionPrompts
             .AppendLine("Set up this project's database for the testers after you. That is your only task: do not look for defects.")
             .AppendLine()
             .AppendLine(CultureInfo.InvariantCulture, $"StartService runs a real service next to the sandbox. There are: {string.Join(", ", services)}. If the project keeps its data in none of")
-            .AppendLine("these, call NoDatabase at once.")
+            .AppendLine("these, call GiveUpDatabase at once.")
             .AppendLine()
-            .AppendLine("1. Find what creates the project's schema: SQL files, migrations, or the project's own start. Find how the project reads its")
-            .AppendLine("   connection. Start the service.")
+            .AppendLine("1. Find what creates the project's schema: SQL files, migrations, or the project's own start. Start the service.")
             .AppendLine("2. Make one command that drops the database and creates it again with the whole schema. The sandbox probably has no client for")
             .AppendLine("   the database: write a small program in a new folder of its own, in the project's language and with the driver the project")
             .AppendLine("   already uses. Let it print and fail on every statement the database refuses. When files depend on each other and their order is not")
             .AppendLine("   known, let it go over the refused ones again until none is left or a round changes nothing. Some files are not meant to be")
-            .AppendLine("   run, such as checks or data for one customer: use the ones that define the schema.")
-            .AppendLine("3. Write one test that starts the project itself, set to that database, and sends it one input the way a user does: a request")
-            .AppendLine("   that stores a record, then one that reads it back. Print both answers. An existing test shows how the project is started and")
-            .AppendLine("   how a request signs in; where that one replaces the database by one in memory, take the replacement out. Tests that start")
-            .AppendLine("   their own containers cannot do that here.")
-            .AppendLine("4. Call RecordDatabase. It runs both commands and tells you what fails. Leave your files and the build in place.");
+            .AppendLine("   run, such as checks or data for one customer: use the ones that define the schema. Write it after a few looks and let its")
+            .AppendLine("   errors tell you the rest. Call RecordDatabase, which runs the command twice.")
+            .AppendLine("3. Only then find how the project reads its connection and how its existing tests start it and sign in. Write one test that")
+            .AppendLine("   starts the project itself, set to that database, and sends it one input the way a user does. Take the simplest request that")
+            .AppendLine("   stores a record, not the most important one, and print the answer. Where an existing test replaces the database by one in")
+            .AppendLine("   memory, take the replacement out. Tests that start their own containers cannot do that here. Call RecordDatabaseTest, which")
+            .AppendLine("   runs it.")
+            .AppendLine()
+            .AppendLine("Leave your files and the build in place.");
         AppendSetup(text, setup);
         AppendProject(text, project, focus: null, browser: null);
         return text.ToString();
@@ -208,10 +210,14 @@ public static class InspectionPrompts
             .AppendLine("- you had to call inside the project past a check that every real caller goes through;")
             .AppendLine("- no user, caller or stored record is worse off for it.")
             .AppendLine();
-        if (setup?.Database is not null)
+        if (setup?.Database is { } prepared)
         {
-            text.AppendLine("The project's real database is ready, with its schema; the example test below runs the project against it. Copy that test and")
-                .AppendLine("change what it sends. How to connect, sign in and create the schema is settled: do not look for it again. Other testers used the")
+            text.AppendLine(prepared.Test is null
+                    ? "The project's real database is ready, with its schema: let your test start the project against it."
+                    : "The project's real database is ready, with its schema, and the example test below runs the project against it. Copy that test and")
+                .AppendLine(prepared.Test is null
+                    ? "How to connect and create the schema is settled: do not look for it again. Other testers used the"
+                    : "change what it sends. How to connect, sign in and create the schema is settled: do not look for it again. Other testers used the")
                 .AppendLine("database before you, so run the reset command first.")
                 .AppendLine();
         }
@@ -270,14 +276,19 @@ public static class InspectionPrompts
             text.AppendLine().AppendLine("How to run things here, from the tester who prepared the sandbox:").AppendLine("<data>").AppendLine(setup.Notes);
             if (setup.Database is { } database)
             {
-                text.AppendLine().AppendLine("The project's database. A clean one with the schema, from the workspace root:").AppendLine(database.ResetCommand);
-                if (database.Notes is not null)
+                text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"The project's database: {database.Connection}")
+                    .AppendLine("A clean one with the schema, from the workspace root:").AppendLine(database.ResetCommand);
+            }
+
+            if (setup.Database?.Test is { } test)
+            {
+                if (test.Notes is not null)
                 {
-                    text.AppendLine().AppendLine(database.Notes);
+                    text.AppendLine().AppendLine(test.Notes);
                 }
 
-                text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"The example test, {database.ExampleTest}, which ran against it with:").AppendLine(database.ExampleCommand)
-                    .AppendLine().AppendLine(database.Example);
+                text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"The example test, {test.Path}, which ran against it with:").AppendLine(test.Command)
+                    .AppendLine().AppendLine(test.Content);
             }
             else if (setup.Example is not null)
             {

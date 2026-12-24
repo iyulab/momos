@@ -11,6 +11,7 @@ public sealed class DatabaseToolsTests
 
     private readonly ToolCallTraceSink _trace = new();
     private readonly List<string> _ran = [];
+    private RunOutputLedger _outputs = null!;
     private string? _test = "var connection = \"Host=postgres\";";
     private Func<string, ExecutionCommandResult> _shell = _ => new(true, "stored 1", null, 1);
 
@@ -44,23 +45,30 @@ public sealed class DatabaseToolsTests
             await services.StartService("postgres", TestContext.Current.CancellationToken);
         }
 
-        return new DatabaseTools(runtime, session, new SourceExcerpts(runtime, session), services, _trace);
+        return new DatabaseTools(runtime, session, new SourceExcerpts(runtime, session), services, _trace, _outputs = new RunOutputLedger(runtime, session));
     }
 
-    private static Task<string> Record(DatabaseTools tools, string example = Run) =>
-        tools.RecordDatabase(Reset, "tests/OnDatabase.cs", example, "An order needs a customer.", TestContext.Current.CancellationToken);
+    private static Task<string> Record(DatabaseTools tools) =>
+        tools.RecordDatabase(Reset, "Host=postgres;Database=shop", TestContext.Current.CancellationToken);
+
+    private static Task<string> RecordTest(DatabaseTools tools, string command = Run) =>
+        tools.RecordDatabaseTest("tests/OnDatabase.cs", command, "An order needs a customer.", TestContext.Current.CancellationToken);
 
     [Fact]
-    public async Task ADatabase_IsTakenOnceItWasRebuiltAndTheTestRan()
+    public async Task ADatabase_IsTakenOnceItWasRebuilt_AndItsTestOnceItRan()
     {
         var tools = await ToolsAsync();
 
+        await Record(tools);
+        Assert.Equal(new PreparedDatabase(Reset, "Host=postgres;Database=shop", null), tools.Prepared);
+        Assert.False(tools.IsSettled);
         // What the test printed goes back: a runner that found no test succeeds too.
-        Assert.Contains("stored 1", await Record(tools));
+        Assert.Contains("stored 1", await RecordTest(tools));
 
         Assert.Equal([Reset, Reset, Run], _ran);
-        Assert.Equal(new PreparedDatabase(Reset, "tests/OnDatabase.cs", _test!, Run, "An order needs a customer."), tools.Prepared);
-        Assert.True(Assert.Single(_trace.Calls).Success);
+        Assert.Equal(new DatabaseTest("tests/OnDatabase.cs", _test!, Run, "An order needs a customer."), tools.Prepared!.Test);
+        Assert.True(tools.IsSettled);
+        Assert.DoesNotContain(_trace.Calls, c => !c.Success || c.Summary.Contains("Host=", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -73,8 +81,23 @@ public sealed class DatabaseToolsTests
 
         Assert.StartsWith("Rejected: resetCommand, run a second time, failed.", answer, StringComparison.Ordinal);
         Assert.Contains("already exists", answer);
-        Assert.False(tools.IsSettled);
-        Assert.False(Assert.Single(_trace.Calls).Success);
+        Assert.Null(tools.Prepared);
+        Assert.Equal([true, false], _trace.Calls.Select(c => c.Success));
+    }
+
+    [Fact]
+    public async Task ATestThatFails_DoesNotCostTheDatabase()
+    {
+        var tools = await ToolsAsync();
+        await Record(tools);
+        _shell = _ => new(false, "500 Internal Server Error", "exit code 1", 1);
+
+        Assert.Contains("500 Internal Server Error", await RecordTest(tools));
+        tools.GiveUpDatabase("The sign-in service is missing.");
+
+        Assert.NotNull(tools.Prepared);
+        Assert.Null(tools.Prepared.Test);
+        Assert.True(tools.IsSettled);
     }
 
     [Fact]
@@ -82,35 +105,44 @@ public sealed class DatabaseToolsTests
     {
         _test = "UseInMemoryDatabase()";
         var tools = await ToolsAsync();
+        await Record(tools);
+        _ran.Clear();
 
-        Assert.Contains("postgres", await Record(tools));
+        Assert.Contains("postgres", await RecordTest(tools));
         Assert.Empty(_ran);
 
-        await Record(tools, "DB='Host=postgres' " + Run);
-        Assert.NotNull(tools.Prepared);
+        await RecordTest(tools, "DB='Host=postgres' " + Run);
+        Assert.NotNull(tools.Prepared!.Test);
     }
 
     [Fact]
-    public async Task WithoutARunningServiceOrATest_NothingIsTaken()
+    public async Task WhatIsMissing_IsSaid_AndNothingIsRun()
     {
         Assert.Contains("StartService", await Record(await ToolsAsync(started: false)));
-        _test = null;
-        Assert.Contains("no file", await Record(await ToolsAsync()));
-
+        var tools = await ToolsAsync();
+        Assert.Contains("RecordDatabase first", await RecordTest(tools));
+        Assert.Contains("Rejected", tools.GiveUpDatabase(" "));
         Assert.Empty(_ran);
+
+        await Record(tools);
+        _test = null;
+        Assert.Contains("no file", await RecordTest(tools));
+        Assert.Equal([Reset, Reset], _ran);
     }
 
     [Fact]
-    public async Task ThatThereIsNone_NeedsAReason_AndDoesNotReplaceOneThatWorks()
+    public async Task ATesterWhoOnlyReads_IsStoppedReading()
     {
         var tools = await ToolsAsync();
-        Assert.Contains("Rejected", tools.NoDatabase(" "));
-        Assert.False(tools.IsSettled);
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Null(tools.RefuseCommand(CommandKind.Reads));
+            _outputs.AddCommand("cat", ["a.cs"], "x", null);
+        }
+
+        Assert.Contains("program that creates the database", tools.RefuseCommand(CommandKind.Reads));
+        Assert.Null(tools.RefuseCommand(CommandKind.Writes));
         await Record(tools);
-
-        Assert.Contains("Rejected", tools.NoDatabase("changed my mind"));
-
-        Assert.NotNull(tools.Prepared);
-        Assert.Null(tools.Without);
+        Assert.Contains("Write the test", tools.RefuseCommand(CommandKind.Reads));
     }
 }

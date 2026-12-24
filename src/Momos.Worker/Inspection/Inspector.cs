@@ -61,12 +61,15 @@ public sealed class Inspector(
         PreparedDatabase? database = null;
         if (services is not null && !string.IsNullOrEmpty(project.RepositoryUrl))
         {
-            var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls);
+            var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
+            record.RefuseCommand = tools.RefuseCommand;
             await RunAsync("database", [.. tools.All(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup()),
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 4,
                 missing: () => tools.IsSettled ? null : InspectionPrompts.DatabaseWrapUp);
+            record.RefuseCommand = null;
             database = tools.Prepared;
-            logger.LogInformation("Database for the testers: {Result}", database is null ? $"none; {tools.Without ?? "no reason given"}" : database.ExampleTest);
+            logger.LogInformation(
+                "Database for the testers: {Database}, test {Test}; {Reason}", database is null ? "none" : "ready", database?.Test?.Path ?? "none", tools.Without ?? "not given up");
         }
 
         IReadOnlyList<InspectionArea> areas = survey.Areas.Count > 0

@@ -74,7 +74,7 @@ public sealed class InspectorTests
     private FakeChatClient _storedData = Pass();
 
     /// <summary>The pass that sets up the project's database, which there is when there are services.</summary>
-    private FakeChatClient _database = Pass(Call("NoDatabase", new() { ["reason"] = "It keeps no data." }));
+    private FakeChatClient _database = Pass(Call("GiveUpDatabase", new() { ["reason"] = "It keeps no data." }));
 
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
@@ -216,7 +216,7 @@ public sealed class InspectorTests
     {
         _services = new Database();
         var survey = Pass(Setup("dotnet test"), Area("ordering"));
-        _database = Pass(Call("StartService", new() { ["service"] = "postgres" }), Call("NoDatabase", new() { ["reason"] = "No schema in the repository." }));
+        _database = Pass(Call("StartService", new() { ["service"] = "postgres" }), Call("GiveUpDatabase", new() { ["reason"] = "No schema in the repository." }));
         var area = Pass(Suspect("empty order"));
         var check = Pass(Try(), Drop());
 
@@ -238,19 +238,22 @@ public sealed class InspectorTests
         _services = new Database();
         var respond = _runtime.Respond!;
         _runtime.Respond = c => c.Name == "sh" ? new ExecutionCommandResult(true, "stored 1", null, 1) : respond(c);
-        _database = Pass(Call("StartService", new() { ["service"] = "postgres" }), Call("RecordDatabase", new()
-        {
-            ["resetCommand"] = "dotnet run --project /tmp/reset",
-            ["exampleTest"] = "tests/OrderOnDatabase.cs",
-            ["exampleCommand"] = "DB=Host=postgres dotnet test --filter OrderOnDatabase",
-            ["notes"] = "An order needs a customer.",
-        }));
+        _database = Pass(
+            Call("StartService", new() { ["service"] = "postgres" }),
+            Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }),
+            Call("RecordDatabaseTest", new()
+            {
+                ["test"] = "tests/OrderOnDatabase.cs",
+                ["command"] = "DB=Host=postgres dotnet test --filter OrderOnDatabase",
+                ["notes"] = "An order needs a customer.",
+            }));
         var check = Pass(Try(), Drop());
 
         await InspectAsync(null, Pass(Setup("dotnet build"), Area("ordering")), Pass(Suspect("empty order")), check);
 
         var prompt = Prompt(check);
         Assert.Contains("dotnet run --project /tmp/reset", prompt);
+        Assert.Contains("Host=postgres;Database=shop", prompt);
         Assert.Contains("DB=Host=postgres dotnet test --filter OrderOnDatabase", prompt);
         Assert.Contains("An order needs a customer.", prompt);
         Assert.Contains("run the reset command first", prompt);
@@ -260,7 +263,7 @@ public sealed class InspectorTests
     }
 
     [Fact]
-    public async Task APassThatLeavesNoDatabaseAndNoReason_IsAskedOnce()
+    public async Task APassThatLeavesGiveUpDatabaseAndNoReason_IsAskedOnce()
     {
         _services = new Database();
         _database = Pass();
