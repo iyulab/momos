@@ -32,8 +32,6 @@ public class CodeBeakerExecutionRuntimeProviderTests
         Assert.Equal("fake-session-id", handle.SessionId);
         Assert.Equal("python", sessionManager.LastCreatedConfig!.Language);
         Assert.Equal(CodeBeakerExecutionRuntimeProvider.DefaultMemoryLimitMB, sessionManager.LastCreatedConfig.MemoryLimitMB);
-        Assert.True(sessionManager.LastCreatedConfig.Security.EnableSandbox);
-        Assert.True(sessionManager.LastCreatedConfig.Security.SandboxRestrictFilesystem);
         Assert.False(sessionManager.LastCreatedConfig.Security.SandboxDisableNetwork);
     }
 
@@ -170,6 +168,24 @@ public class CodeBeakerExecutionRuntimeProviderTests
         Assert.Equal(success, result.Success);
         Assert.Equal(stdout, result.Output);
         Assert.Equal(error, result.Error);
+    }
+
+    [Fact]
+    public async Task UploadAsync_PutsTheFileAtItsPath_AndSaysWhyItCouldNot()
+    {
+        var sessionManager = new FakeSessionManager();
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var session = new ExecutionSessionHandle("session-1");
+
+        await provider.UploadAsync(session, "/tmp/a.bundle", new MemoryStream([1, 2, 3]), TestContext.Current.CancellationToken);
+        var (destination, files) = sessionManager.LastImported!.Value;
+        Assert.Equal("/tmp", destination);
+        Assert.Equal([1, 2, 3], Assert.Single(files, f => f.Key == "a.bundle").Value);
+
+        sessionManager.NextResult = CommandResult.Fail("no space left");
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => provider.UploadAsync(session, "/tmp/a.bundle", new MemoryStream(), TestContext.Current.CancellationToken));
+        Assert.Contains("no space left", failure.Message);
     }
 
     [Fact]

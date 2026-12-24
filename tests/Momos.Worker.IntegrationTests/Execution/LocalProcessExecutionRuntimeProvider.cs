@@ -11,10 +11,12 @@ namespace Momos.Worker.IntegrationTests.Execution;
 /// machine's global and system configuration and given a fixed identity, so a run behaves the same
 /// on a developer machine and on a CI runner that has no git configuration at all. Output is
 /// returned exactly as the process wrote it: nothing is trimmed, so NUL-separated listings survive.
+/// An uploaded file is kept beside the session's directory, and a command that names its path gets that file.
 /// </summary>
-internal sealed class LocalProcessExecutionRuntimeProvider : IExecutionRuntimeProvider, IDisposable
+internal sealed class LocalProcessExecutionRuntimeProvider : IExecutionRuntimeProvider, ISessionFileUpload, IDisposable
 {
     private readonly ConcurrentDictionary<string, string> _sessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string SessionId, string Path), string> _uploads = new();
 
     public Task<ExecutionSessionHandle> CreateSessionAsync(ExecutionSessionRequest request, CancellationToken cancellationToken = default)
     {
@@ -31,7 +33,16 @@ internal sealed class LocalProcessExecutionRuntimeProvider : IExecutionRuntimePr
             throw new InvalidOperationException($"Unknown session {session.SessionId}.");
         }
 
+        command = command with { Args = [.. command.Args.Select(arg => _uploads.GetValueOrDefault((session.SessionId, arg), arg))] };
         return RunAsync(command.WorkingDirectory is null ? directory : Path.Combine(directory, command.WorkingDirectory), command, cancellationToken);
+    }
+
+    public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default)
+    {
+        var local = Path.GetTempFileName();
+        _uploads[(session.SessionId, path)] = local;
+        await using var file = File.Create(local);
+        await content.CopyToAsync(file, cancellationToken);
     }
 
     public Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default)
@@ -52,6 +63,10 @@ internal sealed class LocalProcessExecutionRuntimeProvider : IExecutionRuntimePr
         }
 
         _sessions.Clear();
+        foreach (var file in _uploads.Values)
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>Runs one command in <paramref name="workingDirectory"/> under the same isolated git

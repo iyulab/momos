@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Models;
@@ -18,17 +19,16 @@ namespace Momos.Worker.Execution;
 /// </summary>
 public sealed class CodeBeakerExecutionRuntimeProvider(
     ISessionManager sessionManager,
-    ILogger<CodeBeakerExecutionRuntimeProvider> logger) : IExecutionRuntimeProvider
+    ILogger<CodeBeakerExecutionRuntimeProvider> logger) : IExecutionRuntimeProvider, ISessionFileUpload
 {
     /// <summary>
-    /// Default posture: sandbox on, filesystem restricted to the session workspace,
-    /// network left enabled (checking out the target repo and installing its
-    /// dependencies both need it).
+    /// The network stays on: installing the target repository's dependencies needs it. File paths are
+    /// not held to the workspace: the container is the boundary, and the repository's bundle is put
+    /// beside the workspace, not in it.
     /// </summary>
     public static SecurityConfig DefaultSecurityConfig => new()
     {
-        EnableSandbox = true,
-        SandboxRestrictFilesystem = true,
+        SandboxRestrictFilesystem = false,
         SandboxDisableNetwork = false,
     };
 
@@ -104,6 +104,25 @@ public sealed class CodeBeakerExecutionRuntimeProvider(
         var output = result.Result as ShellCommandOutput;
         var error = string.IsNullOrEmpty(output?.Stderr) ? result.Error : output.Stderr;
         return new ExecutionCommandResult(result.Success, output?.Stdout, error, result.DurationMs);
+    }
+
+    public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default)
+    {
+        // Through a file: the archive's length is asked for before it is sent, and a repository need not fit in memory.
+        await using var archive = new FileStream(
+            Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 80 * 1024, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+        var slash = path.LastIndexOf('/');
+        await using (var tar = new TarWriter(archive, leaveOpen: true))
+        {
+            await tar.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, path[(slash + 1)..]) { DataStream = content }, cancellationToken);
+        }
+
+        archive.Position = 0;
+        var result = await sessionManager.ImportArchiveAsync(session.SessionId, archive, slash > 0 ? path[..slash] : "/", cancellationToken);
+        if (!result.Success)
+        {
+            throw new InvalidOperationException($"Failed to write {path} in the sandbox: {result.Error}");
+        }
     }
 
     public Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default) =>

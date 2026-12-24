@@ -4,8 +4,8 @@ using Microsoft.Extensions.Logging;
 namespace Momos.Worker.Execution;
 
 /// <summary>
-/// Fetches the repository on the Worker's machine and hands it to the sandbox as one git bundle, for a
-/// sandbox that cannot reach the repository's host. The repository credential never enters the sandbox.
+/// Fetches the repository on the Worker's machine and hands it to the sandbox as one git bundle: the
+/// sandbox need not reach the repository's host, and the repository credential never enters it.
 /// </summary>
 /// <remarks>
 /// The Worker only fetches: the clone is bare, so nothing of the repository is written out as files and
@@ -46,7 +46,7 @@ public sealed class BundleCheckout(
         try
         {
             var (fetched, _, fetchError) = await RunGitAsync(
-                scratch, GitCloneCommand.CreateBare(repositoryUrl, credential, "repository.git"), cancellationToken);
+                scratch, GitCloneCommand.Create(repositoryUrl, credential, "repository.git"), cancellationToken);
             if (!fetched)
             {
                 throw GitCloneCommand.Failure(repositoryUrl, fetchError, credential);

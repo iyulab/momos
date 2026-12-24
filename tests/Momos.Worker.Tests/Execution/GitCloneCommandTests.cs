@@ -10,23 +10,23 @@ public sealed class GitCloneCommandTests
     [Fact]
     public void Create_WithoutACredential_IsAPlainCloneWithNoEnvironment()
     {
-        var command = GitCloneCommand.Create("https://github.com/acme/repo.git", null);
+        var command = GitCloneCommand.Create("https://github.com/acme/repo.git", null, "repository.git");
 
         Assert.Equal("git", command.Name);
-        Assert.Equal(["clone", "--", "https://github.com/acme/repo.git", "."], command.Args);
+        Assert.Equal(["clone", "--quiet", "--bare", "--", "https://github.com/acme/repo.git", "repository.git"], command.Args);
         Assert.Null(command.Environment);
     }
 
     [Fact]
     public void Create_WithACredential_PassesItOnlyThroughThisCommandsEnvironment()
     {
-        var command = GitCloneCommand.Create("https://github.com/acme/repo.git", Credential);
+        var command = GitCloneCommand.Create("https://github.com/acme/repo.git", Credential, "repository.git");
 
         // The helpers the image configures are cleared before ours is added; the URL itself
-        // carries no credential, so the checkout's remote is exactly what was registered.
+        // carries no credential, so the clone's remote is exactly what was registered.
         Assert.Equal(["-c", "credential.helper=", "-c"], command.Args.Take(3));
         Assert.StartsWith("credential.helper=!", command.Args[3]);
-        Assert.Equal(["clone", "--", "https://github.com/acme/repo.git", "."], command.Args.Skip(4));
+        Assert.Equal(["clone", "--quiet", "--bare", "--", "https://github.com/acme/repo.git", "repository.git"], command.Args.Skip(4));
         Assert.DoesNotContain(command.Args, arg => arg.Contains("s3cret-token"));
         Assert.Equal("github.com", command.Environment![GitCloneCommand.HostVariable]);
         Assert.Equal("x-access-token", command.Environment[GitCloneCommand.UsernameVariable]);
@@ -36,7 +36,7 @@ public sealed class GitCloneCommandTests
     [Fact]
     public void ToString_NamesTheEnvironmentVariables_ButNeverTheirValues()
     {
-        var command = GitCloneCommand.Create("https://github.com/acme/repo.git", Credential);
+        var command = GitCloneCommand.Create("https://github.com/acme/repo.git", Credential, "repository.git");
 
         var text = command.ToString();
 
@@ -116,7 +116,7 @@ public sealed class GitCloneCommandTests
 
     private static async Task<(int ExitCode, string Output)> FillAsync(string request, GitCredential? credential = null)
     {
-        var clone = GitCloneCommand.Create("https://github.com/acme/repo.git", credential ?? Credential);
+        var clone = GitCloneCommand.Create("https://github.com/acme/repo.git", credential ?? Credential, "repository.git");
         var start = new ProcessStartInfo("git")
         {
             RedirectStandardInput = true,

@@ -55,7 +55,7 @@ public class ServiceCollectionExtensionsTests
         await using var provider = Build([]);
 
         Assert.IsType<CodeBeakerExecutionRuntimeProvider>(provider.GetRequiredService<IExecutionRuntimeProvider>());
-        Assert.IsType<SandboxCloneCheckout>(provider.GetRequiredService<IRepositoryCheckout>());
+        Assert.IsType<BundleCheckout>(provider.GetRequiredService<IRepositoryCheckout>());
     }
 
     [Fact]

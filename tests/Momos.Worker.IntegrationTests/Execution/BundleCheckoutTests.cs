@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Momos.Worker.Execution;
 
 namespace Momos.Worker.IntegrationTests.Execution;
@@ -12,13 +12,10 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         public Task<GitCredential?> GetAsync(string repositoryUrl, CancellationToken cancellationToken = default) => Task.FromResult(credential);
     }
 
-    /// <summary>Local processes, with the bundle's path kept to a file of this test's own.</summary>
-    private sealed class Sandbox(LocalProcessExecutionRuntimeProvider inner, string directory) : IExecutionRuntimeProvider, ISessionFileUpload
+    /// <summary>What the session was told to run.</summary>
+    private sealed class Sandbox(LocalProcessExecutionRuntimeProvider inner) : IExecutionRuntimeProvider
     {
         public List<ExecutionCommand> Commands { get; } = [];
-        private string _uploadedTo = "";
-
-        private string Local => Path.Combine(directory, "uploaded.bundle");
 
         public Task<ExecutionSessionHandle> CreateSessionAsync(ExecutionSessionRequest request, CancellationToken cancellationToken = default) =>
             inner.CreateSessionAsync(request, cancellationToken);
@@ -26,20 +23,24 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         public Task<ExecutionCommandResult> ExecuteAsync(ExecutionSessionHandle session, ExecutionCommand command, CancellationToken cancellationToken = default)
         {
             Commands.Add(command);
-            return inner.ExecuteAsync(session, command with { Args = [.. command.Args.Select(a => a == _uploadedTo ? Local : a)] }, cancellationToken);
+            return inner.ExecuteAsync(session, command, cancellationToken);
         }
 
         public Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default) =>
             inner.CloseSessionAsync(session, cancellationToken);
-
-        public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default)
-        {
-            _uploadedTo = path;
-            await using var file = File.Create(Local);
-            await content.CopyToAsync(file, cancellationToken);
-        }
     }
 
+    private sealed class RecordingLogger : ILogger<BundleCheckout>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
+    }
+
+    private readonly RecordingLogger _log = new();
     private readonly string _directory = Directory.CreateTempSubdirectory("momos-bundle-").FullName;
     private readonly LocalProcessExecutionRuntimeProvider _processes = new();
     private Sandbox _sandbox = null!;
@@ -49,7 +50,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _sandbox = new Sandbox(_processes, _directory);
+        _sandbox = new Sandbox(_processes);
         _session = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"));
         Directory.CreateDirectory(Repository);
         await SourceGit("init", "-q", "-b", "main");
@@ -88,7 +89,7 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
         (await _processes.ExecuteAsync(_session, new ExecutionCommand("git", args))).Output!.Trim();
 
     private BundleCheckout Checkout(string allowedProtocols = "file", GitCredential? credential = null) =>
-        new(_sandbox, _sandbox, new Credentials(credential), NullLogger<BundleCheckout>.Instance) { AllowedProtocols = allowedProtocols };
+        new(_sandbox, _processes, new Credentials(credential), _log) { AllowedProtocols = allowedProtocols };
 
     [Fact]
     public async Task TheCheckout_IsWhatACloneWouldLeave()
@@ -142,6 +143,8 @@ public sealed class BundleCheckoutTests : IAsyncLifetime
 
         Assert.All(_sandbox.Commands, c => Assert.Null(c.Environment));
         Assert.DoesNotContain(_sandbox.Commands, c => c.Args.Any(a => a.Contains("s3cret", StringComparison.Ordinal)));
+        Assert.Contains(_log.Messages, m => m.Contains("with the Worker's credential for example.com", StringComparison.Ordinal));
+        Assert.DoesNotContain(_log.Messages, m => m.Contains("s3cret", StringComparison.Ordinal));
     }
 
     [Fact]

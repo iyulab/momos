@@ -1,16 +1,14 @@
 namespace Momos.Worker.Execution;
 
 /// <summary>
-/// The command that checks a repository out into a session's workspace.
+/// The command that fetches a repository into a bare clone on the Worker's machine.
 /// </summary>
 /// <remarks>
-/// With a credential, git inside the sandbox gets it from a credential helper that reads two
-/// environment variables set on this one command only. Nothing is written to the checkout's
-/// configuration (<c>-c</c> lasts for this invocation), the remote URL stays as given, and
-/// the variables are gone when the clone exits — before any of the repository's own code
-/// runs in the session. The helper answers only for the credential's host over HTTPS, so a
-/// redirect to another host is never handed the credential. Any helper the sandbox image
-/// configures is cleared first so only this one answers.
+/// With a credential, git gets it from a credential helper that reads environment variables set on
+/// this one command only. Nothing is written to the clone's configuration (<c>-c</c> lasts for this
+/// invocation) and the remote URL stays as given. The helper answers only for the credential's host
+/// over HTTPS, so a redirect to another host is never handed the credential. Any other helper is
+/// cleared first so only this one answers.
 /// </remarks>
 public static class GitCloneCommand
 {
@@ -65,18 +63,13 @@ public static class GitCloneCommand
             FailureCauses.OfClone(gitError, credential));
     }
 
-    public static ExecutionCommand Create(string repositoryUrl, GitCredential? credential) =>
-        Create(credential, ["clone", "--", repositoryUrl, "."]);
-
-    /// <summary>A clone without a working tree, into <paramref name="directory"/>.</summary>
-    internal static ExecutionCommand CreateBare(string repositoryUrl, GitCredential? credential, string directory) =>
-        Create(credential, ["clone", "--quiet", "--bare", "--", repositoryUrl, directory]);
-
     // "--" in the clone pins the following token as a positional argument so a RepositoryUrl value
     // that happens to start with "-" (e.g. "--upload-pack=...") cannot be smuggled in as
     // a git flag.
-    private static ExecutionCommand Create(GitCredential? credential, string[] clone) =>
-        credential is null
+    public static ExecutionCommand Create(string repositoryUrl, GitCredential? credential, string directory)
+    {
+        string[] clone = ["clone", "--quiet", "--bare", "--", repositoryUrl, directory];
+        return credential is null
             ? new ExecutionCommand("git", clone)
             : new ExecutionCommand(
                 "git",
@@ -87,4 +80,5 @@ public static class GitCloneCommand
                     [UsernameVariable] = credential.Username,
                     [PasswordVariable] = credential.Password,
                 });
+    }
 }

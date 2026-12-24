@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Models;
@@ -26,6 +27,25 @@ public sealed class FakeSessionManager : ISessionManager
         string sessionId, Command command, CancellationToken cancellationToken = default)
     {
         LastExecuted = (sessionId, command);
+        return Task.FromResult(NextResult);
+    }
+
+    /// <summary>Where the last archive went, and what was in it.</summary>
+    public (string Destination, Dictionary<string, byte[]> Files)? LastImported { get; private set; }
+
+    public Task<CommandResult> ImportArchiveAsync(
+        string sessionId, Stream archive, string destination = "/workspace", CancellationToken cancellationToken = default)
+    {
+        var files = new Dictionary<string, byte[]>();
+        using var tar = new TarReader(archive, leaveOpen: true);
+        while (tar.GetNextEntry() is { } entry)
+        {
+            using var content = new MemoryStream();
+            entry.DataStream?.CopyTo(content);
+            files[entry.Name] = content.ToArray();
+        }
+
+        LastImported = (destination, files);
         return Task.FromResult(NextResult);
     }
 

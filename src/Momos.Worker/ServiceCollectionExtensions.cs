@@ -161,10 +161,11 @@ public static partial class ServiceCollectionExtensions
         return services;
     }
 
-    // Where a session's sandbox is opened, and with it how a repository gets there: an enclave's preset
-    // need not let it reach the repository's host, so the Worker fetches the repository and uploads it.
+    // Where a session's sandbox is opened. A repository gets there the same way everywhere: the Worker
+    // fetches it and uploads it, so no sandbox needs to reach the repository's host or is given a credential.
     private static void AddExecutionSandbox(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddSingleton<IRepositoryCheckout, BundleCheckout>();
         services
             .AddOptions<EnclaveOptions>()
             .Bind(configuration.GetSection(EnclaveOptions.SectionName))
@@ -176,13 +177,13 @@ public static partial class ServiceCollectionExtensions
         var enclave = configuration.GetSection(EnclaveOptions.SectionName).Get<EnclaveOptions>() ?? new EnclaveOptions();
         if (!enclave.IsEnabled)
         {
-            services.AddSingleton<IExecutionRuntimeProvider, CodeBeakerExecutionRuntimeProvider>();
+            services.AddSingleton<CodeBeakerExecutionRuntimeProvider>();
+            services.AddSingleton<IExecutionRuntimeProvider>(sp => sp.GetRequiredService<CodeBeakerExecutionRuntimeProvider>());
+            services.AddSingleton<ISessionFileUpload>(sp => sp.GetRequiredService<CodeBeakerExecutionRuntimeProvider>());
             if (configuration.GetSection($"{DockerSection}:{nameof(DockerRuntimeOptions.Services)}").GetChildren().Any())
             {
                 services.AddSingleton<ISessionServices, CodeBeakerSessionServices>();
             }
-
-            services.AddSingleton<IRepositoryCheckout, SandboxCloneCheckout>();
 
             // A Worker that was killed leaves its sandbox behind; nothing else would ever remove it.
             services.AddHostedService(sp => new DockerCleanupService(
@@ -205,7 +206,6 @@ public static partial class ServiceCollectionExtensions
         services.AddSingleton<EnclaveExecutionRuntimeProvider>();
         services.AddSingleton<IExecutionRuntimeProvider>(sp => sp.GetRequiredService<EnclaveExecutionRuntimeProvider>());
         services.AddSingleton<ISessionFileUpload>(sp => sp.GetRequiredService<EnclaveExecutionRuntimeProvider>());
-        services.AddSingleton<IRepositoryCheckout, BundleCheckout>();
     }
 
     /// <summary>

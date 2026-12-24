@@ -17,7 +17,7 @@ namespace Momos.Worker.Tests.Execution;
 public sealed class PullExecutionBackgroundServiceTests
 {
     /// <summary>Captures each formatted log message so a test can assert on what did (or did not) reach the log.</summary>
-    private sealed class RecordingLogger : ILogger<PullExecutionBackgroundService>, ILogger<SandboxCloneCheckout>
+    private sealed class RecordingLogger : ILogger<PullExecutionBackgroundService>
     {
         public List<(LogLevel Level, string Message)> Messages { get; } = [];
 
@@ -27,10 +27,6 @@ public sealed class PullExecutionBackgroundServiceTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Messages.Add((logLevel, formatter(state, exception)));
     }
-
-    private static SandboxCloneCheckout CloneWith(
-        IExecutionRuntimeProvider runtime, IGitCredentialSource credentials, ILogger<SandboxCloneCheckout>? logger = null) =>
-        new(runtime, credentials, logger ?? NullLogger<SandboxCloneCheckout>.Instance);
 
     private static (IInspector Inspector, FakeExecutionRuntimeProvider ExecutionProvider) BuildInspector(string reply) =>
         BuildInspector(new FakeChatClientProvider(reply));
@@ -71,7 +67,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20), HeartbeatInterval = heartbeatInterval }),
@@ -152,7 +148,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -184,7 +180,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -216,7 +212,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -249,7 +245,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -269,13 +265,14 @@ public sealed class PullExecutionBackgroundServiceTests
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/repo.git");
         var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
+        var checkout = new FakeRepositoryCheckout();
         var service = new PullExecutionBackgroundService(
             hostClient,
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            checkout,
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -285,64 +282,25 @@ public sealed class PullExecutionBackgroundServiceTests
         await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
         await service.StopAsync(CancellationToken.None);
 
-        var (_, command) = executionProvider.ExecutedCommands[0];
-        Assert.Equal("git", command.Name);
-        Assert.Equal(["clone", "--", "https://example.invalid/acme/repo.git", "."], command.Args);
+        Assert.Equal([("https://example.invalid/acme/repo.git", null)], checkout.Requested);
         Assert.Single(hostClient.SubmittedReports);
     }
 
     [Fact]
-    public async Task ExecuteAsync_WithAHostCredentialForTheRepository_ClonesWithItWithoutLoggingIt()
-    {
-        var hostClient = new FakeHostApiClient(
-            [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
-            repositoryUrl: "https://github.com/acme/private.git");
-        var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
-        var credentials = new FakeGitCredentialSource(new GitCredential("github.com", "worker", "s3cret-token"));
-        var logger = new RecordingLogger();
-        var service = new PullExecutionBackgroundService(
-            hostClient,
-            inspector,
-            executionProvider,
-            DeterministicAnalyzer(executionProvider),
-            new FakeStaticQualityExam(),
-            CloneWith(executionProvider, credentials, logger),
-            new FakeWebRuntimeProvider(),
-            new FakeWorkerSelfUpdater(),
-            Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
-            logger);
-
-        await service.StartAsync(CancellationToken.None);
-        await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
-        await service.StopAsync(CancellationToken.None);
-
-        Assert.Equal(["https://github.com/acme/private.git"], credentials.RequestedUrls);
-        var clone = executionProvider.ExecutedCommands[0].Command;
-        Assert.Equal(GitCloneCommand.Create("https://github.com/acme/private.git", credentials.Credential).Args, clone.Args);
-        Assert.Equal("s3cret-token", clone.Environment![GitCloneCommand.PasswordVariable]);
-
-        // The credential rides on the clone alone — nothing the agent or the extractor runs
-        // afterwards in the same session sees it.
-        Assert.All(executionProvider.ExecutedCommands.Skip(1), executed => Assert.Null(executed.Command.Environment));
-        Assert.Contains(logger.Messages, m => m.Message.Contains("with the Worker's credential for github.com"));
-        Assert.DoesNotContain(logger.Messages, m => m.Message.Contains("s3cret-token"));
-        Assert.Single(hostClient.SubmittedReports);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_WithRepositoryUrlAndCommitRef_ChecksOutTheCommitAfterCloning()
+    public async Task ExecuteAsync_WithRepositoryUrlAndCommitRef_ChecksOutThatCommit()
     {
         var hostClient = new FakeHostApiClient(
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, "abc123def^", DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/repo.git");
         var (inspector, executionProvider) = BuildInspector("looked around, nothing conclusive");
+        var checkout = new FakeRepositoryCheckout();
         var service = new PullExecutionBackgroundService(
             hostClient,
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            checkout,
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -352,43 +310,8 @@ public sealed class PullExecutionBackgroundServiceTests
         await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
         await service.StopAsync(CancellationToken.None);
 
-        var clone = executionProvider.ExecutedCommands[0].Command;
-        Assert.Equal(["clone", "--", "https://example.invalid/acme/repo.git", "."], clone.Args);
-        var checkout = executionProvider.ExecutedCommands[1].Command;
-        Assert.Equal("git", checkout.Name);
-        Assert.Equal(["checkout", "--detach", "abc123def^"], checkout.Args);
+        Assert.Equal([("https://example.invalid/acme/repo.git", "abc123def^")], checkout.Requested);
         Assert.Single(hostClient.SubmittedReports);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_WithCommitRefStartingWithDash_SubmitsFailureWithoutExecutingCheckout()
-    {
-        var hostClient = new FakeHostApiClient(
-            [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, "--upload-pack=evil", DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
-            repositoryUrl: "https://example.invalid/acme/repo.git");
-        var (inspector, executionProvider) = BuildInspector("unused");
-        var service = new PullExecutionBackgroundService(
-            hostClient,
-            inspector,
-            executionProvider,
-            DeterministicAnalyzer(executionProvider),
-            new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
-            new FakeWebRuntimeProvider(),
-            new FakeWorkerSelfUpdater(),
-            Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
-            NullLogger<PullExecutionBackgroundService>.Instance);
-
-        await service.StartAsync(CancellationToken.None);
-        await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
-        await service.StopAsync(CancellationToken.None);
-
-        // Only the clone ran — the malformed ref was rejected before git ever saw it.
-        Assert.Single(executionProvider.ExecutedCommands);
-        Assert.Empty(hostClient.SubmittedReports);
-        var failure = Assert.Single(hostClient.SubmittedFailures);
-        Assert.Contains("Invalid commit ref", failure.Reason);
-        Assert.Equal(FailureCause.TargetRepository, failure.Cause);
     }
 
     [Fact]
@@ -403,7 +326,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -430,7 +353,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -452,14 +375,13 @@ public sealed class PullExecutionBackgroundServiceTests
             [new ClaimedInspectionRequest(Guid.NewGuid(), Guid.NewGuid(), null, null, DateTimeOffset.UtcNow, InspectionRequestStatus.Running, null)],
             repositoryUrl: "https://example.invalid/acme/private-repo.git");
         var (inspector, executionProvider) = BuildInspector("unused");
-        executionProvider.NextResult = new ExecutionCommandResult(false, null, "Authentication failed", 50);
         var service = new PullExecutionBackgroundService(
             hostClient,
             inspector,
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout { Failure = GitCloneCommand.Failure("https://example.invalid/acme/private-repo.git", "Authentication failed", null) },
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -522,7 +444,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -567,7 +489,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -606,7 +528,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -644,7 +566,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -670,7 +592,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(5), ConsecutiveFailureLogThreshold = 3 }),
@@ -710,7 +632,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -736,7 +658,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             selfUpdater,
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -769,7 +691,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             selfUpdater,
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
@@ -804,7 +726,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(throwsForFirstNCalls: 5),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(5), ConsecutiveFailureLogThreshold = 3 }),
@@ -842,14 +764,13 @@ public sealed class PullExecutionBackgroundServiceTests
             ["rev-parse", "HEAD"] => new(true, "abc123\n", null, 1),
             ["ls-files", ..] => new(true, "src/Lib/Lib.csproj\0", null, 1),
             ["show", "HEAD:src/Lib/Lib.csproj"] => new(true, """<Project Sdk="Microsoft.NET.Sdk" />""", null, 1),
-            ["clone", ..] => new(true, "", null, 1),
             ["rev-list", "--count", ..] => new(true, "0\n", null, 1),
             ["log", ..] => new(true, "", null, 1),
             _ => new(false, null, $"unexpected command: {string.Join(' ', command.Args)}", 1),
         };
         var service = new PullExecutionBackgroundService(
             hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider), new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
+            new FakeRepositoryCheckout(), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -882,7 +803,7 @@ public sealed class PullExecutionBackgroundServiceTests
             : new(true, "", null, 1);
         var service = new PullExecutionBackgroundService(
             hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider), new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
+            new FakeRepositoryCheckout(), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -915,7 +836,7 @@ public sealed class PullExecutionBackgroundServiceTests
         executionProvider.Respond = command => new(true, command.Args is ["rev-parse", ..] ? "abc123\n" : "", null, 1);
         var service = new PullExecutionBackgroundService(
             hostClient, inspector, executionProvider, DeterministicAnalyzer(executionProvider), new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()), new FakeWebRuntimeProvider(),
+            new FakeRepositoryCheckout(), new FakeWebRuntimeProvider(),
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),
             NullLogger<PullExecutionBackgroundService>.Instance);
@@ -946,7 +867,7 @@ public sealed class PullExecutionBackgroundServiceTests
             executionProvider,
             DeterministicAnalyzer(executionProvider),
             new FakeStaticQualityExam(),
-            CloneWith(executionProvider, new FakeGitCredentialSource()),
+            new FakeRepositoryCheckout(),
             webRuntime,
             new FakeWorkerSelfUpdater(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(20) }),

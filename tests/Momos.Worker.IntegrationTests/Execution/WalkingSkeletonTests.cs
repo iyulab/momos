@@ -165,7 +165,7 @@ public sealed partial class WalkingSkeletonTests(TestMomosHostFactory factory) :
             _runtime,
             DeterministicAnalyzer(_runtime),
             new StaticQualityExam(_runtime, [new LargeFilesAxis(_runtime), new NoScanner(), new DotNetCheck(_runtime, Options.Create(new StaticQualityOptions()), TimeProvider.System)], Options.Create(new StaticQualityOptions()), TimeProvider.System, NullLogger<StaticQualityExam>.Instance),
-            new SandboxCloneCheckout(_runtime, new NoGitCredentials(), NullLogger<SandboxCloneCheckout>.Instance),
+            new BundleCheckout(_runtime, _runtime, new NoGitCredentials(), NullLogger<BundleCheckout>.Instance) { AllowedProtocols = "file" },
             new NoBrowser(),
             new NoSelfUpdate(),
             Options.Create(new PullExecutionOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
