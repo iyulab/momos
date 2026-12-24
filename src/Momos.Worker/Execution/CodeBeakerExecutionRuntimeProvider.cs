@@ -32,6 +32,14 @@ public sealed class CodeBeakerExecutionRuntimeProvider(
         SandboxDisableNetwork = false,
     };
 
+    // NuGet asks each certificate issuer whether a package's signature was revoked. Where the sandbox may only reach
+    // the package source, every such question waits for its timeout, and a restore of seconds takes minutes of the
+    // inspection. Signatures are still verified; only that question is left out.
+    private static readonly Dictionary<string, string> SandboxEnvironment = new(StringComparer.Ordinal)
+    {
+        ["NUGET_CERT_REVOCATION_MODE"] = "offline",
+    };
+
     /// <summary>Suggested default (2GB) — no pilot data yet to tune it.</summary>
     public const long DefaultMemoryLimitMB = 2048;
 
@@ -86,7 +94,7 @@ public sealed class CodeBeakerExecutionRuntimeProvider(
             CommandName = command.Name,
             Args = [.. command.Args],
             WorkingDirectory = command.WorkingDirectory,
-            Environment = command.Environment is null ? null : new Dictionary<string, string>(command.Environment),
+            Environment = Merge(command.Environment),
         };
 
         var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, shellCommand, cancellationToken);
@@ -100,4 +108,15 @@ public sealed class CodeBeakerExecutionRuntimeProvider(
 
     public Task CloseSessionAsync(ExecutionSessionHandle session, CancellationToken cancellationToken = default) =>
         sessionManager.CloseSessionAsync(session.SessionId, cancellationToken);
+
+    private static Dictionary<string, string> Merge(IReadOnlyDictionary<string, string>? command)
+    {
+        var merged = new Dictionary<string, string>(SandboxEnvironment, StringComparer.Ordinal);
+        foreach (var (name, value) in command ?? new Dictionary<string, string>())
+        {
+            merged[name] = value;
+        }
+
+        return merged;
+    }
 }

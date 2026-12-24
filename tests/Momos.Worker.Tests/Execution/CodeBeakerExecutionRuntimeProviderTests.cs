@@ -67,8 +67,25 @@ public class CodeBeakerExecutionRuntimeProviderTests
         await provider.ExecuteAsync(session, new ExecutionCommand("git", ["status"]), TestContext.Current.CancellationToken);
         var without = Assert.IsType<ExecuteShellCommand>(sessionManager.LastExecuted!.Value.Command);
 
-        Assert.Equal(new Dictionary<string, string> { ["A"] = "1" }, withEnvironment.Environment);
-        Assert.Null(without.Environment);
+        Assert.Equal("1", withEnvironment.Environment!["A"]);
+        Assert.DoesNotContain("A", without.Environment!.Keys);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_KeepsPackageRestoresFromAskingEveryCertificateIssuer_UnlessTheCommandSaysOtherwise()
+    {
+        var sessionManager = new FakeSessionManager();
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var session = new ExecutionSessionHandle("fake-session-id");
+
+        async Task<string> ModeAsync(Dictionary<string, string>? environment)
+        {
+            await provider.ExecuteAsync(session, new ExecutionCommand("dotnet", ["restore"], Environment: environment), TestContext.Current.CancellationToken);
+            return Assert.IsType<ExecuteShellCommand>(sessionManager.LastExecuted!.Value.Command).Environment!["NUGET_CERT_REVOCATION_MODE"];
+        }
+
+        Assert.Equal("offline", await ModeAsync(null));
+        Assert.Equal("online", await ModeAsync(new() { ["NUGET_CERT_REVOCATION_MODE"] = "online" }));
     }
 
     [Fact]
