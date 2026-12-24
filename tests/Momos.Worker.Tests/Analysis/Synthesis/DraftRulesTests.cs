@@ -97,7 +97,7 @@ public sealed class DraftRulesTests
     {
         var claim = Proposed(ClaimTier.Fact, ClaimConfidence.High, Code(), Cites("clm.hist"));
 
-        Assert.Equal(ClaimConfidence.Medium, DraftRules.CapConfidence(claim, Resolve).Confidence);
+        Assert.Equal(ClaimConfidence.Medium, DraftRules.CapConfidence(claim, Resolve, NothingCounted).Confidence);
     }
 
     [Theory]
@@ -160,43 +160,53 @@ public sealed class DraftRulesTests
         Assert.True(DraftRules.CheckClaim(claim, Resolve).Accepted);
     }
 
-    private static ClaimPayload FactStating(string statement, ClaimConfidence confidence, string? lines) =>
+    private static bool NothingCounted(string file, int n) => false;
+
+    private static ClaimPayload FactStating(string statement, ClaimConfidence confidence, string symbol = "## 6.") =>
         new("clm.count", ClaimTier.Fact, statement,
-            [new EvidencePayload(EvidenceKind.Code, Path: "docs/CONVENTIONS.md", Symbol: "## 6.", Lines: lines)],
+            [new EvidencePayload(EvidenceKind.Code, Path: "docs/CONVENTIONS.md", Symbol: symbol, Lines: "730-1079")],
             confidence, ClaimOrigin.Synthesized);
 
     [Theory]
-    [InlineData("CONVENTIONS §6 has 17 numbered rules.", "730-731")]
-    [InlineData("The gateway defines 74 routes.", null)]
-    [InlineData("There are 38 numbered items in the section.", "730-740")]
-    [InlineData("Nine rules ... but also 30 rules are listed.", "12")]
-    public void AFactStatingACountLargerThanItsCitedLines_IsNoMoreThanMedium(string statement, string? lines)
+    [InlineData("CONVENTIONS §6 has 17 numbered rules.")]
+    [InlineData("The gateway defines 74 routes.")]
+    [InlineData("Nine rules ... but also 30 rules are listed.")]
+    [InlineData("규약 6절에는 번호 항목 17개가 있다.")]
+    [InlineData("라우트는 74 건이다.")]
+    public void AFactStatingACountNobodyCounted_IsNoMoreThanMedium(string statement)
     {
-        var capped = DraftRules.CapConfidence(FactStating(statement, ClaimConfidence.High, lines), Resolve);
-
-        Assert.Equal(ClaimConfidence.Medium, capped.Confidence);
+        Assert.Equal(ClaimConfidence.Medium, DraftRules.CapConfidence(FactStating(statement, ClaimConfidence.High), Resolve, NothingCounted).Confidence);
     }
 
     [Theory]
-    [InlineData("CONVENTIONS §6 has 38 numbered rules.", "730-1079")]
-    [InlineData("The gateway defines 74 routes.", "10-200")]
-    [InlineData("Version 10.0.14 of the SDK is pinned.", null)]
-    [InlineData("Line coverage is 78.64% and branch coverage 67.19%.", null)]
-    [InlineData("The service listens on port 5432 and starts in 300 ms.", null)]
-    [InlineData("It has 3 layers and 4 projects.", "5")]
-    [InlineData("See line 120 for the 2 entry points.", null)]
-    public void NumbersThatAreNotCountsOrAreCoveredByTheCitedRange_LeaveTheConfidenceAlone(string statement, string? lines)
+    [InlineData("Version 10.0.14 of the SDK is pinned.")]
+    [InlineData("Line coverage is 78.64% and branch coverage 67.19%.")]
+    [InlineData("The service listens on port 5432 and starts in 300 ms.")]
+    [InlineData("It has 3 layers and 4 projects.")]
+    [InlineData("See line 120 for the 2 entry points.")]
+    [InlineData("세션은 30분, 토큰은 12개월 뒤에 끝난다.")]
+    public void NumbersThatAreNotCounts_LeaveTheConfidenceAlone(string statement)
     {
-        var kept = DraftRules.CapConfidence(FactStating(statement, ClaimConfidence.High, lines), Resolve);
+        Assert.Equal(ClaimConfidence.High, DraftRules.CapConfidence(FactStating(statement, ClaimConfidence.High), Resolve, NothingCounted).Confidence);
+    }
 
-        Assert.Equal(ClaimConfidence.High, kept.Confidence);
+    [Fact]
+    public void ACountThatWasCountedInTheCitedFile_OrStandsInTheQuote_KeepsItsConfidence()
+    {
+        ClaimConfidence Confidence(string statement, string symbol) => DraftRules.CapConfidence(
+            FactStating(statement, ClaimConfidence.High, symbol), Resolve, (file, n) => file == "docs/CONVENTIONS.md" && n == 38).Confidence;
+
+        Assert.Equal(ClaimConfidence.High, Confidence("Section 6 has 38 numbered rules.", "## 6."));
+        Assert.Equal(ClaimConfidence.Medium, Confidence("Section 6 has 37 numbered rules.", "## 6."));
+        Assert.Equal(ClaimConfidence.High, Confidence("It keeps 50 entries at most.", "MaxEntries = 50;"));
+        Assert.Equal(ClaimConfidence.Medium, Confidence("It keeps 50 entries at most.", "MaxEntries = 500;"));
     }
 
     [Fact]
     public void ACountInAnAssessmentOrAnAlreadyLowerClaim_IsNotTouched()
     {
-        var medium = DraftRules.CapConfidence(FactStating("It has 40 rules.", ClaimConfidence.Medium, null), Resolve);
-        var assessment = DraftRules.CapConfidence(FactStating("It has 40 rules.", ClaimConfidence.Low, null) with { Tier = ClaimTier.Assessment }, Resolve);
+        var medium = DraftRules.CapConfidence(FactStating("It has 40 rules.", ClaimConfidence.Medium), Resolve, NothingCounted);
+        var assessment = DraftRules.CapConfidence(FactStating("It has 40 rules.", ClaimConfidence.Low) with { Tier = ClaimTier.Assessment }, Resolve, NothingCounted);
 
         Assert.Equal(ClaimConfidence.Medium, medium.Confidence);
         Assert.Equal(ClaimConfidence.Low, assessment.Confidence);

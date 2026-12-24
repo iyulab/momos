@@ -21,6 +21,9 @@ public sealed class SynthesisToolsTests
             {
                 ["cat-file", "-t", "abc123:src/App/Queue.cs"] => new(true, "blob\n", null, 1),
                 ["show", "abc123:src/App/Queue.cs"] => new(true, "public sealed class Queue { public void Claim() { } }\n", null, 1),
+                ["cat-file", "-t", "abc123:docs/RULES.md"] => new(true, "blob\n", null, 1),
+                ["show", "abc123:docs/RULES.md"] => new(true, "# Rules\n" + string.Concat(Enumerable.Range(1, 12).Select(n => $"{n}. Rule {n}\r\n   more\n")), null, 1),
+                ["ls-tree", "-r", "-z", "--name-only", "abc123", "--", "src/App/"] => new(true, "src/App/Queue.cs\0src/App/a.sql\0src/App/b.sql\0", null, 1),
                 _ => new(false, "", "exit 1", 1),
             },
         };
@@ -65,6 +68,37 @@ public sealed class SynthesisToolsTests
         var (tools, _) = Tools(language: language);
 
         Assert.StartsWith("Recorded as ", await tools.ProposeClaim("queue", ClaimTier.Fact, statement, ClaimConfidence.High, [QueueCode], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ACountNobodyCounted_IsSentBackOnce_AndThenHeldLessCertain()
+    {
+        var (tools, stage) = Tools();
+        var rules = new ProposedEvidence(ProposedEvidenceKind.Code, Path: "docs/RULES.md", Symbol: "# Rules");
+        Task<string> ProposeAsync(string topic, int n) =>
+            tools.ProposeClaim(topic, ClaimTier.Fact, $"There are {n} rules.", ClaimConfidence.High, [rules], CancellationToken.None);
+
+        Assert.Contains("Count it with CountMatches", await ProposeAsync("guessed", 10));
+        Assert.Contains("lowered to Medium", await ProposeAsync("guessed", 10));
+
+        Assert.StartsWith("Not recorded yet", await ProposeAsync("counted", 9));
+        Assert.StartsWith("12 line(s) of 'docs/RULES.md' match, within lines 2-24.", await tools.CountMatches("docs/RULES.md", @"^\d+\. .*\d$", CancellationToken.None));
+        Assert.Equal($"Recorded as {ModelIds.SynthesizedClaim("counted")}.", await ProposeAsync("counted", 12));
+        Assert.Equal(ClaimConfidence.High, stage.FindClaim(ModelIds.SynthesizedClaim("counted"))!.Confidence);
+    }
+
+    [Theory]
+    [InlineData("src/App/", @"\.sql$", "2 file(s) below 'src/App/' match.")]
+    [InlineData("src/None/", "x", "Not counted: 'src/None/' is neither")]
+    [InlineData("../etc", "x", "Not counted: '../etc' is neither")]
+    [InlineData("docs/RULES.md", "(", "Not counted: that pattern cannot be used")]
+    [InlineData("docs/RULES.md", @"(a)\1", "Not counted: that pattern cannot be used")]
+    [InlineData("docs/RULES.md", "", "Not counted: path and pattern")]
+    public async Task WhatCanBeCounted_AndWhatCannot(string path, string pattern, string answer)
+    {
+        var (tools, _) = Tools();
+
+        Assert.StartsWith(answer, await tools.CountMatches(path, pattern, CancellationToken.None));
     }
 
     [Fact]
@@ -343,7 +377,7 @@ public sealed class SynthesisToolsTests
     {
         var (tools, _) = Tools();
 
-        Assert.Equal(["ProposeChapter", "ProposeClaim", "ProposeIntent"], tools.ForOverview().Select(f => f.Name).Order());
+        Assert.Equal(["CountMatches", "ProposeChapter", "ProposeClaim", "ProposeIntent"], tools.ForOverview().Select(f => f.Name).Order());
         Assert.DoesNotContain("ProposeChapter", tools.ForChapter().Select(f => f.Name));
         Assert.Contains("AddBlock", tools.ForChapter().Select(f => f.Name));
     }

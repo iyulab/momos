@@ -4,6 +4,13 @@ using Momos.Worker.Execution;
 
 namespace Momos.Worker.Analysis.Synthesis;
 
+/// <summary>What was counted: matching lines of a file, or matching files below a folder ("" for the whole repository).</summary>
+/// <param name="Lines">First and last matching line of a file.</param>
+public sealed record MatchCount(string Path, bool IsFolder, int Count, string Lines)
+{
+    public bool Covers(string file) => IsFolder ? file.StartsWith(Path, StringComparison.Ordinal) : file == Path;
+}
+
 /// <summary>
 /// Checks that evidence a language model cites exists at the analyzed commit. Everything is read
 /// from git's object database — the agent can run commands that change the checkout, so a file in
@@ -23,11 +30,49 @@ public sealed partial class EvidenceVerifier(IExecutionRuntimeProvider runtime, 
             _ => (Verdict.Accept, evidence),
         };
 
+    /// <summary>
+    /// How many lines of a file, or how many files below a folder, match a pattern at the analyzed commit; null when
+    /// there is no such path. Throws <see cref="ArgumentException"/> for a pattern that cannot be used.
+    /// </summary>
+    public async Task<MatchCount?> CountAsync(string path, string pattern, CancellationToken cancellationToken)
+    {
+        // The pattern comes from a model and the text from the repository: no pattern may take longer than the text is long.
+        Regex regex;
+        try
+        {
+            regex = new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+        }
+        catch (NotSupportedException ex)
+        {
+            throw new ArgumentException(ex.Message, nameof(pattern), ex);
+        }
+
+        path = path.Trim().TrimEnd('/');
+        if (IsOutside(path))
+        {
+            return null;
+        }
+
+        if (path is not ("" or ".") && await FileAsync(path, cancellationToken) is { } content)
+        {
+            var lines = content.Split('\n');
+            var hits = Enumerable.Range(0, lines.Length).Where(i => regex.IsMatch(lines[i].TrimEnd('\r')) && (i < lines.Length - 1 || lines[i].Length > 0)).ToList();
+            return new MatchCount(path, IsFolder: false, hits.Count, hits.Count == 0 ? "" : $"{hits[0] + 1}-{hits[^1] + 1}");
+        }
+
+        var folder = path is "" or "." ? "" : path + "/";
+        var files = await GitAsync(["ls-tree", "-r", "-z", "--name-only", baseCommit, .. folder.Length == 0 ? Array.Empty<string>() : ["--", folder]], cancellationToken);
+        var names = (files ?? "").Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        return names.Length == 0 ? null : new MatchCount(folder, IsFolder: true, names.Count(n => regex.IsMatch(n)), "");
+    }
+
+    private static bool IsOutside(string path) =>
+        path.StartsWith('-') || path.StartsWith('/') || path.Contains('\0', StringComparison.Ordinal) || path.Replace('\\', '/').Split('/').Contains("..");
+
     private async Task<(Verdict, EvidencePayload)> CodeAsync(EvidencePayload e, CancellationToken cancellationToken)
     {
         var path = e.Path!;
-        if (path.StartsWith('-') || path.StartsWith('/') || path.Contains('\0', StringComparison.Ordinal)
-            || path.Replace('\\', '/').Split('/').Contains(".."))
+        if (IsOutside(path))
         {
             return (NotFound($"'{path}' is not a path inside the repository.", "path outside the repository"), e);
         }

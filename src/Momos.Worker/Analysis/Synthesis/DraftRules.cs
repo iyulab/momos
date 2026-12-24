@@ -107,8 +107,9 @@ public static class DraftRules
         };
     }
 
-    /// <summary>A claim built on others can be no more certain than the least certain of them.</summary>
-    public static ClaimPayload CapConfidence(ClaimPayload claim, Func<string, ClaimPayload?> resolve)
+    /// <summary>A claim built on others can be no more certain than the least certain of them, and a Fact that
+    /// states a number nobody counted is not certain either.</summary>
+    public static ClaimPayload CapConfidence(ClaimPayload claim, Func<string, ClaimPayload?> resolve, Func<string, int, bool> isCounted)
     {
         // ClaimConfidence is declared High, Medium, Low: the largest value is the weakest.
         var weakest = claim.Evidence
@@ -118,7 +119,7 @@ public static class DraftRules
             .DefaultIfEmpty(ClaimConfidence.High)
             .Max();
         var capped = weakest > claim.Confidence ? claim with { Confidence = weakest } : claim;
-        return capped.Confidence == ClaimConfidence.High && StatesACountTheCitedLinesCannotHold(capped)
+        return capped.Confidence == ClaimConfidence.High && UncountedIn(capped, isCounted) is not null
             ? capped with { Confidence = ClaimConfidence.Medium }
             : capped;
     }
@@ -127,57 +128,43 @@ public static class DraftRules
     private const int MinimumCheckedCount = 5;
 
     /// <summary>
-    /// Whether a Fact states how many items something has — "17 numbered rules", "74 routes" — while
-    /// no cited code range is long enough to hold that many items. N items take at least N lines,
-    /// so a count above every cited range's length was not read off the cited lines; it is a
-    /// guess about the part of the list that was not read, and a guess is not High confidence. Only a
-    /// necessary condition: a range that is long enough proves nothing, a range that is too short
-    /// proves the count was extrapolated. Version numbers, percentages, ports and line references are
-    /// not counts.
+    /// The number of items a Fact states — "17 numbered rules", "74 routes" — that was neither counted in a file it
+    /// cites nor stands in the text it quotes; null when there is none. A model that read part of a long list states
+    /// a total all the same, and the quote it cites is real, so only counting tells. Version numbers,
+    /// percentages, ports and line references are not counts.
     /// </summary>
-    internal static bool StatesACountTheCitedLinesCannotHold(ClaimPayload claim)
+    /// <param name="isCounted">Whether that many were counted in the file at that path, or in a folder it is in.</param>
+    internal static int? UncountedIn(ClaimPayload claim, Func<string, int, bool> isCounted)
     {
         if (claim.Tier != ClaimTier.Fact)
         {
-            return false;
+            return null;
         }
 
-        var largestRange = claim.Evidence
-            .Where(e => e.Kind == EvidenceKind.Code)
-            .Select(e => LineSpan(e.Lines))
-            .DefaultIfEmpty(0)
-            .Max();
-        return StatedCounts(claim.Statement).Any(n => n >= MinimumCheckedCount && n > largestRange);
+        var code = claim.Evidence.Where(e => e.Kind == EvidenceKind.Code).ToList();
+        var quoted = code.SelectMany(e => Digits.Matches(e.Symbol ?? "")).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
+        foreach (var n in StatedCounts(claim.Statement).Where(n => n >= MinimumCheckedCount))
+        {
+            if (!quoted.Contains(n.ToString(System.Globalization.CultureInfo.InvariantCulture)) && !code.Exists(e => isCounted(e.Path!, n)))
+            {
+                return n;
+            }
+        }
+
+        return null;
     }
+
+    private static readonly Regex Digits = new(@"\d+", RegexOptions.CultureInvariant);
 
     // A number of one to three digits followed by a word, not part of a version (1.2), a
     // percentage, a time, a path or a range, and not preceded by a word that makes it a position
-    // ("line 78", "port 5432", "version 3", "§6").
+    // ("line 78", "port 5432", "version 3", "§6"). Korean puts a counter right behind it: "17개", "74건".
     private static readonly Regex CountPattern = new(
-        @"(?<![\w.:/§#$-])(?<!\b(?:line|lines|port|version|v|step|section|chapter|rev|id|no|number)\s)(?<n>\d{1,3})(?![\w.%:/-]|\s*(?:%|ms|s\b))\s+(?=\p{L})",
+        @"(?<![\w.:/§#$-])(?<!\b(?:line|lines|port|version|v|step|section|chapter|rev|id|no|number)\s)(?<n>\d{1,3})(?:(?![\w.%:/-]|\s*(?:%|ms|s\b))\s+(?=\p{L})|\s?(?:개(?!월)|건|곳|종|가지))",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static IEnumerable<int> StatedCounts(string statement) =>
         CountPattern.Matches(statement).Select(m => int.Parse(m.Groups["n"].Value, System.Globalization.CultureInfo.InvariantCulture));
-
-    // "12" is one line, "12-20" is nine.
-    private static int LineSpan(string? lines)
-    {
-        if (string.IsNullOrWhiteSpace(lines))
-        {
-            return 0;
-        }
-
-        var parts = lines.Split(['-', '–', ':'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 1 && int.TryParse(parts[0], out _))
-        {
-            return 1;
-        }
-
-        return parts.Length == 2 && int.TryParse(parts[0], out var from) && int.TryParse(parts[1], out var to) && to >= from
-            ? to - from + 1
-            : 0;
-    }
 
     public static Verdict CheckClaimRefs(IReadOnlyList<string> claims, Func<string, ClaimPayload?> resolve)
     {

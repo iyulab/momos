@@ -52,6 +52,7 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
     private (string Tool, string Reason, int? Round)? _lastRejection;
     private int _rejectionsInARow;
     private readonly HashSet<string> _sentBack = new(StringComparer.Ordinal);
+    private readonly List<MatchCount> _counts = [];
 
     /// <summary>Called once, when the agent keeps sending proposals that are rejected for the same
     /// reason and the pass should end instead of spending the rest of its time on them.</summary>
@@ -92,6 +93,33 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         return stage.SectionCount >= maxChapters
             ? $"{recorded} The chapter plan is now full ({maxChapters} of {maxChapters}). Do not propose more chapters; finish the overview."
             : recorded;
+    }
+
+    [Description("Count something at the analyzed commit, to state how many there are. path is a file: counts its lines that match pattern. " +
+        "path is a folder, ending in /: counts the files below it whose path matches pattern. pattern is a regular expression, such as ^\\d+\\.\\s or \\.sql$.")]
+    public async Task<string> CountMatches(string path, string pattern, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrEmpty(pattern))
+        {
+            return "Not counted: path and pattern are both needed.";
+        }
+
+        try
+        {
+            if (await verifier.CountAsync(path, pattern, cancellationToken) is not { } count)
+            {
+                return $"Not counted: '{path}' is neither a file nor a folder at the analyzed commit.";
+            }
+
+            _counts.Add(count);
+            return count.IsFolder
+                ? $"{count.Count} file(s) below '{(count.Path.Length == 0 ? "the repository root" : count.Path)}' match."
+                : $"{count.Count} line(s) of '{count.Path}' match{(count.Count == 0 ? "" : $", within lines {count.Lines}")}. Make sure that each of them is one of what you count, and nothing else is.";
+        }
+        catch (ArgumentException ex)
+        {
+            return $"Not counted: that pattern cannot be used ({ex.Message}).";
+        }
     }
 
     [Description("Propose one claim. topic is a short, stable name for what it is about; reuse the topic a previous model used when you restate its claim. " +
@@ -144,11 +172,19 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return rewrite;
         }
 
-        var capped = DraftRules.CapConfidence(claim with { Evidence = verified }, stage.FindClaim);
+        claim = claim with { Evidence = verified };
+        bool IsCounted(string file, int n) => _counts.Exists(c => c.Count == n && c.Covers(file));
+        if (claim.Confidence == ClaimConfidence.High && DraftRules.UncountedIn(claim, IsCounted) is { } uncounted && _sentBack.Add($"count {key}"))
+        {
+            return $"Not recorded yet: the statement says {uncounted}, which is neither in the text you quote nor counted. Count it with CountMatches in a file you cite, or in a folder that file is in, and "
+                + "propose the claim again with the right number; or leave the number out.";
+        }
+
+        var capped = DraftRules.CapConfidence(claim, stage.FindClaim, IsCounted);
         stage.AddClaim(capped);
         return capped.Confidence == claim.Confidence
             ? Recorded(key)
-            : $"Recorded as {key}. Confidence lowered to {capped.Confidence}: it cites a less certain claim, or states a count larger than any line range it cites (cite the whole list to state how many items it has).";
+            : $"Recorded as {key}. Confidence lowered to {capped.Confidence}: it cites a less certain claim, or states a count that CountMatches did not return for a file it cites.";
     }
 
     [Description("Record a goal or constraint the project states for itself. source is Document when the repository says it, Inferred when you conclude it. " +
@@ -290,11 +326,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         return Recorded(stage.Section.Path);
     }
 
-    public IReadOnlyList<AIFunction> ForOverview() => [Tool(ProposeChapter), Tool(ProposeClaim), Tool(ProposeIntent)];
+    public IReadOnlyList<AIFunction> ForOverview() => [Tool(ProposeChapter), Tool(CountMatches), Tool(ProposeClaim), Tool(ProposeIntent)];
 
     public IReadOnlyList<AIFunction> ForChapter() =>
     [
-        Tool(ProposeClaim), Tool(ProposeIntent), Tool(DescribeComponent), Tool(ProposeFlow), Tool(ProposeInvariant),
+        Tool(CountMatches), Tool(ProposeClaim), Tool(ProposeIntent), Tool(DescribeComponent), Tool(ProposeFlow), Tool(ProposeInvariant),
         Tool(ProposePattern), Tool(ProposeDecision), Tool(AddBlock), Tool(SetOwnerSummary),
     ];
 
