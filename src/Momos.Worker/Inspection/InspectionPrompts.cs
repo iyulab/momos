@@ -76,7 +76,8 @@ public static class InspectionPrompts
             .AppendLine("   starts the project itself, set to that database, and sends it one input the way a user does. Take the simplest request that")
             .AppendLine("   stores a record, not the most important one, and print the answer. Where an existing test replaces the database by one in")
             .AppendLine("   memory, take the replacement out. Tests that start their own containers cannot do that here. Call RecordDatabaseTest, which")
-            .AppendLine("   runs it.")
+            .AppendLine("   runs it. Keep what starts the project, signs in and stores the records everything needs in a class of its own in that file,")
+            .AppendLine("   apart from the test: the testers after you use that class from their own tests.")
             .AppendLine()
             .AppendLine("Leave your files and the build in place.");
         AppendSetup(text, setup);
@@ -215,13 +216,17 @@ public static class InspectionPrompts
             .AppendLine();
         if (setup?.Database is { } prepared)
         {
-            text.AppendLine(prepared.Test is null
-                    ? "The project's real database is ready, with its schema: let your test start the project against it."
-                    : "The project's real database is ready, with its schema, and the example test below runs the project against it. Copy that test and")
-                .AppendLine(prepared.Test is null
-                    ? "How to connect and create the schema is settled: do not look for it again. Other testers used the"
-                    : "change what it sends. How to connect, sign in and create the schema is settled: do not look for it again. Other testers used the")
-                .AppendLine("database before you, so run the reset command first.")
+            if (prepared.Test is null)
+            {
+                text.AppendLine("The project's real database is ready, with its schema: let your test start the project against it. How to connect and create");
+            }
+            else
+            {
+                text.AppendLine("The project's real database is ready, with its schema, and the example test below runs the project against it. Put yours next to")
+                    .AppendLine("it and use what it defines to start the project and sign in, by name: do not write that out again. How to connect, sign in and create");
+            }
+
+            text.AppendLine("the schema is settled: do not look for it again. Other testers used the database before you, so run the reset command first.")
                 .AppendLine();
         }
         else if (services.Count > 0)
