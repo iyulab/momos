@@ -7,11 +7,11 @@
 
   <ItemGroup>
     <PackageVersion Include="IronHive.Agent" Version="0.102.0" />
-    <PackageVersion Include="IronHive.Extensions.AI" Version="0.87.0" />
-    <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.87.0" />
-    <PackageVersion Include="FluxIndex.SDK" Version="0.115.0" />
-    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.115.0" />
-    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.115.0" />
+    <PackageVersion Include="IronHive.Extensions.AI" Version="0.89.0" />
+    <PackageVersion Include="IronHive.Providers.OpenAI.Compatible" Version="0.89.0" />
+    <PackageVersion Include="FluxIndex.SDK" Version="0.117.0" />
+    <PackageVersion Include="FluxIndex.Storage.PostgreSQL" Version="0.117.0" />
+    <PackageVersion Include="FluxIndex.Providers.OpenAI" Version="0.117.0" />
     <PackageVersion Include="CodeBeaker.Commands" Version="0.5.0" />
     <PackageVersion Include="CodeBeaker.Core" Version="0.5.0" />
     <PackageVersion Include="CodeBeaker.Runtimes" Version="0.5.0" />
