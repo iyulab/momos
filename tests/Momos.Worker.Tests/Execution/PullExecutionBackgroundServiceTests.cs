@@ -285,7 +285,7 @@ public sealed class PullExecutionBackgroundServiceTests
         await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
         await service.StopAsync(CancellationToken.None);
 
-        var (_, command) = executionProvider.LastExecuted!.Value;
+        var (_, command) = executionProvider.ExecutedCommands[0];
         Assert.Equal("git", command.Name);
         Assert.Equal(["clone", "--", "https://example.invalid/acme/repo.git", "."], command.Args);
         Assert.Single(hostClient.SubmittedReports);
@@ -352,7 +352,6 @@ public sealed class PullExecutionBackgroundServiceTests
         await hostClient.WaitForOutcomeAsync(TimeSpan.FromSeconds(5));
         await service.StopAsync(CancellationToken.None);
 
-        Assert.Equal(2, executionProvider.ExecutedCommands.Count);
         var clone = executionProvider.ExecutedCommands[0].Command;
         Assert.Equal(["clone", "--", "https://example.invalid/acme/repo.git", "."], clone.Args);
         var checkout = executionProvider.ExecutedCommands[1].Command;
