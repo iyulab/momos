@@ -45,6 +45,7 @@ public sealed class Inspector(
         var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, time, logger);
         var browserText = browser is null ? null : InspectionPrompts.Browser(project.DeploymentUrl!, browser.SecretNames);
         Exception? failure = null;
+        var (unanswered, settled) = (0, 0);
 
         var hasSources = !string.IsNullOrEmpty(project.RepositoryUrl);
         var sources = new SourceExcerpts(runtime, session);
@@ -127,7 +128,7 @@ public sealed class Inspector(
             }
 
             var share = left / (suspicions.Count - i);
-            await RunAsync($"check: {title}", [.. tools.All(), .. startService], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], browserText),
+            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], browserText),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
                 missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null);
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
@@ -136,14 +137,24 @@ public sealed class Inspector(
                 logger.LogInformation("Refused because: {Why}", why);
             }
 
+            var isSettled = tools.Outcome is SuspicionOutcome.Confirmed or SuspicionOutcome.Dropped or SuspicionOutcome.AlreadyReported;
+            settled += isSettled ? 1 : 0;
+            if (isSettled && check.ModelCallFailed is not null)
+            {
+                // The call that failed came after the answer.
+                unanswered--;
+            }
+
             record.ToolCalls.Add(new ToolCallEntry(
-                $"Suspicion{tools.Outcome}", title, tools.Outcome is SuspicionOutcome.Confirmed or SuspicionOutcome.Dropped or SuspicionOutcome.AlreadyReported, (int)(time.GetUtcNow() - checkedFrom).TotalMilliseconds));
+                $"Suspicion{tools.Outcome}", title, isSettled, (int)(time.GetUtcNow() - checkedFrom).TotalMilliseconds));
         }
 
         logger.LogInformation(
             "Inspection passes covered {Areas} area(s) and tried {Suspicions} suspicion(s): {Findings} finding(s), {Tokens} token(s) used",
             areas.Count, suspicions.Count, record.Findings.Findings.Count, total.Used);
-        if (failure is not null && record.Findings.Findings.Count == 0)
+
+        // «Nothing found» is an answer when suspicions were tried and dropped; one slow call among them does not undo it.
+        if (failure is not null && record.Findings.Findings.Count == 0 && unanswered > settled)
         {
             ExceptionDispatchInfo.Throw(failure);
         }
@@ -171,6 +182,7 @@ public sealed class Inspector(
             if (outcome.Failure is { } reason)
             {
                 failure ??= outcome.ModelCallFailed;
+                unanswered += outcome.ModelCallFailed is null ? 0 : 1;
                 record.ToolCalls.Add(new ToolCallEntry("PassEndedEarly", $"{pass} — {reason}", Success: false, (int)(time.GetUtcNow() - passStarted).TotalMilliseconds));
             }
 

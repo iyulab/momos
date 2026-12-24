@@ -594,4 +594,18 @@ public sealed class InspectorTests
         Assert.Contains(record.ToolCalls.Calls, c => c.Tool == "PassEndedEarly" && !c.Success);
         Assert.Contains("SuspicionUnsettled a2 False", Outcomes(record));
     }
+
+    [Fact]
+    public async Task AFailedModelCall_DoesNotFailARunThatTriedAndDroppedItsSuspicions()
+    {
+        var down = new HttpRequestException("endpoint down");
+
+        var record = await InspectAsync(null,
+            Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")), Pass(Try(), Drop()), new FakeChatClient([], down));
+
+        Assert.Empty(record.Findings.Findings);
+        Assert.Equal(["SuspicionDropped a1 True", "SuspicionUnsettled a2 False"], Outcomes(record));
+        await Assert.ThrowsAsync<HttpRequestException>(() => InspectAsync(null,
+            Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2"), Suspect("a3")), Pass(Try(), Drop()), new FakeChatClient([], down), new FakeChatClient([], down)));
+    }
 }
