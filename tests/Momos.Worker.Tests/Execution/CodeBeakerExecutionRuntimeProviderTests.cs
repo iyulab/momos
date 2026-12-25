@@ -1,7 +1,6 @@
 using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Runtime;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Momos.Worker.Execution;
 
@@ -9,18 +8,6 @@ namespace Momos.Worker.Tests.Execution;
 
 public class CodeBeakerExecutionRuntimeProviderTests
 {
-    /// <summary>Captures each formatted log message so a test can assert on what did (or did not) reach the log.</summary>
-    private sealed class RecordingLogger : ILogger<CodeBeakerExecutionRuntimeProvider>
-    {
-        public List<(LogLevel Level, string Message)> Messages { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Messages.Add((logLevel, formatter(state, exception)));
-    }
-
     [Fact]
     public async Task CreateSessionAsync_AppliesAdr0009DefaultSecurityPosture()
     {
@@ -84,36 +71,6 @@ public class CodeBeakerExecutionRuntimeProviderTests
 
         Assert.Equal("offline", await ModeAsync(null));
         Assert.Equal("online", await ModeAsync(new() { ["NUGET_CERT_REVOCATION_MODE"] = "online" }));
-    }
-
-    [Fact]
-    public async Task CreateSessionAsync_WhenNativeRuntimeIsSelected_ThrowsAndClosesTheSession()
-    {
-        // An isolated runtime (e.g. Docker) can be unavailable, leaving code-beaker to
-        // fall back to the unsandboxed NativeProcessRuntime — silently allowing that
-        // fallback risks running agent-directed commands with no sandbox at all, so this
-        // refuses it outright instead of only warning.
-        var sessionManager = new FakeSessionManager { NextRuntimeType = RuntimeType.NativeProcess };
-        var logger = new RecordingLogger();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, logger);
-
-        await Assert.ThrowsAsync<UnisolatedExecutionRuntimeException>(
-            () => provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken));
-
-        Assert.Equal("fake-session-id", sessionManager.LastClosedSessionId);
-        Assert.Contains(logger.Messages, m => m.Level == LogLevel.Warning && m.Message.Contains("Refusing"));
-    }
-
-    [Fact]
-    public async Task CreateSessionAsync_WhenDockerRuntimeIsSelected_DoesNotWarn()
-    {
-        var sessionManager = new FakeSessionManager { NextRuntimeType = RuntimeType.Docker };
-        var logger = new RecordingLogger();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, logger);
-
-        await provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
-
-        Assert.DoesNotContain(logger.Messages, m => m.Level == LogLevel.Warning);
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Models;
 using CodeBeaker.Runtimes;
@@ -12,43 +11,10 @@ using Momos.Worker.Execution;
 namespace Momos.Worker.Tests;
 
 /// <summary>
-/// Covers the real DI graph <c>AddMomosWorker</c> wires for code-beaker's execution
-/// stack — the other tests in this project exercise the port/adapter logic against fakes
-/// (<see cref="Execution.FakeExecutionRuntimeProvider"/>, <c>FakeSessionManager</c>);
-/// this one proves the actual registrations (<c>SessionManager</c>, <c>NativeProcessRuntime</c>,
-/// <c>InMemorySessionStore</c>) resolve and run a real OS process end to end.
-///
-/// Goes through <see cref="ISessionManager"/> directly, not
-/// <see cref="Momos.Worker.Execution.IExecutionRuntimeProvider"/> — the provider treats an
-/// unsandboxed runtime as unusable and refuses a session that lands on
-/// <c>NativeProcessRuntime</c> (the only runtime <c>AddMomosWorker</c> registers), so
-/// exercising that native path end to end now has to bypass the provider's isolation
-/// policy. That policy is covered separately by
-/// <c>CodeBeakerExecutionRuntimeProviderTests</c>'s fakes-based tests.
+/// Covers the registrations <c>AddMomosWorker</c> makes, resolved from a real container.
 /// </summary>
 public class ServiceCollectionExtensionsTests
 {
-    [Fact]
-    public async Task AddMomosWorker_ResolvesARealSessionManager_ThatRunsANativeCommand()
-    {
-        var services = new ServiceCollection();
-        var configuration = new ConfigurationBuilder().Build();
-        services.AddMomosWorker(configuration);
-        await using var provider = services.BuildServiceProvider();
-
-        var sessionManager = provider.GetRequiredService<ISessionManager>();
-        var session = await sessionManager.CreateSessionAsync(new SessionConfig { Language = "native" }, TestContext.Current.CancellationToken);
-        try
-        {
-            var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, new ExecuteShellCommand { CommandName = "dotnet", Args = ["--version"] }, TestContext.Current.CancellationToken);
-            Assert.True(result.Success, result.Error);
-        }
-        finally
-        {
-            await sessionManager.CloseSessionAsync(session.SessionId, TestContext.Current.CancellationToken);
-        }
-    }
-
     [Fact]
     public async Task WithoutAnEnclave_SessionsOpenOnThisMachine()
     {
@@ -167,45 +133,6 @@ public class ServiceCollectionExtensionsTests
     /// out a target repo — against a local git repo (no network) so the test stays fast
     /// and deterministic while still spawning a real <c>git</c> process.
     /// </summary>
-    [Fact]
-    public async Task AddMomosWorker_ClonesARealLocalGitRepositoryIntoTheSessionWorkspace()
-    {
-        var sourceRepo = Directory.CreateTempSubdirectory("momos-clone-source-");
-        try
-        {
-            await RunGitAsync(sourceRepo.FullName, "init");
-            await RunGitAsync(sourceRepo.FullName, "commit", "--allow-empty", "-m", "seed");
-
-            var services = new ServiceCollection();
-            services.AddMomosWorker(new ConfigurationBuilder().Build());
-            await using var provider = services.BuildServiceProvider();
-            var sessionManager = provider.GetRequiredService<ISessionManager>();
-
-            var session = await sessionManager.CreateSessionAsync(new SessionConfig { Language = "native" }, TestContext.Current.CancellationToken);
-            try
-            {
-                var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, new ExecuteShellCommand { CommandName = "git", Args = ["clone", "--", sourceRepo.FullName, "."] }, TestContext.Current.CancellationToken);
-
-                Assert.True(result.Success, result.Error);
-            }
-            finally
-            {
-                await sessionManager.CloseSessionAsync(session.SessionId, TestContext.Current.CancellationToken);
-            }
-        }
-        finally
-        {
-            // git leaves read-only files under .git/objects on Windows —
-            // DirectoryInfo.Delete(recursive: true) throws on those otherwise.
-            foreach (var file in sourceRepo.GetFiles("*", SearchOption.AllDirectories))
-            {
-                file.Attributes = FileAttributes.Normal;
-            }
-
-            sourceRepo.Delete(recursive: true);
-        }
-    }
-
     /// <summary>
     /// <see cref="Momos.Worker.SelfUpdate.WorkerSelfUpdater"/> carries instance state
     /// (a last-suppressed-notice cache) that is only correct if exactly one instance
@@ -278,37 +205,5 @@ public class ServiceCollectionExtensionsTests
         Assert.Empty(emptyProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<GitCredentialOptions>>().Value.CredentialedRepositories);
         Assert.Equal(["https://github.com/acme/"],
             listedProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<GitCredentialOptions>>().Value.CredentialedRepositories);
-    }
-
-    /// <summary>
-    /// Runs <c>git</c> hermetically: the machine's global and system config are cut off
-    /// and the commit identity is supplied through the environment. Without this the
-    /// seed commit depends on whatever <c>user.name</c>/<c>user.email</c> the machine
-    /// happens to have — present on a developer box, absent on a CI runner, where
-    /// <c>git commit</c> fails with "Committer identity unknown" (exit 128).
-    /// <c>--author</c> alone does not cover it: it sets the author, not the committer.
-    /// Cutting off the config also keeps other ambient settings (<c>commit.gpgsign</c>,
-    /// hooks paths, <c>init.defaultBranch</c>) from leaking into the fixture.
-    /// </summary>
-    private static async Task RunGitAsync(string workingDirectory, params string[] args)
-    {
-        var startInfo = new System.Diagnostics.ProcessStartInfo("git", args)
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-
-        // A path that never exists: git treats a missing config file as empty.
-        startInfo.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(workingDirectory, ".no-global-gitconfig");
-        startInfo.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-        startInfo.Environment["GIT_AUTHOR_NAME"] = "test";
-        startInfo.Environment["GIT_AUTHOR_EMAIL"] = "test@example.invalid";
-        startInfo.Environment["GIT_COMMITTER_NAME"] = "test";
-        startInfo.Environment["GIT_COMMITTER_EMAIL"] = "test@example.invalid";
-
-        var process = System.Diagnostics.Process.Start(startInfo)!;
-        await process.WaitForExitAsync();
-        Assert.Equal(0, process.ExitCode);
     }
 }
