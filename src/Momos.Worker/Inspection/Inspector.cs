@@ -101,7 +101,10 @@ public sealed class Inspector(
             logger.LogInformation(
                 "{Rules} rule(s) for stored data written down:\n{List}\n{Unenforced} to try, in this order:\n{Tried}",
                 rules.Rules.Count, string.Join('\n', rules.Rules), rules.Suspicions.Count, string.Join('\n', rules.Suspicions.Select(s => s.Title)));
-            found.AddRange(rules.Suspicions.Select((s, rank) => (rank, s)));
+
+            // Two of these for one of every area: of those tried, more than half held up, of the areas' fewer than one in ten,
+            // and what comes last is not tried when the tokens run out.
+            found.AddRange(rules.Suspicions.Select((s, rank) => (rank / 2, s)));
         }
 
         for (var i = 0; i < areas.Count; i++)
@@ -114,7 +117,7 @@ public sealed class Inspector(
             found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
         }
 
-        // The first of every area before the second of any: if something is cut, it is what each area ranked last.
+        // The first ones of every pass before the next of any: if something is cut, it is what each area ranked last.
         var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion).ToList();
         for (var i = 0; i < suspicions.Count; i++)
         {

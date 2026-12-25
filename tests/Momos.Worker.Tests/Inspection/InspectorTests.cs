@@ -647,6 +647,17 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task OfTheRulesNothingEnforces_TwoAreTriedForOneOfEveryArea()
+    {
+        _storedData = Pass(Records("Order"), Rule("r1"), Rule("r2"), Rule("r3"));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1"), Suspect("a2")),
+            Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(["r1", "r2", "a1", "r3", "a2"], Outcomes(record).Select(o => o.Split(' ')[^2]));
+    }
+
+    [Fact]
     public async Task WhatEachAreaRankedFirst_IsTriedFirst()
     {
         var record = await InspectAsync(null,
