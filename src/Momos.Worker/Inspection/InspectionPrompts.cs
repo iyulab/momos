@@ -328,6 +328,13 @@ public static class InspectionPrompts
         }
 
         text.AppendLine("</data>");
+        if (suspicion.Stored)
+        {
+            text.AppendLine().AppendLine("Here it is the project that must store it. First find how the project itself writes this record: the request its client sends, or")
+                .AppendLine("the function behind it. Your test may write what has to be there beforehand into the database, but not the record in question. If")
+                .AppendLine("the project has no way to write it, drop the suspicion.");
+        }
+
         if (reported.Count > 0)
         {
             text.AppendLine().AppendLine("Already reported in this inspection. If yours is the same defect, call SameAsFinding with its number, without trying it again. Findings of earlier inspections that the project knowledge shows do not count: try those.").AppendLine("<data>");

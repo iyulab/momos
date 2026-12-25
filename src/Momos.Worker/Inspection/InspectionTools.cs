@@ -128,7 +128,7 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 }
 
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs)
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, bool stored = false)
 {
     private const int MaxReadsInARow = 10;
 
@@ -151,11 +151,38 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
 
     public IReadOnlyList<AIFunction> All() =>
     [
-        AIFunctionFactory.Create(_reporting.ReportFinding), AIFunctionFactory.Create(DropSuspicion), AIFunctionFactory.Create(WithdrawFinding),
+        stored ? AIFunctionFactory.Create(ReportStored, nameof(FindingReportingTools.ReportFinding)) : AIFunctionFactory.Create(_reporting.ReportFinding),
+        AIFunctionFactory.Create(DropSuspicion), AIFunctionFactory.Create(WithdrawFinding),
         // Offered as a choice of its own, and only when there is something to be the same as: as an argument of
         // the other one it was filled in for suspicions that were simply wrong.
         .. _before > 0 ? [AIFunctionFactory.Create(SameAsFinding)] : Array.Empty<AIFunction>(),
     ];
+
+    // Told that a missing constraint alone is no defect, testers still wrote two rows into the table themselves and
+    // reported that both were there: it shows what the database does, not that the project ever does it.
+    [Description("Report the defect you reproduced: the project itself stored what it must not. The quoted output is checked: it must be what a call that ran something returned.")]
+    private async Task<string> ReportStored(
+        FindingCategory category,
+        [Description("The defect: what happens, when, and what should happen instead.")] string description,
+        [Description("How to reproduce it, step by step.")] string steps,
+        [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
+        [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test. " +
+            "Empty if your test wrote to the database itself, through SQL or through the project's data context.")] string? storedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(storedBy) || WritesItself().IsMatch(storedBy))
+        {
+            return _reporting.Refuse("that your test could write it into the database shows only that no constraint is there. Let the project store it: send the request that its client sends, or call the "
+                + "function that handles it, twice if it is about a second one, and quote what is stored then. If no way into the project stores it, call DropSuspicion.");
+        }
+
+        return outputs.Typed(storedBy)
+            ? await _reporting.ReportFinding(category, description, steps, output, cancellationToken)
+            : _reporting.Refuse("what StoredBy names stands in none of your commands. Copy it from the test you ran.");
+    }
+
+    [GeneratedRegex(@"\bINSERT\s+INTO\b|SaveChanges|ExecuteSql|\.Add(?:Range)?(?:Async)?\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WritesItself();
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
     public string? RefuseCommand(CommandKind kind) =>

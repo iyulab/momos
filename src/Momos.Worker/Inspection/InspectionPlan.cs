@@ -21,7 +21,8 @@ public sealed record InspectionArea(string Name, string Files, string ExpectedBe
 /// <param name="Trigger">The input or the sequence of steps that should show it.</param>
 /// <param name="Expected">What should happen, and where that expectation comes from.</param>
 /// <param name="Code">The code at <paramref name="Location"/>; null when the project has no repository.</param>
-public sealed record Suspicion(string Title, string Location, string Trigger, string Expected, string? Code);
+/// <param name="Stored">Whether it says that the project stores something it must not; then it is the project that has to store it.</param>
+public sealed record Suspicion(string Title, string Location, string Trigger, string Expected, string? Code, bool Stored = false);
 
 /// <summary>How the try of one suspicion ended.</summary>
 public enum SuspicionOutcome

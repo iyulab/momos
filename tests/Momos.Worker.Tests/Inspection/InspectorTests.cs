@@ -624,6 +624,28 @@ public sealed class InspectorTests
         Assert.Empty(Outcomes(record));
     }
 
+    [Theory]
+    [InlineData("test", true)]
+    [InlineData(null, false)]
+    [InlineData("db.SaveChangesAsync()", false)]
+    [InlineData("POST /never-sent", false)]
+    public async Task ThatTheTestCouldWriteItIntoTheDatabase_IsNoFinding(string? storedBy, bool reported)
+    {
+        _storedData = Pass(Records("Order"), Rule("r1", ordinary: true));
+        var report = Call("ReportFinding", new()
+        {
+            ["category"] = FindingCategory.FunctionalDefect,
+            ["description"] = "The order is stored twice",
+            ["steps"] = "Send it twice",
+            ["output"] = "Expected: 400\nActual: 200",
+            ["storedBy"] = storedBy,
+        });
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), report));
+
+        Assert.Equal(reported ? 1 : 0, record.Findings.Findings.Count);
+    }
+
     [Fact]
     public async Task WhatEachAreaRankedFirst_IsTriedFirst()
     {

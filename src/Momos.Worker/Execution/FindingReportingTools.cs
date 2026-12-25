@@ -19,7 +19,7 @@ public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outp
 
     private readonly List<string> _refusals = [];
 
-    private string Refuse(string why)
+    internal string Refuse(string why)
     {
         _refusals.Add(why);
         return $"Rejected: {why}";

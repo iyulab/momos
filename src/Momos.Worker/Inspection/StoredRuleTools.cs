@@ -205,7 +205,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record}:", StringComparison.OrdinalIgnoreCase));
         _unenforced.Add((ordinary, onlyOnce, givenByUser, rank, new Suspicion(
             $"{record}: nothing enforces that {rule}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
-            $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code)));
+            $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code, Stored: true)));
     }
 
     [Description("Write down one other rule that must always hold for something this project stores, and the place that enforces it.")]

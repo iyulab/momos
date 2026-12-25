@@ -43,6 +43,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         _entries.Add(new Entry(Clip(line), Normalize(Keep($"{error}\n{output}")), IsCommand: true, kind <= CommandKind.Writes));
     }
 
+    /// <summary>Whether the agent's own commands contain <paramref name="text"/>, such as a call in the test it wrote.</summary>
+    public bool Typed(string text) => Normalize(text) is { Length: > 0 } sought && _typed.Exists(t => t.Contains(sought, StringComparison.Ordinal));
+
     /// <summary>Records what a browser showed. A page's text may well be in the repository too; that it was on the screen is what counts.</summary>
     public void AddBrowserCall(string tool, string summary, string output)
     {
