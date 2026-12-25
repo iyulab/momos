@@ -515,6 +515,39 @@ public sealed class InspectorTests
         Assert.Equal(["SuspicionUnsettled a1 False"], Outcomes(record));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("first: 404 Not Found", true)]
+    [InlineData("a line nobody printed", true)]
+    [InlineData("Expected: 400", false)]
+    public async Task DroppingASuspicion_IsQuestionedOnce_UnlessTheActionWasSeenGoingThrough(string? wentThrough, bool questioned)
+    {
+        var drop = Call("DropSuspicion", new() { ["reason"] = "It refused both.", ["wentThrough"] = wentThrough });
+        var tester = questioned ? Pass(Try(), drop, Drop()) : Pass(Try(), drop);
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), tester);
+
+        var answers = tester.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString() ?? "").ToList();
+        Assert.Equal(questioned ? 1 : 0, answers.Count(a => a.Contains("when everything about it is right", StringComparison.Ordinal)));
+        Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task ASuspicionDroppedTooEarly_CanStillBecomeAFinding()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Try(), Drop(), Try(), Report()));
+
+        Assert.Equal(["SuspicionConfirmed a1 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task AReasonThatOnlyNamesTheOtherField_IsNoReason()
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Try(), Call("DropSuspicion", new() { ["reason"] = "cannotBeRun" })));
+
+        Assert.Equal(["SuspicionUnsettled a1 False"], Outcomes(record));
+    }
+
     [Fact]
     public async Task ASuspicionThatCannotBeRun_IsNotSettled()
     {

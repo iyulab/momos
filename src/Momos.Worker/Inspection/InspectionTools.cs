@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Momos.Worker.Analysis;
 using Momos.Worker.Execution;
@@ -127,7 +128,7 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 }
 
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
-public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs)
 {
     private const int MaxReadsInARow = 10;
 
@@ -135,6 +136,7 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
     private readonly int _before = findings.Findings.Count;
     private readonly int _runsBefore = outputs.Runs;
     private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
+    private bool _askedWhetherItWentThrough;
 
     public SuspicionOutcome Outcome =>
         findings.Findings.Count > _before ? SuspicionOutcome.Confirmed : _ended;
@@ -188,13 +190,21 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
     }
 
     [Description("Drop the suspicion because you ran it and the project did the right thing.")]
-    public string DropSuspicion(
+    public async Task<string> DropSuspicion(
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
-        [Description("True only if you tried and this sandbox has no way to run it. Not when the behavior is intended or the suspicion is wrong.")] bool cannotBeRun = false)
+        [Description("True only if you tried and this sandbox has no way to run it. Not when the behavior is intended or the suspicion is wrong.")] bool cannotBeRun = false,
+        [Description("The line of your output, copied exactly, that shows the project carrying the action out when everything about it is right: " +
+            "the first of two stored, the ordinary value accepted.")] string? wentThrough = null,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {
             return "Rejected: Reason must not be empty.";
+        }
+
+        if (reason.Trim().Equals(nameof(cannotBeRun), StringComparison.OrdinalIgnoreCase))
+        {
+            return "Rejected: say in Reason what you ran and what stopped it, and set CannotBeRun to true.";
         }
 
         // Some drop a suspicion to say that they are done with it, others because they think better of the finding.
@@ -220,6 +230,21 @@ public sealed class CheckTools(FindingSink findings, RunOutputLedger outputs)
         }
 
         (_ended, Reason) = (SuspicionOutcome.Dropped, reason.Trim());
+
+        // A test that asked at the wrong address got "not found" for the first request and for the second, and the
+        // tester took it for the project refusing the second. It stands as dropped, so nothing is lost if nobody answers.
+        if (!_askedWhetherItWentThrough
+            && (string.IsNullOrWhiteSpace(wentThrough) || NotLetIn().IsMatch(wentThrough) || (await outputs.FindAsync(wentThrough, cancellationToken)).Found is null))
+        {
+            _askedWhetherItWentThrough = true;
+            return "Noted, but no output of yours was named that shows the project carrying the action out when everything about it is right. "
+                + "If it was refused then too — 401, 403, 404, a missing field — your test never got to what the suspicion is about: look up the address, the sign-in and the fields that the "
+                + "project's own client sends, run it again, and call ReportFinding or DropSuspicion with what it shows. If the suspicion is wrong for another reason, call DropSuspicion again and say so.";
+        }
+
         return "Dropped. Finish now.";
     }
+
+    [GeneratedRegex(@"\b40[1345]\b|Unauthorized|Forbidden|Not ?Found", RegexOptions.CultureInvariant)]
+    private static partial Regex NotLetIn();
 }
