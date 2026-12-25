@@ -64,7 +64,7 @@ public sealed class Inspector(
         if (services is not null)
         {
             var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
-            var loaders = await SchemaLoader.PlaceAsync(runtime, session, cancellationToken);
+            var loaders = await SchemaLoader.PlaceAsync(runtime, session, logger, cancellationToken);
             record.RefuseCommand = tools.RefuseCommand;
             await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup(), loaders),
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
@@ -96,7 +96,7 @@ public sealed class Inspector(
             var rules = new StoredRuleTools(o.MaxStoredRulesTried, sources);
             await RunAsync("stored data", rules.All(), InspectionPrompts.StoredRules(project, focus, areas, o.MaxStoredRulesTried, browserText),
                 o.MaxStoredRulesTokens, InspectionPrompts.StoredRulesWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count + 1)),
-                missing: () => rules.WithoutRule is { Count: > 0 } open ? InspectionPrompts.StoredRulesUnfinished(open)
+                missing: () => rules.NotToldApart is { Count: > 0 } open ? InspectionPrompts.StoredRulesUnfinished(open)
                     : rules.Rules.Count == 0 ? InspectionPrompts.StoredRulesNotBegun : null);
             logger.LogInformation(
                 "{Rules} rule(s) for stored data written down:\n{List}\n{Unenforced} to try, in this order:\n{Tried}",

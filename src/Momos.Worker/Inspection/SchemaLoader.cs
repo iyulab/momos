@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using Momos.Worker.Execution;
 
 namespace Momos.Worker.Inspection;
@@ -24,8 +25,8 @@ public static partial class SchemaLoader
     ];
 
     /// <summary>The commands that are ready to use, one for each database engine the project has a driver for.
-    /// Empty when it has none, or when the program does not build in this sandbox.</summary>
-    public static async Task<IReadOnlyList<string>> PlaceAsync(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, CancellationToken cancellationToken)
+    /// Empty when it has none, or when the program does not build in this sandbox, which is logged with what the build said.</summary>
+    public static async Task<IReadOnlyList<string>> PlaceAsync(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, ILogger logger, CancellationToken cancellationToken)
     {
         var references = await runtime.ExecuteAsync(session, new ExecutionCommand("git",
             ["grep", "-h", "-I", "-E", "<Package(Reference|Version) ", "HEAD", "--", "*.csproj", "*.fsproj", "*.vbproj", "*.props", "*.targets"]), cancellationToken);
@@ -41,9 +42,15 @@ public static partial class SchemaLoader
             var path = $"{Folder}/apply-{engine}";
             var line = $"mkdir -p {Folder} && cd {Folder} && printf %s '{Encoded(Program(engine, package, version))}' | base64 -d > {path}.cs"
                 + $" && printf %s '{Encoded(Script(engine))}' | base64 -d > {path} && chmod +x {path} && dotnet build {path}.cs --nologo -v q";
-            if ((await runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", line]), cancellationToken)).Success)
+            var built = await runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", line]), cancellationToken);
+            if (built.Success)
             {
                 ready.Add(path);
+            }
+            else
+            {
+                logger.LogWarning("The program that applies SQL files to {Engine} with {Package} {Version} does not build here, so testers go without it:\n{Output}\n{Error}",
+                    engine, package, version, built.Output, built.Error);
             }
         }
 

@@ -214,14 +214,118 @@ public sealed class InspectorTests
         Assert.Equal(["SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
     }
 
-    [Fact]
-    public async Task ARecordLeftWithoutARule_IsAskedForOnce()
+    private static ChatResponse Identity(string on, string[] by, bool given = true, string? checkedAt = null, string? twiceBy = "submit the form twice", string? harm = "it is counted twice") => Call("RecordIdentity", new()
     {
-        _storedData = new FakeChatClient([Records("Order", "OrderItem", "Proof"), Rule("r1", "Order.cs 2", on: "dbo.Order"), Done(), Rule("r2", "Order.cs 2", on: "Proof (table)")], Done());
+        ["record"] = on,
+        ["toldApartBy"] = by,
+        ["file"] = "Order.cs",
+        ["lines"] = "3",
+        ["givenByUser"] = given,
+        ["checkedAt"] = checkedAt,
+        ["twiceBy"] = twiceBy,
+        ["harm"] = harm,
+    });
+
+    private void Repository(params string[] lines)
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c is { Name: "git", Args: ["grep", ..] }
+            ? new ExecutionCommandResult(true, string.Join('\n', lines.Select(l => c.Args.Contains("-h") ? l[(l.LastIndexOf(':') + 1)..] : l)), null, 1)
+            : respond(c);
+    }
+
+    private string Answers() =>
+        string.Join('\n', _storedData.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString()));
+
+    [Fact]
+    public async Task ARecordNotToldApart_IsAskedFor_WhateverOtherRuleItHas()
+    {
+        _storedData = new FakeChatClient(
+            [Records("Order", "OrderItem", "Proof", "Memo"), Rule("r1", "Order.cs 2", on: "OrderItem"), Identity("dbo.Order", ["No"], checkedAt: "Order.cs 2"), Identity("dbo.Order", ["No"], checkedAt: "Order.cs 2"),
+                Identity("Memo", []), Identity("Memo", []), Done()], Done());
 
         await InspectAsync(null, Pass(Area("a")), Pass());
 
-        Assert.Contains("no rule yet: OrderItem, Proof.", Prompt(_storedData));
+        Assert.Contains("tells two of them apart: OrderItem, Proof.", Prompt(_storedData));
+    }
+
+    [Fact]
+    public async Task ATesterThatGetsOnWithWhatItOwes_IsAskedForTheRest_AndLetGoOnceItDoesNot()
+    {
+        _storedData = new FakeChatClient(
+            [Records("Order", "Proof"), Done(), Identity("Order", []), Identity("Order", []), Done()], Done());
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        var asked = _storedData.LastMessages!.Where(m => m.Role == ChatRole.User).Select(m => m.Text).ToList();
+        Assert.Single(asked, t => t.StartsWith("Of these records it is not said yet what tells two of them apart: Order, Proof.", StringComparison.Ordinal));
+        Assert.Single(asked, t => t.StartsWith("Of these records it is not said yet what tells two of them apart: Proof.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task WhatMayBeStoredTwice_IsTriedBeforeOtherRules_AndFirstWhereAUserGivesTheValue()
+    {
+        _storedData = Pass(Records("Order", "Line", "Proof"), Rule("r1", ordinary: true),
+            Identity("Line", ["OrderId", "LineNo"], given: false), Identity("Line", ["OrderId", "LineNo"], given: false),
+            Identity("Proof", ["ItemId"]), Identity("Proof", ["ItemId", "Round"]));
+
+        var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(["SuspicionDropped Proof: nothing enforces that no two are stored with the same ItemId and Round True", "SuspicionDropped Order: nothing enforces that r1 True"], Outcomes(record));
+    }
+
+    [Theory]
+    [InlineData("HEAD:db/Proof.sql:9: CONSTRAINT UK UNIQUE NONCLUSTERED ([ItemId] ASC, [Round] ASC)", true)]
+    [InlineData("HEAD:db/Proof.sql:9: CREATE UNIQUE INDEX UK_Round ON dbo.Proof (Round)", true)]
+    [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => new { p.ItemId, p.Round }).IsUnique()", true)]
+    [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => p.Round).IsUnique()", true)]
+    [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => p.Round).IsUnique(false)", false)]
+    [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => p.Round)", false)]
+    [InlineData("HEAD:db/Proof.sql:9: CREATE UNIQUE INDEX UK_Token ON dbo.Proof (ShareToken) WHERE ShareToken IS NOT NULL", false)]
+    [InlineData("HEAD:db/Proof.sql:9: UNIQUE (ItemId, Round, SentAt)", false)]
+    [InlineData("HEAD:db/Proof.sql:9: CREATE UNIQUE INDEX UK_Round ON dbo.Proof (Round) WHERE Round IS NOT NULL", false)]
+    public async Task WhetherTheSchemaRefusesTheSecondOne_IsLookedUp(string constraint, bool holds)
+    {
+        Repository(constraint);
+        _storedData = Pass(Records("Proof"), Identity("Proof", ["ItemId", "Round"]), Identity("Proof", ["ItemId", "Round"]));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
+
+        Assert.Equal(holds ? 0 : 1, Outcomes(record).Length);
+        Assert.Contains(constraint["HEAD:".Length..], Answers());
+    }
+
+    [Theory]
+    [InlineData("ItemId", "May two of them rightly have the same ItemId?")]
+    [InlineData(null, "the first one entered again")]
+    public async Task AnIdentityNothingHolds_IsAskedOnceMore_WithTheDefinitionAtHand(string? column, string asked)
+    {
+        _storedData = Pass(Records("Proof"), Identity("Proof", column is null ? [] : [column]));
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Contains(asked, Answers());
+        Assert.Contains("This is what you gave as Proof:", Answers());
+    }
+
+    [Fact]
+    public async Task AnIdentityWithoutAnActionOrHarm_IsNotTried()
+    {
+        _storedData = Pass(Records("Order"), Identity("Order", ["No"]), Identity("Order", ["No"], twiceBy: null), Identity("Order", ["No"], harm: null));
+
+        Assert.Empty(Outcomes(await InspectAsync(null, Pass(Area("a")), Pass())));
+    }
+
+    [Fact]
+    public async Task TablesTheSchemaDefinesAndNobodyNamed_AreShownOnce()
+    {
+        Repository("CREATE TABLE [dbo].[Order] (", "create table if not exists proof(", "public DbSet<Model.Memo> Memos => Set<Model.Memo>();");
+        _storedData = Pass(Records("Order"), Records("proof"));
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Contains("The schema also defines: proof, Memo.", Answers());
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(Answers(), "also defines"));
     }
 
     [Fact]

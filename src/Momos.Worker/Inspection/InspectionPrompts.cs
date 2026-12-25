@@ -31,15 +31,15 @@ public static class InspectionPrompts
     public const string SurveyWrapUp =
         "Stop exploring. Call RecordSetup with what you know works if you have not, then ProposeArea for each area; without areas the testers have nothing to start from.";
 
-    public const string StoredRulesWrapUp = "Stop reading. Call RecordRule for the rules you know of now, then finish.";
+    public const string StoredRulesWrapUp = "Stop reading. Call RecordIdentity for the records that lack it and RecordRule for the rules you know of now, then finish.";
 
-    /// <summary>Asked once of a tester who stopped before every record it named had a turn.</summary>
+    /// <summary>Asked of a tester who stopped before every record it named had a turn, and again while it gets on with them.</summary>
     public const string StoredRulesNotBegun =
-        "You have written nothing down. If the project stores records that its users create or change, call NameRecords with what you have seen, then RecordRule for each. If it stores none, finish.";
+        "You have written nothing down. If the project stores records that its users create or change, call NameRecords with what you have seen, then RecordIdentity for each. If it stores none, finish.";
 
     public static string StoredRulesUnfinished(IReadOnlyList<string> records) =>
-        $"These records have no rule yet: {string.Join(", ", records)}. For each, read its definition, say what tells two of them apart " +
-        "and whether anything stops the same one from being stored twice, and call RecordRule.";
+        $"Of these records it is not said yet what tells two of them apart: {string.Join(", ", records)}. For each, read its definition " +
+        "and call RecordIdentity.";
 
     public const string AreaWrapUp = "Stop reading. Call ProposeSuspicion for what you have now, then finish.";
 
@@ -164,14 +164,18 @@ public static class InspectionPrompts
             .AppendLine("try the rules that nothing enforces.")
             .AppendLine()
             .AppendLine("First list the definitions of all stored records and call NameRecords with every kind that the project's users create or")
-            .AppendLine("change, also those that hang off another one. Then give each of them its turn before you give any a second one. In the")
-            .AppendLine("first turn, settle what tells two of them apart for a person, and whether anything stops the same one from being stored")
-            .AppendLine("twice: a generated id does not. In the second turn, take the other rules. For each record:")
-            .AppendLine("1. Read its definition: the schema with its keys, constraints and indexes, and the class it is mapped to.")
-            .AppendLine("2. Ask what a person who relies on these records takes for granted about them: which of them may exist only once and by")
-            .AppendLine("   what they are told apart, what may not be missing or out of range, what they must belong to, what must add up with")
-            .AppendLine("   other records, what may no longer change once something has happened.")
-            .AppendLine("3. For each rule, look for the place that enforces it: a constraint in the schema, or a check on every way that writes the")
+            .AppendLine("change, also those that hang off another one. Then take two turns.")
+            .AppendLine()
+            .AppendLine("First turn, for every record: read its definition — the schema with its keys, constraints and indexes, and the class it is")
+            .AppendLine("mapped to — and call RecordIdentity with what tells two of them apart for a person and what stops the same one from being")
+            .AppendLine("stored twice. A generated id does not: the same thing entered again gets another id. Do not begin the second turn before")
+            .AppendLine("every record had this one.")
+            .AppendLine()
+            .AppendLine("Second turn, the other rules. For each record:")
+            .AppendLine("1. Ask what a person who relies on these records takes for granted about them: how many may be open or valid at a time,")
+            .AppendLine("   what may not be missing or out of range, what they must belong to, what must add up with other records, what may no")
+            .AppendLine("   longer change once something has happened.")
+            .AppendLine("2. For each rule, look for the place that enforces it: a constraint in the schema, or a check on every way that writes the")
             .AppendLine("   record. Open that place and read it; a name, a comment or a class that only holds the values enforces nothing, and a")
             .AppendLine("   check in a user interface does not hold for the other ways in. Then call RecordRule, also for the rules that are")
             .AppendLine("   enforced.")

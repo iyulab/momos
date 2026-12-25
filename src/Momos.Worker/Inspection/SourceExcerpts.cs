@@ -11,6 +11,7 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
     private const int MaxLines = 120;
     private const int MaxChars = 6_000;
     private const int MaxConstraints = 12;
+    private const int MaxTables = 80;
 
     /// <summary>A file of the checked-out commit, the cited lines with some around them; null when there is no such file.</summary>
     public async Task<string?> ReadAsync(string file, string? lines, CancellationToken cancellationToken)
@@ -47,9 +48,16 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
         var inFile = new Regex($@"^HEAD:(?:[^:]*/)?{Regex.Escape(word)}\.[^:/]+:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var inLine = new Regex($@"^HEAD:[^:]+:\d+:.*(?<![\p{{L}}\d]){Regex.Escape(word)}(?![\p{{L}}\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return [.. (found ?? "").Split('\n').Where(l => inFile.IsMatch(l) || inLine.IsMatch(l))
-
             .OrderByDescending(l => l.Contains("unique", StringComparison.OrdinalIgnoreCase))
             .Select(l => l["HEAD:".Length..].Trim()).Select(l => l.Length > 200 ? l[..200] : l).Take(MaxConstraints)];
+    }
+
+    /// <summary>The names of the tables the checked-out commit defines, in SQL or as sets of a data context.</summary>
+    public async Task<IReadOnlyList<string>> TablesAsync(CancellationToken cancellationToken)
+    {
+        var found = await ContentAsync("git",
+            ["grep", "-h", "-i", "-I", "-E", @"create[[:space:]]+table|\bDbSet<", "HEAD", "--", ":!*.md", ":!*test*", ":!*Test*"], cancellationToken);
+        return [.. Table().Matches(found ?? "").Select(m => m.Groups["name"].Value).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxTables)];
     }
 
     private async Task<string?> ContentAsync(string command, string[] args, CancellationToken cancellationToken)
@@ -69,6 +77,9 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
 
     [GeneratedRegex(@"^\s*[\[""`]?(?:\w+[\]""`]?\.[\[""`]?)*(?<name>\w+)", RegexOptions.CultureInvariant)]
     private static partial Regex RecordName();
+
+    [GeneratedRegex(@"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[\[""`]?\w+[\]""`]?\.)*[\[""`]?(?<name>\w+)|\bDbSet<(?:\w+\.)*(?<name>\w+)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Table();
 
     [GeneratedRegex(@"(\d+)(?:\s*-\s*L?(\d+))?")]
     private static partial Regex LineRange();

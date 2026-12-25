@@ -9,18 +9,21 @@ namespace Momos.Worker.Inspection;
 /// What the pass over the stored data writes down: each rule that must hold, with the place that enforces it.
 /// A rule for which no such place can be named is a suspicion. Asking for the place, and reading it, is the
 /// point: asked only what may go wrong, a tester names what the code does and overlooks what it never does.
-/// The kinds of record are named before any rule, and those left without one are asked for: left to itself, a
-/// tester stays with the one or two records everybody thinks of first.
+/// The kinds of record are named before any rule, and for each it is asked what tells two of them apart: left to
+/// itself, a tester stays with the one or two records everybody thinks of first, and takes a record for done
+/// once any rule for it is written down. Whether the schema holds the answer is looked up here, not taken from the tester.
 /// </summary>
 public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts sources)
 {
-    private const int MaxRecords = 24;
+    private const int MaxRecords = 30;
 
     private readonly List<string> _records = [];
-    private readonly HashSet<string> _covered = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _toldApart = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _known = [];
     private readonly List<string> _rules = [];
     private readonly HashSet<string> _constraintsShown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _definitionsShown = new(StringComparer.OrdinalIgnoreCase);
+    private bool _tablesShown;
     private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, Suspicion Suspicion)> _unenforced = [];
 
     /// <summary>The rules written down, each with what was named as enforcing it.</summary>
@@ -32,14 +35,16 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     public IReadOnlyList<Suspicion> Suspicions =>
         [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
 
-    /// <summary>The records that were named and have no rule yet.</summary>
-    public IReadOnlyList<string> WithoutRule => [.. _records.Where(r => !_covered.Contains(r))];
+    /// <summary>The records that were named and of which it is not said yet what tells two apart.</summary>
+    public IReadOnlyList<string> NotToldApart => [.. _records.Where(r => !_toldApart.Contains(r))];
 
-    public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(NameRecords), AIFunctionFactory.Create(RecordRule)];
+    public IReadOnlyList<AIFunction> All() =>
+        [AIFunctionFactory.Create(NameRecords), AIFunctionFactory.Create(RecordIdentity), AIFunctionFactory.Create(RecordRule)];
 
     [Description("Name every kind of record this project stores that its users create or change, before you write down rules for them.")]
-    public string NameRecords(
-        [Description("The tables, collections or files, as the code names them, those the users write most often first.")] string[] records)
+    public async Task<string> NameRecords(
+        [Description("The tables, collections or files, as the code names them, those the users write most often first.")] string[] records,
+        CancellationToken cancellationToken = default)
     {
         foreach (var record in (records ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim()))
         {
@@ -49,17 +54,157 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             }
         }
 
-        return _records.Count == 0 ? "Rejected: name at least one record." : "Recorded." + StillOpen();
+        if (_records.Count == 0)
+        {
+            return "Rejected: name at least one record.";
+        }
+
+        var others = "";
+        if (!_tablesShown)
+        {
+            _tablesShown = true;
+            var missing = (await sources.TablesAsync(cancellationToken)).Where(t => !_records.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList();
+            others = missing.Count > 0
+                ? $" The schema also defines: {string.Join(", ", missing)}. If the users create or change any of these, call NameRecords again with them."
+                : "";
+        }
+
+        return "Recorded." + others + StillOpen();
     }
 
-    private string StillOpen() => WithoutRule is { Count: > 0 } open ? $" Without a rule so far: {string.Join(", ", open)}." : "";
+    private string StillOpen() => NotToldApart is { Count: > 0 } open ? $" RecordIdentity is still missing for: {string.Join(", ", open)}." : "";
 
     // The model says "Order", "dbo.Order" or "Order (the order table)" for the same record.
-    private void Cover(string record) =>
-        _covered.UnionWith(_records.Where(r => Regex.IsMatch(record, $@"(?<!\w){Regex.Escape(r)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+    private void ToldApart(string record) =>
+        _toldApart.UnionWith(_records.Where(r => Regex.IsMatch(record, $@"(?<!\w){Regex.Escape(r)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             || Regex.IsMatch(r, $@"(?<!\w){Regex.Escape(record.Trim())}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)));
 
-    [Description("Write down one rule that must always hold for something this project stores, and the place that enforces it.")]
+    [Description("Say what tells two records of one kind apart for a person, and what stops the same one from being stored twice.")]
+    public async Task<string> RecordIdentity(
+        [Description("What is stored: the table, collection or file, as the code names it.")] string record,
+        [Description("The columns whose values together tell two of them apart for a person, as the schema names them, such as OrderId and LineNo. " +
+            "Never the generated id. Empty if two that are alike in everything may rightly stand side by side.")] string[]? toldApartBy,
+        [Description("The file that defines this record or writes it, as a path from the workspace root.")] string file,
+        [Description("The lines in that file, such as 120-150.")] string lines,
+        [Description("True if a user types or picks one of these values; false if the code numbers them by itself.")] bool givenByUser = false,
+        [Description("A check in the code, on every way that writes the record, that refuses the second one: file and lines that you have read. " +
+            "Empty if there is none. The constraints of the schema are looked up for you.")] string? checkedAt = null,
+        [Description("If nothing refuses it: the exact action that stores the same one twice, step by step.")] string? twiceBy = null,
+        [Description("If nothing refuses it: what somebody then sees, counts or does wrongly because of the two.")] string? harm = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(record) || string.IsNullOrWhiteSpace(file))
+        {
+            return "Rejected: Record and File must not be empty.";
+        }
+
+        if (_records.Count == 0)
+        {
+            return "Rejected: call NameRecords first.";
+        }
+
+        record = record.Trim();
+        string[] columns = [.. (toldApartBy ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim())];
+        var definition = await sources.ReadAsync(file, lines, cancellationToken);
+        if (columns.Length == 0)
+        {
+            if (definition is not null && _definitionsShown.Add(record))
+            {
+                return $"Not recorded yet. This is what you gave as {record}:\n{definition}\n"
+                    + "By what would a person see that the second of two is the first one entered again: what it hangs on, and its number, round, kind or date? "
+                    + "Send it again with those columns. Only if nobody would mind the second one, send the same again.";
+            }
+
+            _rules.Add($"{record}: two that are alike may stand side by side");
+            ToldApart(record);
+            return "Recorded." + StillOpen();
+        }
+
+        var rule = $"no two are stored with the same {string.Join(" and ", columns)}";
+        if (!_known.Add($"identity {ModelIds.NormalizeTopic(record)}"))
+        {
+            return "Rejected: that is already written down for this record.";
+        }
+
+        var constraints = await sources.ConstraintsOnAsync(record, cancellationToken);
+        if (constraints.FirstOrDefault(c => HoldsApart(c, columns)) is { } holds)
+        {
+            return Hold($"{record}: {rule} — {holds}");
+        }
+
+        if (definition is null)
+        {
+            return Again($"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.");
+        }
+
+        // Asked once, with the definition at hand: a tester names what the record hangs on and leaves out what counts the
+        // records under it, and a constraint can be spread over lines or built in code, which only a reader sees.
+        if (_definitionsShown.Add(record))
+        {
+            _constraintsShown.Add(record);
+            return Again($"Not recorded yet. No constraint over {string.Join(" and ", columns)} was found on {record}."
+                + (constraints.Count > 0 ? $" The repository has these:\n{string.Join('\n', constraints)}" : "")
+                + $"\nThis is what you gave as {record}:\n{definition}\n"
+                + $"1. May two of them rightly have the same {string.Join(" and ", columns)}? Then the columns in which those two differ, such as a round, a number, a kind or a date, belong to ToldApartBy too.\n"
+                + "2. Leave out what somebody can change later while it stays the same one, such as a status, a note or a token: two entered by mistake may differ in it.\n"
+                + "3. If a constraint or a check in the code refuses the second one, give it as CheckedAt.\nSend it again, corrected or the same.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(checkedAt))
+        {
+            return await sources.ReadAsync(PlaceOf(checkedAt).File, PlaceOf(checkedAt).Lines, cancellationToken) is null
+                ? Again($"Rejected: there is no file '{PlaceOf(checkedAt).File}' in the repository. Give the file and lines of the check, or leave CheckedAt empty if there is none.")
+                : Hold($"{record}: {rule} — {checkedAt.Trim()}");
+        }
+
+        if (string.IsNullOrWhiteSpace(twiceBy) || string.IsNullOrWhiteSpace(harm))
+        {
+            return Again("Rejected: if nothing refuses the second one, say in TwiceBy which action stores it and in Harm what then goes wrong for somebody. "
+                + "If nothing does, two alike may stand side by side: leave ToldApartBy empty.");
+        }
+
+        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: givenByUser, onlyOnce: true);
+        ToldApart(record);
+        return "Recorded. A tester will try it." + StillOpen();
+
+        string Hold(string held)
+        {
+            _rules.Add(held);
+            ToldApart(record);
+            return $"Recorded: {held}." + StillOpen();
+        }
+
+        string Again(string answer)
+        {
+            _known.Remove($"identity {ModelIds.NormalizeTopic(record)}");
+            return answer;
+        }
+    }
+
+    // A unique index over some of the columns that tell two apart refuses the second one all the more. One that
+    // skips some rows may hold for a token that is often empty and say nothing about the record: a reader decides.
+    private static bool HoldsApart(string constraint, string[] columns) =>
+        UniqueOver().Match(constraint) is { Success: true } unique
+        && Name().Matches(unique.Groups["columns"].Value).Select(m => m.Value).Where(n => !n.Equals("ASC", StringComparison.OrdinalIgnoreCase) && !n.Equals("DESC", StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } over
+        && over.All(o => columns.Contains(o, StringComparer.OrdinalIgnoreCase))
+        && !Filtered().IsMatch(constraint);
+
+    private static (string File, string? Lines) PlaceOf(string place)
+    {
+        var match = Place().Match(place);
+        return (match.Groups["file"].Value, match.Groups["lines"].Value);
+    }
+
+    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce)
+    {
+        _rules.Add($"{record}: {rule} — nothing");
+        var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record}:", StringComparison.OrdinalIgnoreCase));
+        _unenforced.Add((ordinary, onlyOnce, rank, new Suspicion(
+            $"{record}: nothing enforces that {rule}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
+            $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code)));
+    }
+
+    [Description("Write down one other rule that must always hold for something this project stores, and the place that enforces it.")]
     public async Task<string> RecordRule(
         [Description("What is stored: the table, collection or file, as the code names it.")] string record,
         [Description("The rule, in one line.")] string rule,
@@ -71,7 +216,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         [Description("Only if there is none: what somebody then sees, counts or does wrongly because of it — name the screen, the number or the step. " +
             "If two such records may rightly stand side by side, or nobody is worse off, it is no rule: do not record it.")] string? harm = null,
         [Description("Only if there is none: true if one user gets there during ordinary work; false if it takes a race, an attack or a rare size.")] bool ordinaryWork = false,
-        [Description("True if the rule says that something may exist only once: which two of these records must not both be stored.")] bool onlyOnce = false,
+        [Description("True if the rule says that something may exist only once, such as one open order for a customer.")] bool onlyOnce = false,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(record) || string.IsNullOrWhiteSpace(rule) || string.IsNullOrWhiteSpace(file))
@@ -92,16 +237,14 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
         if (!string.IsNullOrWhiteSpace(enforcedAt))
         {
-            var place = Place().Match(enforcedAt);
-            var path = place.Groups["file"].Value;
-            if (await sources.ReadAsync(path, place.Groups["lines"].Value, cancellationToken) is null)
+            var (path, at) = PlaceOf(enforcedAt);
+            if (await sources.ReadAsync(path, at, cancellationToken) is null)
             {
                 return $"Rejected: there is no file '{path}' in the repository. Give the file and lines that enforce the rule, or leave EnforcedAt empty if nothing does.";
             }
 
             _known.Add(key);
             _rules.Add($"{record.Trim()}: {rule.Trim()} — {enforcedAt.Trim()}");
-            Cover(record);
             return "Recorded." + StillOpen();
         }
 
@@ -130,16 +273,22 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         }
 
         _known.Add(key);
-        _rules.Add($"{record.Trim()}: {rule.Trim()} — nothing");
-        Cover(record);
-        var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record.Trim()}:", StringComparison.OrdinalIgnoreCase));
-        _unenforced.Add((ordinaryWork, onlyOnce, rank, new Suspicion(
-            $"{record.Trim()}: nothing enforces that {rule.Trim()}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
-            $"The action is refused, or the stored data still follows the rule: {rule.Trim()}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code)));
+        Unenforced(record.Trim(), rule.Trim(), file, lines, brokenBy, harm, code, ordinaryWork, onlyOnce);
         return "Recorded. A tester will try it." + StillOpen();
     }
 
     // The first place named, when several are: "src/Orders.cs 40-52; src/Import.cs 8".
     [GeneratedRegex(@"^\s*(?<file>[^;,()]*?)(?:[\s:#]+L?(?<lines>\d+(?:\s*-\s*L?\d+)?))?\s*(?:[;,(].*)?$", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex Place();
+
+    // "CONSTRAINT UK_No UNIQUE (OrderId, No)", "CREATE UNIQUE INDEX UK_No ON dbo.Line ([OrderId] ASC)", "HasIndex(l => new { l.OrderId, l.No }).IsUnique()".
+    [GeneratedRegex(@"\bunique\b[^(]*\((?<columns>[^)]*)\)|HasIndex\s*\(\s*\w+\s*=>\s*(?:new\s*\{)?(?<columns>[^)}]*)[)}].*IsUnique\(\s*(?:true\s*)?\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UniqueOver();
+
+    [GeneratedRegex(@"\)\s*where\b|HasFilter\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Filtered();
+
+    // The column of "l.OrderId", "[OrderId]" and "OrderId ASC"; not the "l".
+    [GeneratedRegex(@"\w+(?!\w*\.)", RegexOptions.CultureInvariant)]
+    private static partial Regex Name();
 }

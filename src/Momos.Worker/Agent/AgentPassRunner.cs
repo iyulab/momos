@@ -30,7 +30,8 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
     /// <param name="prompt">What the agent is asked to do.</param>
     /// <param name="limits">What the pass may use.</param>
     /// <param name="missing">Asked once the agent says it is done: what it still owes, as one more message
-    /// in the same conversation, or null when nothing. The pass has finished either way, so a follow-up that
+    /// in the same conversation, or null when nothing. It is asked again while the answer changes: an agent that did
+    /// part of what it was reminded of gets on with the rest, one that did nothing is let go. The pass has finished either way, so a follow-up that
     /// runs out or fails costs nothing of what was done before it.</param>
     public async Task<PassOutcome> RunAsync(Func<CancellationToken, Task<IAgentLoop>> open, string prompt, PassLimits limits, Func<string?>? missing = null)
     {
@@ -55,12 +56,22 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
             {
                 var loop = await open(passDeadline.Token);
                 await loop.RunAsync(prompt, passDeadline.Token);
-                if (missing?.Invoke() is { } reminder)
+                string? said = null;
+                while (missing?.Invoke() is { } reminder && reminder != said)
                 {
                     var left = limits.Slice is { } all ? all - time.GetElapsedTime(started) : Timeout.InfiniteTimeSpan;
+                    if (said is not null && limits.Slice is not null && left <= TimeSpan.Zero)
+                    {
+                        break;
+                    }
+
+                    said = reminder;
                     using var followUp = new CancellationTokenSource(limits.Slice is null || left > MinFollowUp ? left : MinFollowUp, time);
                     using var followUpDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp, followUp.Token);
-                    await FollowUpAsync(loop, reminder, followUpDeadline.Token);
+                    if (!await FollowUpAsync(loop, reminder, followUpDeadline.Token))
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -87,16 +98,18 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
         }
     }
 
-    private async Task FollowUpAsync(IAgentLoop loop, string reminder, CancellationToken cancellationToken)
+    private async Task<bool> FollowUpAsync(IAgentLoop loop, string reminder, CancellationToken cancellationToken)
     {
-        logger.LogInformation("The pass stopped still owing something; asking once more");
+        logger.LogInformation("The pass stopped still owing something; asking for it");
         try
         {
             await loop.RunAsync(reminder, cancellationToken);
+            return true;
         }
         catch (Exception ex) when (!shutdown.IsCancellationRequested)
         {
             logger.LogInformation("The pass finished, but not what it was reminded of: {Reason}", ex.Message);
+            return false;
         }
     }
 }

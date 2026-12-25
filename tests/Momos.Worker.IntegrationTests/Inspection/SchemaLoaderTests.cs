@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Momos.Worker.Execution;
 using Momos.Worker.Inspection;
 using Momos.Worker.IntegrationTests.Execution;
@@ -37,7 +38,10 @@ public sealed class SchemaLoaderTests : IAsyncLifetime
             git add . && git commit -qm x
             """);
 
-        var loader = Assert.Single(await SchemaLoader.PlaceAsync(_sandbox, session, token));
+        var logger = new RecordingLogger();
+        var loaders = await SchemaLoader.PlaceAsync(_sandbox, session, logger, token);
+        Assert.True(loaders.Count == 1, string.Join('\n', logger.Messages));
+        var loader = loaders[0];
         var connection = new NpgsqlConnectionStringBuilder(_server.GetConnectionString()) { Database = "it's new" }.ConnectionString.Replace("'", "'\\''", StringComparison.Ordinal);
 
         // Twice: the second time there is a database to replace.
@@ -48,6 +52,18 @@ public sealed class SchemaLoaderTests : IAsyncLifetime
         Assert.False(refused.Success);
         Assert.Contains("Refused: schema/other/x.sql", refused.Error);
         Assert.Contains("2 of 3 batches", refused.Output);
+    }
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
     }
 
     private async Task<string> ShAsync(ExecutionSessionHandle session, string line)

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Momos.Worker.Execution;
 using Momos.Worker.Inspection;
 using Momos.Worker.Tests.Execution;
@@ -26,6 +27,6 @@ public sealed class SchemaLoaderTests
                 : new ExecutionCommandResult(builds, null, null, 1),
         };
 
-        Assert.Equal(builds ? ["/tmp/momos/apply-postgres"] : [], await SchemaLoader.PlaceAsync(runtime, new ExecutionSessionHandle("s"), TestContext.Current.CancellationToken));
+        Assert.Equal(builds ? ["/tmp/momos/apply-postgres"] : [], await SchemaLoader.PlaceAsync(runtime, new ExecutionSessionHandle("s"), NullLogger.Instance, TestContext.Current.CancellationToken));
     }
 }
