@@ -16,6 +16,16 @@ namespace Momos.Worker.Tests;
 public class ServiceCollectionExtensionsTests
 {
     [Fact]
+    public async Task EveryLocalSandbox_IsAContainer()
+    {
+        await using var provider = Build([]);
+
+        Assert.All(
+            provider.GetServices<IExecutionRuntime>().DefaultIfEmpty(),
+            r => Assert.Equal(RuntimeIsolation.Container, r?.GetCapabilities().Isolation));
+    }
+
+    [Fact]
     public async Task WithoutAnEnclave_SessionsOpenOnThisMachine()
     {
         await using var provider = Build([]);

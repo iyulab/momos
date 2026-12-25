@@ -2,8 +2,6 @@ using System.Formats.Tar;
 using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Models;
-using CodeBeaker.Core.Runtime;
-using Microsoft.Extensions.Logging;
 
 namespace Momos.Worker.Execution;
 
@@ -17,9 +15,7 @@ namespace Momos.Worker.Execution;
 /// process-local <c>InMemorySessionStore</c> living in the same process as the sessions it
 /// tracks is exactly what this needs.
 /// </summary>
-public sealed class CodeBeakerExecutionRuntimeProvider(
-    ISessionManager sessionManager,
-    ILogger<CodeBeakerExecutionRuntimeProvider> logger) : IExecutionRuntimeProvider, ISessionFileUpload
+public sealed class CodeBeakerExecutionRuntimeProvider(ISessionManager sessionManager) : IExecutionRuntimeProvider, ISessionFileUpload
 {
     /// <summary>
     /// The network stays on: installing the target repository's dependencies needs it. File paths are
@@ -52,34 +48,9 @@ public sealed class CodeBeakerExecutionRuntimeProvider(
             Language = request.Language,
             MemoryLimitMB = DefaultMemoryLimitMB,
             Security = DefaultSecurityConfig,
-            // Left unset, code-beaker's RuntimeSelector defaults to Balanced — a scoring
-            // formula that weighs startup time and memory overhead so heavily that a
-            // near-zero-overhead runtime (NativeProcessRuntime) wins almost regardless of
-            // isolation. Security picks the most isolated *available* runtime instead (e.g.
-            // Docker, when its daemon is reachable) and still falls back to whatever is
-            // available — including native — when nothing more isolated is, so this never
-            // makes a pilot unrunnable on a machine without Docker.
-            RuntimePreference = RuntimePreference.Security,
         };
 
         var session = await sessionManager.CreateSessionAsync(config, cancellationToken);
-
-        if (session.RuntimeType == RuntimeType.NativeProcess)
-        {
-            // NativeProcessRuntime has no sandboxing of its own — a command run in this
-            // session is exactly as isolated as any other process on this machine, so an
-            // agent-directed command can affect unrelated processes and data on a shared
-            // host. Warning and continuing anyway isn't enough to prevent that, so the
-            // fallback is refused rather than merely logged. The session is closed first
-            // so an unsandboxed process isn't left running for a caller that never
-            // receives its handle.
-            logger.LogWarning(
-                "Refusing session {SessionId} — no isolated runtime (e.g. Docker) was available for {Language}, only the unsandboxed native runtime",
-                session.SessionId, request.Language);
-            await sessionManager.CloseSessionAsync(session.SessionId, cancellationToken);
-            throw new UnisolatedExecutionRuntimeException(
-                $"No isolated runtime (e.g. Docker) was available for {request.Language} — refusing to run unsandboxed on the native runtime.");
-        }
 
         return new ExecutionSessionHandle(session.SessionId);
     }

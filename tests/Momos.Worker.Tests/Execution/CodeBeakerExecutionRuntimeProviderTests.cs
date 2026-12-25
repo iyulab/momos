@@ -1,7 +1,5 @@
 using CodeBeaker.Commands.Models;
 using CodeBeaker.Core.Interfaces;
-using CodeBeaker.Core.Runtime;
-using Microsoft.Extensions.Logging.Abstractions;
 using Momos.Worker.Execution;
 
 namespace Momos.Worker.Tests.Execution;
@@ -12,7 +10,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
     public async Task CreateSessionAsync_AppliesAdr0009DefaultSecurityPosture()
     {
         var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
 
         var handle = await provider.CreateSessionAsync(new ExecutionSessionRequest("python"), TestContext.Current.CancellationToken);
 
@@ -23,28 +21,10 @@ public class CodeBeakerExecutionRuntimeProviderTests
     }
 
     [Fact]
-    public async Task CreateSessionAsync_RequestsTheSecurityRuntimePreference()
-    {
-        // An unsandboxed native runtime can run agent-directed commands broad enough to
-        // affect unrelated processes on a shared host, not just the code under inspection.
-        // RuntimePreference.Security picks the most isolated *available* runtime (e.g.
-        // Docker) instead of code-beaker's default Balanced preference, which weighs
-        // startup/memory so heavily that a near-zero-overhead runtime wins regardless of
-        // isolation — and it still falls back to native when nothing more isolated exists,
-        // so this never makes a pilot unrunnable on a machine without Docker.
-        var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
-
-        await provider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(RuntimePreference.Security, sessionManager.LastCreatedConfig!.RuntimePreference);
-    }
-
-    [Fact]
     public async Task ExecuteAsync_ForwardsTheCommandsEnvironment_ToThatShellCommandOnly()
     {
         var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
         var session = new ExecutionSessionHandle("fake-session-id");
 
         await provider.ExecuteAsync(session, new ExecutionCommand("git", ["clone"], Environment: new Dictionary<string, string> { ["A"] = "1" }), TestContext.Current.CancellationToken);
@@ -60,7 +40,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
     public async Task ExecuteAsync_KeepsPackageRestoresFromAskingEveryCertificateIssuer_UnlessTheCommandSaysOtherwise()
     {
         var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
         var session = new ExecutionSessionHandle("fake-session-id");
 
         async Task<string> ModeAsync(Dictionary<string, string>? environment)
@@ -77,7 +57,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
     public async Task ExecuteAsync_TranslatesCommandToExecuteShellCommand()
     {
         var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
         var handle = new ExecutionSessionHandle("session-1");
 
         await provider.ExecuteAsync(handle, new ExecutionCommand("dotnet", ["build"], "/workspace/repo"), TestContext.Current.CancellationToken);
@@ -97,7 +77,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         {
             NextResult = CommandResult.Fail("build failed", durationMs: 42),
         };
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
 
         var result = await provider.ExecuteAsync(new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]), TestContext.Current.CancellationToken);
 
@@ -118,7 +98,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
         {
             NextResult = CommandResult.FromShellOutput(new ShellCommandOutput(exitCode, stdout, stderr)),
         };
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
 
         var result = await provider.ExecuteAsync(new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["test"]), TestContext.Current.CancellationToken);
 
@@ -131,7 +111,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
     public async Task UploadAsync_PutsTheFileAtItsPath_AndSaysWhyItCouldNot()
     {
         var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
         var session = new ExecutionSessionHandle("session-1");
 
         await provider.UploadAsync(session, "/tmp/a.bundle", new MemoryStream([1, 2, 3]), TestContext.Current.CancellationToken);
@@ -149,7 +129,7 @@ public class CodeBeakerExecutionRuntimeProviderTests
     public async Task CloseSessionAsync_ClosesTheUnderlyingSession()
     {
         var sessionManager = new FakeSessionManager();
-        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager, NullLogger<CodeBeakerExecutionRuntimeProvider>.Instance);
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
 
         await provider.CloseSessionAsync(new ExecutionSessionHandle("session-1"), TestContext.Current.CancellationToken);
 

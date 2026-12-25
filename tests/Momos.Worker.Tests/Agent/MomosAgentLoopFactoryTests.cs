@@ -41,7 +41,7 @@ public class MomosAgentLoopFactoryTests
         await factory.CreateAsync(TestContext.Current.CancellationToken);
 
         var session = Assert.Single(executionProvider.CreatedSessions);
-        Assert.Equal("native", session.Language);
+        Assert.Equal("dotnet", session.Language);
     }
 
     [Fact]

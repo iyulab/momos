@@ -40,13 +40,11 @@ public sealed class MomosAgentLoopFactory(
 
     public async Task<IAgentLoop> CreateAsync(AgentLoopFactoryOptions options, CancellationToken cancellationToken = default)
     {
-        // "native" is a placeholder until repo language detection exists —
-        // NativeProcessRuntime's catch-all environment covers it without inventing a
-        // result we can't observe.
+        // "dotnet" stands in until repo language detection exists.
         // Only reached by a caller with no repo to check out first (see
         // IInspectionAgentLoopFactory) — this factory owns this session's lifetime.
         var session = await executionRuntimeProvider.CreateSessionAsync(
-            new ExecutionSessionRequest("native"), cancellationToken);
+            new ExecutionSessionRequest("dotnet"), cancellationToken);
         var context = InspectionContext();
         var agentLoop = await BuildLoopAsync(
             options,

@@ -202,10 +202,8 @@ public sealed class PullExecutionBackgroundService(
             // claimed request, whatever its kind).
             //
             // "dotnet" is a stand-in for real repo language detection, which doesn't
-            // exist yet — it names the only language the current pilots target. A string
-            // an isolated runtime doesn't recognize would fail session creation outright,
-            // so this can't stay a generic placeholder the way an always-available
-            // native-only runtime could afford.
+            // exist yet — it names the only language the current pilots target. A name
+            // the runtime doesn't recognize would fail session creation outright.
             try
             {
                 session = await executionRuntimeProvider.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), cancellationToken);

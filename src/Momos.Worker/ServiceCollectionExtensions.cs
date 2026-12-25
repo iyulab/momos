@@ -5,7 +5,6 @@ using CodeBeaker.Core.Interfaces;
 using CodeBeaker.Core.Sessions;
 using CodeBeaker.Core.Storage;
 using CodeBeaker.Runtimes.Docker;
-using CodeBeaker.Runtimes.Native;
 using IronHive.Agent.Context;
 using IronHive.Agent.Extensions;
 using IronHive.Agent.Loop;
@@ -44,15 +43,9 @@ public static partial class ServiceCollectionExtensions
 
         services.AddSingleton<IChatClientProvider, GpuStackChatClientProvider>();
 
-        // code-beaker as an in-process execution sandbox: Docker and native are both
-        // registered so RuntimeSelector's Security preference
-        // has an isolated runtime to actually pick when one is reachable, instead of
-        // always resolving to the unsandboxed native fallback — leaving only native
-        // registered made that preference a no-op regardless of host state. Node/Python
-        // stay unregistered: Worker doesn't detect a checked-out repo's language yet
-        // (still "dotnet" below), so they'd add untestable, unreachable code (YAGNI).
+        // Containers only: a session on the host would run the target's code, and whatever the agent
+        // decides to run, with the Worker's own rights.
         services.AddSingleton<ISessionStore, InMemorySessionStore>();
-        services.AddSingleton<IExecutionRuntime, NativeProcessRuntime>();
         services
             .AddOptions<DockerRuntimeOptions>()
             .Bind(configuration.GetSection(DockerSection))
