@@ -263,15 +263,20 @@ public sealed class InspectorTests
     }
 
     [Fact]
-    public async Task WhatMayBeStoredTwice_IsTriedBeforeOtherRules_AndFirstWhereAUserGivesTheValue()
+    public async Task WhatMayBeStoredTwice_IsTriedBeforeOtherRules_FirstWhereAUserGivesTheValue_AndLastWhenItTakesManyColumnsToSay()
     {
-        _storedData = Pass(Records("Order", "Line", "Proof"), Rule("r1", ordinary: true),
+        _storedData = Pass(Records("Order", "Log", "Line", "Proof"), Rule("r1", ordinary: true),
+            Identity("Log", ["OrderId", "From", "To", "By"]), Identity("Log", ["OrderId", "From", "To", "By"]),
             Identity("Line", ["OrderId", "LineNo"], given: false), Identity("Line", ["OrderId", "LineNo"], given: false),
             Identity("Proof", ["ItemId"]), Identity("Proof", ["ItemId", "Round"]));
 
-        var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 2 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()));
+        var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 3 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));
 
-        Assert.Equal(["SuspicionDropped Proof: nothing enforces that no two are stored with the same ItemId and Round True", "SuspicionDropped Order: nothing enforces that r1 True"], Outcomes(record));
+        Assert.Equal(
+            ["SuspicionDropped Proof: nothing enforces that no two are stored with the same ItemId and Round True",
+             "SuspicionDropped Line: nothing enforces that no two are stored with the same OrderId and LineNo True",
+             "SuspicionDropped Order: nothing enforces that r1 True"],
+            Outcomes(record));
     }
 
     [Theory]

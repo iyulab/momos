@@ -17,6 +17,10 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 {
     private const int MaxRecords = 30;
 
+    // What a person tells two apart by is short: the order and its line, the item and its round. A longer list
+    // describes the record, and two that agree in all of it are seldom a mistake anybody meets.
+    private const int MaxColumnsOfAKey = 3;
+
     private readonly List<string> _records = [];
     private readonly HashSet<string> _toldApart = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _known = [];
@@ -24,16 +28,16 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly HashSet<string> _constraintsShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _definitionsShown = new(StringComparer.OrdinalIgnoreCase);
     private bool _tablesShown;
-    private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, Suspicion Suspicion)> _unenforced = [];
+    private readonly List<(bool Ordinary, bool OnlyOnce, bool GivenByUser, int Rank, Suspicion Suspicion)> _unenforced = [];
 
     /// <summary>The rules written down, each with what was named as enforcing it.</summary>
     public IReadOnlyList<string> Rules => _rules;
 
     /// <summary>The rules nothing enforces: those that ordinary work breaks first, and of these the ones about what may exist
     /// only once — an area's tester, who follows what the code does, does not come across a check that is not there —
-    /// and then one of every record before the second of any.</summary>
+    /// before all where a user gives the value, and then one of every record before the second of any.</summary>
     public IReadOnlyList<Suspicion> Suspicions =>
-        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
+        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenByDescending(u => u.GivenByUser).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
 
     /// <summary>The records that were named and of which it is not said yet what tells two apart.</summary>
     public IReadOnlyList<string> NotToldApart => [.. _records.Where(r => !_toldApart.Contains(r))];
@@ -163,7 +167,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
                 + "If nothing does, two alike may stand side by side: leave ToldApartBy empty.");
         }
 
-        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: givenByUser, onlyOnce: true);
+        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: columns.Length <= MaxColumnsOfAKey, onlyOnce: true, givenByUser);
         ToldApart(record);
         return "Recorded. A tester will try it." + StillOpen();
 
@@ -195,11 +199,11 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         return (match.Groups["file"].Value, match.Groups["lines"].Value);
     }
 
-    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce)
+    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce, bool givenByUser = false)
     {
         _rules.Add($"{record}: {rule} — nothing");
         var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record}:", StringComparison.OrdinalIgnoreCase));
-        _unenforced.Add((ordinary, onlyOnce, rank, new Suspicion(
+        _unenforced.Add((ordinary, onlyOnce, givenByUser, rank, new Suspicion(
             $"{record}: nothing enforces that {rule}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
             $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code)));
     }
