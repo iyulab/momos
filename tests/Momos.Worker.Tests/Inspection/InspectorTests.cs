@@ -313,6 +313,17 @@ public sealed class InspectorTests
         Assert.Contains("This is what you gave as Proof:", Answers());
     }
 
+    [Theory]
+    [InlineData("Order.cs 9", 1)]
+    [InlineData("Guard.cs 9", 0)]
+    public async Task AnIndexOverOtherColumns_IsNoCheck(string checkedAt, int tried)
+    {
+        Repository("HEAD:Order.cs:9: CREATE UNIQUE INDEX UK_Token ON dbo.Proof (Token) WHERE Token IS NOT NULL");
+        _storedData = Pass(Records("Proof"), Identity("Proof", ["ItemId", "Round"]), Identity("Proof", ["ItemId", "Round"], checkedAt: checkedAt), Identity("Proof", ["ItemId", "Round"]));
+
+        Assert.Equal(tried, Outcomes(await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()))).Length);
+    }
+
     [Fact]
     public async Task AnIdentityWithoutAnActionOrHarm_IsNotTried()
     {

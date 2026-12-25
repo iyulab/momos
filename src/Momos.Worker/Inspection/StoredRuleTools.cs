@@ -27,6 +27,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly List<string> _rules = [];
     private readonly HashSet<string> _constraintsShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _definitionsShown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _schemaCited = new(StringComparer.OrdinalIgnoreCase);
     private bool _tablesShown;
     private readonly List<(bool Ordinary, bool OnlyOnce, bool GivenByUser, int Rank, Suspicion Suspicion)> _unenforced = [];
 
@@ -156,6 +157,13 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
         if (!string.IsNullOrWhiteSpace(checkedAt))
         {
+            // Some named the very index that was just shown not to do it, and said so in the same line.
+            if (constraints.Any(c => c.StartsWith($"{PlaceOf(checkedAt).File}:", StringComparison.OrdinalIgnoreCase)) && _schemaCited.Add(record))
+            {
+                return Again($"Not recorded yet. The constraints there were looked at, and none is over {string.Join(" and ", columns)}: one that is about another column does not refuse the second one. "
+                    + "Leave CheckedAt empty and say in TwiceBy and Harm what happens — or send the same again if those lines do refuse it.");
+            }
+
             return await sources.ReadAsync(PlaceOf(checkedAt).File, PlaceOf(checkedAt).Lines, cancellationToken) is null
                 ? Again($"Rejected: there is no file '{PlaceOf(checkedAt).File}' in the repository. Give the file and lines of the check, or leave CheckedAt empty if there is none.")
                 : Hold($"{record}: {rule} — {checkedAt.Trim()}");
