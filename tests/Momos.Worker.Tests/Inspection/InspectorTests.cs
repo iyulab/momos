@@ -214,13 +214,12 @@ public sealed class InspectorTests
         Assert.Equal(["SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
     }
 
-    private static ChatResponse Identity(string on, string[] by, bool given = true, string? checkedAt = null, string? twiceBy = "submit the form twice", string? harm = "it is counted twice") => Call("RecordIdentity", new()
+    private static ChatResponse Identity(string on, string[] by, string? checkedAt = null, string? twiceBy = "submit the form twice", string? harm = "it is counted twice") => Call("RecordIdentity", new()
     {
         ["record"] = on,
         ["toldApartBy"] = by,
         ["file"] = "Order.cs",
         ["lines"] = "3",
-        ["givenByUser"] = given,
         ["checkedAt"] = checkedAt,
         ["twiceBy"] = twiceBy,
         ["harm"] = harm,
@@ -263,11 +262,11 @@ public sealed class InspectorTests
     }
 
     [Fact]
-    public async Task WhatMayBeStoredTwice_IsTriedBeforeOtherRules_FirstWhereAUserGivesTheValue_AndLastWhenItTakesManyColumnsToSay()
+    public async Task WhatMayBeStoredTwice_IsTriedBeforeOtherRules_InTheOrderUsersWriteThem_AndLastWhenItTakesManyColumnsToSay()
     {
-        _storedData = Pass(Records("Order", "Log", "Line", "Proof"), Rule("r1", ordinary: true),
+        _storedData = Pass(Records("Order", "Log", "Proof", "Line"), Rule("r1", ordinary: true),
             Identity("Log", ["OrderId", "From", "To", "By"]), Identity("Log", ["OrderId", "From", "To", "By"]),
-            Identity("Line", ["OrderId", "LineNo"], given: false), Identity("Line", ["OrderId", "LineNo"], given: false),
+            Identity("Line", ["OrderId", "LineNo"]), Identity("Line", ["OrderId", "LineNo"]),
             Identity("Proof", ["ItemId"]), Identity("Proof", ["ItemId", "Round"]));
 
         var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 3 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));

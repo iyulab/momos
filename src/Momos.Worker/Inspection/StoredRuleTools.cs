@@ -29,16 +29,16 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly HashSet<string> _definitionsShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _schemaCited = new(StringComparer.OrdinalIgnoreCase);
     private bool _tablesShown;
-    private readonly List<(bool Ordinary, bool OnlyOnce, bool GivenByUser, int Rank, Suspicion Suspicion)> _unenforced = [];
+    private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, int Record, Suspicion Suspicion)> _unenforced = [];
 
     /// <summary>The rules written down, each with what was named as enforcing it.</summary>
     public IReadOnlyList<string> Rules => _rules;
 
     /// <summary>The rules nothing enforces: those that ordinary work breaks first, and of these the ones about what may exist
     /// only once — an area's tester, who follows what the code does, does not come across a check that is not there —
-    /// before all where a user gives the value, and then one of every record before the second of any.</summary>
+    /// and then one of every record before the second of any, those the users write most often first.</summary>
     public IReadOnlyList<Suspicion> Suspicions =>
-        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenByDescending(u => u.GivenByUser).ThenBy(u => u.Rank).Take(maxSuspicions).Select(u => u.Suspicion)];
+        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenBy(u => u.Rank).ThenBy(u => u.Record).Take(maxSuspicions).Select(u => u.Suspicion)];
 
     /// <summary>The records that were named and of which it is not said yet what tells two apart.</summary>
     public IReadOnlyList<string> NotToldApart => [.. _records.Where(r => !_toldApart.Contains(r))];
@@ -80,9 +80,11 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private string StillOpen() => NotToldApart is { Count: > 0 } open ? $" RecordIdentity is still missing for: {string.Join(", ", open)}." : "";
 
     // The model says "Order", "dbo.Order" or "Order (the order table)" for the same record.
-    private void ToldApart(string record) =>
-        _toldApart.UnionWith(_records.Where(r => Regex.IsMatch(record, $@"(?<!\w){Regex.Escape(r)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-            || Regex.IsMatch(r, $@"(?<!\w){Regex.Escape(record.Trim())}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)));
+    private static bool IsSame(string said, string record) =>
+        Regex.IsMatch(said, $@"(?<!\w){Regex.Escape(record)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+        || Regex.IsMatch(record, $@"(?<!\w){Regex.Escape(said.Trim())}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private void ToldApart(string record) => _toldApart.UnionWith(_records.Where(r => IsSame(record, r)));
 
     [Description("Say what tells two records of one kind apart for a person, and what stops the same one from being stored twice.")]
     public async Task<string> RecordIdentity(
@@ -91,7 +93,6 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             "Never the generated id. Empty if two that are alike in everything may rightly stand side by side.")] string[]? toldApartBy,
         [Description("The file that defines this record or writes it, as a path from the workspace root.")] string file,
         [Description("The lines in that file, such as 120-150.")] string lines,
-        [Description("True if a user types or picks one of these values; false if the code numbers them by itself.")] bool givenByUser = false,
         [Description("A check in the code, on every way that writes the record, that refuses the second one: file and lines that you have read. " +
             "Empty if there is none. The constraints of the schema are looked up for you.")] string? checkedAt = null,
         [Description("If nothing refuses it: the exact action that stores the same one twice, step by step.")] string? twiceBy = null,
@@ -175,7 +176,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
                 + "If nothing does, two alike may stand side by side: leave ToldApartBy empty.");
         }
 
-        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: columns.Length <= MaxColumnsOfAKey, onlyOnce: true, givenByUser);
+        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: columns.Length <= MaxColumnsOfAKey, onlyOnce: true);
         ToldApart(record);
         return "Recorded. A tester will try it." + StillOpen();
 
@@ -207,11 +208,12 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         return (match.Groups["file"].Value, match.Groups["lines"].Value);
     }
 
-    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce, bool givenByUser = false)
+    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce)
     {
         _rules.Add($"{record}: {rule} — nothing");
         var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record}:", StringComparison.OrdinalIgnoreCase));
-        _unenforced.Add((ordinary, onlyOnce, givenByUser, rank, new Suspicion(
+        var named = _records.FindIndex(r => IsSame(record, r));
+        _unenforced.Add((ordinary, onlyOnce, rank, named < 0 ? int.MaxValue : named, new Suspicion(
             $"{record}: nothing enforces that {rule}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
             $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code, Stored: true)));
     }
