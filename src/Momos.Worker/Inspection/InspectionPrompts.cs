@@ -40,7 +40,7 @@ public static class InspectionPrompts
 
     public const string RecordsWrapUp =
         "You are not done yet. If requests of yours put at least some of the records in, call RecordRecords with them in one script; it runs it and tells you what fails. " +
-        "If you cannot get further, call GiveUpRecords and say what stopped you.";
+        "Then call FinishRecords with one entry for every line of the list; if you cannot get further, the entries say what stopped you.";
 
     public const string StoredRulesWrapUp = "Stop reading. Call RecordIdentity for the records that lack it and RecordRule for the rules you know of now, then finish.";
 
@@ -172,18 +172,14 @@ public static class InspectionPrompts
             .AppendLine("   itself would write it.")
             .AppendLine("4. Two of each kind are enough. Of the records that the list says will be entered, leave the entering to the testers: they need what comes before.")
             .AppendLine("5. Put what worked together in one script, that also signs in, and call RecordRecords with it: as soon as the first records go in, then again")
-            .AppendLine("   with the rest. RestartApp gives you the application as it starts, without what you entered.")
+            .AppendLine("   with the rest. RestartApp gives you the application as it starts, without what you entered. End with FinishRecords.")
             .AppendLine()
             .AppendLine("What the testers will do:")
             .AppendLine("<data>");
-        foreach (var area in areas)
+        var line = 0;
+        foreach (var entry in areas.Select(a => $"{a.Name}: {a.Files}").Concat(stored.Select(r => $"enter twice, or wrongly: {r}")))
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"- {area.Name}: {area.Files}");
-        }
-
-        foreach (var rule in stored)
-        {
-            text.AppendLine(CultureInfo.InvariantCulture, $"- enter twice, or wrongly: {rule}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"{++line}. {entry}");
         }
 
         text.AppendLine("</data>");
@@ -553,6 +549,11 @@ public static class InspectionPrompts
             {
                 text.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"The project's database: {database.Connection}")
                     .AppendLine("A clean one with the schema, from the workspace root:").AppendLine(database.ResetCommand);
+                foreach (var query in setup.Queries ?? [])
+                {
+                    text.AppendLine(CultureInfo.InvariantCulture, $"To look into it or write to it: {query} '{database.Connection}' '<SQL>'");
+                }
+
                 text.AppendLine("The notes above were written before it was there: where they say that something cannot run for want of it, it can now.");
             }
 

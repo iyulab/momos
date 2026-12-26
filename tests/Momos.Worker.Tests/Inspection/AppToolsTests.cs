@@ -51,10 +51,15 @@ public sealed class AppToolsTests
         await tools.RecordApp("admin", Token);
         Assert.NotNull(tools.OwedRecords());
 
+        tools.ForRecords(listed: 2);
+
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
+        Assert.NotNull(tools.OwedRecords());
+        Assert.Contains("1 of them have no entry", tools.FinishRecords(["calendar 1"]));
+        tools.FinishRecords(["calendar 1", "calendar 1 too"]);
 
         Assert.Null(tools.OwedRecords());
-        Assert.Equal("One calendar to order.\nRead back, they are:\n[calendar 1]", tools.App!.Records!.Notes);
+        Assert.Equal("One calendar to order.\nRead back, they are:\n[calendar 1]\nWhat testers begin with:\n- calendar 1\n- calendar 1 too", tools.App!.Records!.Notes);
         _app.Log.Clear();
         Assert.True(await tools.RestartAsync(Token));
         Assert.Equal(["end", $"start {Run}", "put records"], _app.Log);
@@ -75,7 +80,10 @@ public sealed class AppToolsTests
         Assert.Contains("400 Name is required", tools.OwedRecords());
         Assert.Null(tools.App!.Records);
 
-        tools.GiveUpRecords("Its orders come from another system.");
+        tools.ForRecords(listed: 1);
+        Assert.Contains("line 1 cannot be begun", tools.FinishRecords(["none: its orders come from another system"]));
+        Assert.NotNull(tools.OwedRecords());
+        tools.FinishRecords(["none: its orders come from another system"]);
 
         Assert.Null(tools.OwedRecords());
     }
@@ -90,7 +98,6 @@ public sealed class AppToolsTests
 
         _app.TakesRecords = false;
         await tools.RecordRecords(FakeApp.PutRecords, "Two calendars.", cancellationToken: Token);
-        tools.GiveUpRecords("No more go in.");
 
         Assert.Contains("One calendar.", tools.App!.Records!.Notes);
     }

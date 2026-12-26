@@ -48,6 +48,11 @@ public sealed class SchemaLoaderTests : IAsyncLifetime
         await ShAsync(session, $"{loader} '{connection}' schema/tables");
         Assert.Contains("BASE TABLE: 2", await ShAsync(session, $"{loader} '{connection}' schema/tables"));
 
+        var query = $"{SchemaLoader.QueryBeside(loader)} '{connection}'";
+        Assert.Equal("1 row(s) written", (await ShAsync(session, $"{query} 'INSERT INTO b_order VALUES (7)'")).Trim());
+        Assert.Equal("id\tnothing\n7\tNULL", (await ShAsync(session, $"{query} 'SELECT id, NULL AS nothing FROM b_order'")).Trim());
+        Assert.Contains("nowhere", (await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{query} 'SELECT 1 FROM nowhere'"]), token)).Error);
+
         var refused = await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{loader} '{connection}' schema"]), token);
         Assert.False(refused.Success);
         Assert.Contains("Refused: schema/other/x.sql", refused.Error);

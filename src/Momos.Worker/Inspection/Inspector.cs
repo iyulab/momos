@@ -63,10 +63,11 @@ public sealed class Inspector(
 
         // On its own, not as part of the survey: a survey with this among its tasks left it for last and gave it up.
         PreparedDatabase? database = null;
+        IReadOnlyList<string> loaders = [];
         if (services is not null)
         {
             var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
-            var loaders = await SchemaLoader.PlaceAsync(runtime, session, logger, cancellationToken);
+            loaders = await SchemaLoader.PlaceAsync(runtime, session, logger, cancellationToken);
             record.RefuseCommand = tools.RefuseCommand;
             await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup(), loaders),
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
@@ -127,7 +128,7 @@ public sealed class Inspector(
         {
             await app.RestartAsync(cancellationToken);
             record.RefuseCommand = app.RefuseCommand;
-            await RunAsync("records", [.. app.ForRecords(), .. startService], InspectionPrompts.Records(project, areas, found.ConvertAll(f => f.Suspicion.Title), Setup(), empty),
+            await RunAsync("records", [.. app.ForRecords(areas.Count + found.Count), .. startService], InspectionPrompts.Records(project, areas, found.ConvertAll(f => f.Suspicion.Title), Setup(), empty),
                 o.MaxRecordsTokens, InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
             record.RefuseCommand = null;
             await app.EndAsync(cancellationToken);
@@ -219,7 +220,7 @@ public sealed class Inspector(
 
         SandboxSetup? Setup()
         {
-            var setup = database is null ? survey.Setup : new SandboxSetup(survey.Setup?.Notes ?? string.Empty, survey.Setup?.Example, database);
+            var setup = database is null ? survey.Setup : new SandboxSetup(survey.Setup?.Notes ?? string.Empty, survey.Setup?.Example, database, [.. loaders.Select(SchemaLoader.QueryBeside)]);
             return services is null ? setup : services.Describe(setup);
         }
 

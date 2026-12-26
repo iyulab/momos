@@ -3,7 +3,8 @@ namespace Momos.Worker.Inspection;
 /// <summary>How to run the project in the sandbox, as the survey left it.</summary>
 /// <param name="Notes">The commands that work, and what does not.</param>
 /// <param name="Example">A small test that ran, with its path in the first line; null when there is none.</param>
-public sealed record SandboxSetup(string Notes, string? Example, PreparedDatabase? Database = null);
+/// <param name="Queries">The commands that run SQL on the database.</param>
+public sealed record SandboxSetup(string Notes, string? Example, PreparedDatabase? Database = null, IReadOnlyList<string>? Queries = null);
 
 /// <summary>The project's own database in a service next to the sandbox, handed on after its commands ran.</summary>
 /// <param name="ResetCommand">Makes it clean again, with the schema.</param>

@@ -70,6 +70,9 @@ public sealed partial class AppTools(
 
     private (string Command, Uri Address)? _started;
     private string? _answer;
+    private int _listed;
+    private bool _askedForTheRest;
+    private bool _finished;
     private readonly List<string> _refusals = [];
 
     /// <summary>The application as it was proved to start; null until then.</summary>
@@ -84,13 +87,18 @@ public sealed partial class AppTools(
     /// <summary>What the pass that sets it up still owes; null when nothing.</summary>
     public string? Owed() => App is null && Without is null ? HandOver.Owed(InspectionPrompts.AppWrapUp, outputs, _answer) : null;
 
-    /// <summary>Why it has no records, in the tester's own words.</summary>
+    /// <summary>What could not be put in, in the tester's own words.</summary>
     public string? WithoutRecords { get; private set; }
 
     /// <summary>The same for the pass that puts records into it.</summary>
-    public string? OwedRecords() => App is { Records: null } && WithoutRecords is null ? HandOver.Owed(InspectionPrompts.RecordsWrapUp, outputs, _answer) : null;
+    public string? OwedRecords() => App is not null && !_finished ? HandOver.Owed(InspectionPrompts.RecordsWrapUp, outputs, _answer) : null;
 
-    public IReadOnlyList<AIFunction> ForRecords() => [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(GiveUpRecords), AIFunctionFactory.Create(RestartApp)];
+    /// <param name="listed">How many things the pass was told that testers will do.</param>
+    public IReadOnlyList<AIFunction> ForRecords(int listed)
+    {
+        _listed = listed;
+        return [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
+    }
 
     public IReadOnlyList<AIFunction> ForSetup() => [AIFunctionFactory.Create(StartApp), AIFunctionFactory.Create(RecordApp), AIFunctionFactory.Create(GiveUpApp)];
 
@@ -217,7 +225,7 @@ public sealed partial class AppTools(
 
         App = app with { Records = records with { Notes = $"{records.Notes}\nRead back, they are:\n{said}" } };
         _answer = null;
-        return "Recorded: they are put in after every start. If the steps of something on your list still cannot be begun, add what is missing and record it once more; otherwise finish now.";
+        return "Recorded: they are put in after every start. Go through your list line by line: what cannot be begun with these, add, and record it all once more. Then call FinishRecords.";
     }
 
     /// <summary>Puts them into the application, which has just been started and shows its first page.</summary>
@@ -271,15 +279,33 @@ public sealed partial class AppTools(
         }
         """;
 
-    [Description("Stop here: you cannot get records into this application, or it needs none.")]
-    public string GiveUpRecords([Description("Why, and what you tried.")] string reason)
+    [Description("Finish: say with which record each line of your list begins, or that you cannot get records in.")]
+    public string FinishRecords(
+        [Description("One entry for each line of the list, in its order: the record a tester begins with, by the id or number that was read back, " +
+            "or \"none: \" and why it cannot be put in.")] string[] beginnings)
     {
-        if (string.IsNullOrWhiteSpace(reason))
+        var missing = _listed - (beginnings ?? []).Count(b => !string.IsNullOrWhiteSpace(b));
+        if (missing > 0)
         {
-            return "Rejected: Reason must not be empty.";
+            return _answer = $"Rejected: the list has {_listed} lines, and {missing} of them have no entry.";
         }
 
-        WithoutRecords = reason.Trim();
+        // Said once: with a customer and a product in place the first one stopped, and nobody could begin with an order.
+        var without = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => b.Text.StartsWith("none", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (without.Count > 0 && !_askedForTheRest)
+        {
+            _askedForTheRest = true;
+            return _answer = $"Not yet: line {string.Join(", ", without.Select(b => b.Line))} cannot be begun. Try once more to put in what is missing, into the database directly if no request does it, "
+                + "call RecordRecords with everything, and then this again.";
+        }
+
+        WithoutRecords = without.Count == 0 ? "every line has its record" : string.Join("; ", without.Select(b => $"{b.Line} {b.Text}"));
+        _finished = true;
+        if (App is { Records: { } records } app)
+        {
+            App = app with { Records = records with { Notes = $"{records.Notes}\nWhat testers begin with:\n{string.Join('\n', beginnings!.Select(b => $"- {b.Trim()}"))}" } };
+        }
+
         return "Noted. Finish now.";
     }
 

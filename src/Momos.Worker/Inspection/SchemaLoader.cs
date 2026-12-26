@@ -41,7 +41,8 @@ public static partial class SchemaLoader
             // Encoded, so that nothing in the program means anything to the shell.
             var path = $"{Folder}/apply-{engine}";
             var line = $"mkdir -p {Folder} && cd {Folder} && printf %s '{Encoded(Program(engine, package, version))}' | base64 -d > {path}.cs"
-                + $" && printf %s '{Encoded(Script(engine))}' | base64 -d > {path} && chmod +x {path} && dotnet build {path}.cs --nologo -v q";
+                + $" && printf %s '{Encoded(Script(engine))}' | base64 -d > {path} && chmod +x {path}"
+                + $" && printf %s '{Encoded(Script(engine, "--query "))}' | base64 -d > {QueryBeside(path)} && chmod +x {QueryBeside(path)} && dotnet build {path}.cs --nologo -v q";
             var built = await runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", line]), cancellationToken);
             if (built.Success)
             {
@@ -57,6 +58,9 @@ public static partial class SchemaLoader
         return ready;
     }
 
+    /// <summary>The command that runs one piece of SQL, next to the one at <paramref name="loader"/>. The database's own client is not in the sandbox, and testers wrote one each time.</summary>
+    internal static string QueryBeside(string loader) => loader.Replace("/apply-", "/query-", StringComparison.Ordinal);
+
     /// <summary>The first driver of each engine that is referenced with a plain version.</summary>
     internal static IEnumerable<(string Engine, string Package, string Version)> DriversIn(string references)
     {
@@ -69,10 +73,10 @@ public static partial class SchemaLoader
     private static string Encoded(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n")));
 
     // It runs from its own folder: a global.json of the project may ask for an SDK that knows no single-file programs.
-    private static string Script(string engine) => string.Create(CultureInfo.InvariantCulture, $"""
+    private static string Script(string engine, string mode = "") => string.Create(CultureInfo.InvariantCulture, $"""
         #!/bin/sh
         root=$(pwd)
-        cd {Folder} && exec dotnet run apply-{engine}.cs -- "$root" "$@"
+        cd {Folder} && exec dotnet run apply-{engine}.cs -- "$root" {mode}"$@"
 
         """);
 
@@ -91,6 +95,48 @@ public static partial class SchemaLoader
         using __NAMESPACE__;
 
         const bool sqlServer = __SQLSERVER__;
+        if (args is [_, "--query", var target, var asked])
+        {
+            try
+            {
+                using var on = new __CONNECTION__(target);
+                on.Open();
+                using var query = on.CreateCommand();
+                query.CommandText = asked;
+                using var rows = query.ExecuteReader();
+                do
+                {
+                    if (rows.FieldCount > 0)
+                    {
+                        Console.WriteLine(string.Join('\t', Enumerable.Range(0, rows.FieldCount).Select(rows.GetName)));
+                    }
+
+                    for (var row = 0; rows.Read(); row++)
+                    {
+                        if (row == 200)
+                        {
+                            Console.WriteLine("... more rows");
+                            break;
+                        }
+
+                        Console.WriteLine(string.Join('\t', Enumerable.Range(0, rows.FieldCount).Select(i => rows.IsDBNull(i) ? "NULL" : rows.GetValue(i))));
+                    }
+                }
+                while (rows.NextResult());
+                if (rows.RecordsAffected >= 0)
+                {
+                    Console.WriteLine($"{rows.RecordsAffected} row(s) written");
+                }
+
+                return 0;
+            }
+            catch (DbException e)
+            {
+                Console.Error.WriteLine(e.Message);
+                return 1;
+            }
+        }
+
         if (args.Length < 3)
         {
             Console.Error.WriteLine("Usage: <connection with Database=...> <file or folder> ...");
