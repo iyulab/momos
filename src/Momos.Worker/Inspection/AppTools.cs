@@ -92,7 +92,7 @@ public sealed class AppTools(
         }
 
         _started = (command.Trim(), url, outputs.Count);
-        return $"It runs. The browser shows:\n{page}";
+        return $"It runs. What it prints goes to /tmp/momos-app.log: look there first when a page or a request fails. The browser shows:\n{page}";
     }
 
     [Description("Hand the running application over to the testers after you. It is ended and started once more before it is taken.")]

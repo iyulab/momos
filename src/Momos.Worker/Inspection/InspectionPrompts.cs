@@ -161,8 +161,8 @@ public static class InspectionPrompts
         The application runs at {app.Address}, started for you a moment ago with the data it begins with. Use it the way its users would:
         browser_navigate opens a page, browser_snapshot reads it, browser_resize sets the size of the window, browser_evaluate measures
         what is on it, and browser_console_messages and browser_network_requests tell what went on behind it. {InSandbox} What the tools
-        return is evidence for a finding just as command output is: quote it, with the steps that led there. If the application stops
-        answering, call RestartApp. From the tester who set it up:
+        return is evidence for a finding just as command output is: quote it, with the steps that led there. What the application prints
+        goes to /tmp/momos-app.log. If it stops answering, call RestartApp. From the tester who set it up:
         <data>
         {app.Notes}
         </data>
