@@ -194,7 +194,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         [Description("The defect: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
-        [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test " +
+        [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test, in the script you ran in the page, " +
             "or in what browser_network_requests returned. Empty if your test wrote to the database itself, through SQL or through the project's data context.")] string? storedBy = null,
         CancellationToken cancellationToken = default)
     {

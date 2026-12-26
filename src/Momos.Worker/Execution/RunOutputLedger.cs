@@ -25,7 +25,7 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     private readonly List<Entry> _entries = [];
     private readonly List<string> _typed = [];
 
-    private sealed record Entry(string Source, string Output, bool IsCommand, bool OnlyReads);
+    private sealed record Entry(string Source, string Output, bool IsCommand, bool OnlyReads, bool IsScript = false);
 
     /// <summary>Calls so far that may have run the project: commands other than reading, writing files and building, and browser calls.</summary>
     public int Runs { get; private set; }
@@ -46,7 +46,7 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         _entries.Add(new Entry(Clip(line), Normalize(Keep($"{error}\n{output}")), IsCommand: true, kind <= CommandKind.Writes));
     }
 
-    /// <summary>Whether the agent's own commands contain <paramref name="text"/>, such as a call in the test it wrote.</summary>
+    /// <summary>Whether the agent's own commands and browser scripts contain <paramref name="text"/>, such as a call in the test it wrote.</summary>
     public bool Typed(string text) => Unescaped(Normalize(text)) is { Length: > 0 } sought && _typed.Exists(t => Unescaped(t).Contains(sought, StringComparison.Ordinal));
 
     /// <summary>Whether a page in the browser sent a request that writes to <paramref name="address"/>, as the browser's own list of requests tells.</summary>
@@ -60,11 +60,20 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     private static partial Regex WritingRequest();
 
     /// <summary>Records what a browser showed. A page's text may well be in the repository too; that it was on the screen is what counts.</summary>
-    public void AddBrowserCall(string tool, string summary, string output)
+    /// <param name="script">What the agent ran in the page, if it did: what it sends counts as sent like a test's, and what it says itself is no evidence.</param>
+    public void AddBrowserCall(string tool, string summary, string output, string? script = null)
     {
+        if (script is not null)
+        {
+            _typed.Add(Normalize(script));
+
+            // The browser repeats the script below what it returned.
+            output = output.Split("### Ran Playwright code")[0];
+        }
+
         Runs++;
         ReadsInARow = 0;
-        _entries.Add(new Entry(Clip($"{tool} {summary}".TrimEnd()), Normalize(Keep(output)), IsCommand: false, OnlyReads: false));
+        _entries.Add(new Entry(Clip($"{tool} {summary}".TrimEnd()), Normalize(Keep(output)), IsCommand: false, OnlyReads: false, IsScript: script is not null));
     }
 
     /// <summary>The call that returned <paramref name="quote"/>, or why the quote does not support a finding.</summary>
@@ -94,14 +103,14 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         }
 
         var kept = string.Join("\n...\n", parts.Select(p => string.Join('\n', p)));
-        if (!match.IsCommand)
+        if (!match.IsCommand && !match.IsScript)
         {
             return (new QuotedOutput(match.Source, kept), null);
         }
 
         foreach (var line in parts.SelectMany(p => p))
         {
-            if (!_typed.Exists(t => t.Contains(line, StringComparison.Ordinal)) && !await IsInRepositoryAsync(line, cancellationToken))
+            if (!_typed.Exists(t => t.Contains(line, StringComparison.Ordinal)) && (match.IsScript || !await IsInRepositoryAsync(line, cancellationToken)))
             {
                 return (new QuotedOutput(match.Source, kept), null);
             }

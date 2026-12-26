@@ -113,6 +113,21 @@ public class FindingReportingToolsTests
     }
 
     [Fact]
+    public async Task WhatAScriptInThePageGotBack_IsEvidence_AndWhatItSaysItselfIsNot()
+    {
+        const string script = "async () => { const r = await fetch('/api/orders', { method: 'POST' }); return 'the order is stored twice, status ' + r.status; }";
+        var tool = new TracedBrowserTool(
+            AIFunctionFactory.Create((string function) => $"### Result\n\"the order is stored twice, status 201\"\n### Ran Playwright code\nawait page.evaluate('{function}')", "browser_evaluate"),
+            new ToolCallTraceSink(), _outputs);
+        await tool.InvokeAsync(new AIFunctionArguments { ["function"] = script }, TestContext.Current.CancellationToken);
+
+        Assert.True(_outputs.Typed("/api/orders"));
+        Assert.StartsWith("Rejected: Every line of Output is text from", await Report("the order is stored twice, status"));
+        Assert.StartsWith("Rejected: Output was not returned", await Report("await page.evaluate('async"));
+        Assert.Equal("Recorded.", await Report("the order is stored twice, status 201"));
+    }
+
+    [Fact]
     public async Task WhatTheBrowserShowed_IsEvidence_EvenWhenTheRepositoryHasTheText()
     {
         var result = JsonSerializer.SerializeToElement(new { content = new[] { new { type = "text", text = "- alert: quantity < 0" } } });

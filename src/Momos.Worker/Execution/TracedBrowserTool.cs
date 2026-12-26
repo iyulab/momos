@@ -26,7 +26,7 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
             var result = await base.InvokeCoreAsync(arguments, cancellationToken);
             trace.Add(new ToolCallEntry(Name, summary, !IsError(result), (int)stopwatch.ElapsedMilliseconds));
             var text = Text(result);
-            outputs.AddBrowserCall(Name, summary, text);
+            outputs.AddBrowserCall(Name, summary, text, Name == "browser_evaluate" && arguments.TryGetValue("function", out var script) ? script?.ToString() : null);
             // As text, not as the JSON around it: what the agent reads is what it has to quote.
             return text;
         }
