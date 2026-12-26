@@ -10,7 +10,15 @@ using Momos.Worker.Execution;
 
 namespace Momos.Worker.IntegrationTests.Execution;
 
+/// <summary>The tests that start browser containers run one after another: some count the containers there are.</summary>
+[CollectionDefinition(Name)]
+public sealed class BrowserContainers
+{
+    public const string Name = "browser containers";
+}
+
 /// <summary>Drives the real browser container against a page served on a network of the test's own.</summary>
+[Collection(BrowserContainers.Name)]
 public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
 {
     private const string Page = """
@@ -98,7 +106,7 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
         System.Text.RegularExpressions.Regex.Unescape(
             (await session.Tools.Single(t => t.Name == tool).InvokeAsync(new AIFunctionArguments(arguments)))?.ToString() ?? string.Empty);
 
-    /// <summary>The browser containers there are, running or not. The tests of this class run one at a time.</summary>
+    /// <summary>The browser containers there are, running or not. The tests that start one run one at a time.</summary>
     private static async Task<string[]> ContainersAsync()
     {
         using var docker = Process.Start(new ProcessStartInfo(

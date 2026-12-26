@@ -31,6 +31,13 @@ public static class InspectionPrompts
     public const string SurveyWrapUp =
         "Stop exploring. Call RecordSetup with what you know works if you have not, then ProposeArea for each area; without areas the testers have nothing to start from.";
 
+    public const string SurveyWithoutScreens =
+        "None of the areas you named is about the project's screens, and it has some. Name what users do most on them with ProposeArea and IsOnScreen: which screens, and what they should show. " +
+        "If what looks like screens here is not part of the application, finish.";
+
+    public const string AppWrapUp =
+        "You are not done yet. If the application runs and you got inside, call RecordApp. If you cannot get further, call GiveUpApp and say what stopped you.";
+
     public const string StoredRulesWrapUp = "Stop reading. Call RecordIdentity for the records that lack it and RecordRule for the rules you know of now, then finish.";
 
     /// <summary>Asked of a tester who stopped before every record it named had a turn, and again while it gets on with them.</summary>
@@ -114,10 +121,56 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
+    /// <summary>One task only: the application running, with somebody signed in and something to look at.</summary>
+    public static string App(ProjectInfo project, IReadOnlyList<InspectionArea> areas, SandboxSetup? setup)
+    {
+        var text = new StringBuilder()
+            .AppendLine("Get this project's application running in the sandbox, so that the testers after you can use its screens in a browser the way")
+            .AppendLine("its users do. That is your only task: do not look for defects.")
+            .AppendLine()
+            .AppendLine("1. Find how its developers start it: the server, the screens, the settings both read. Install and build what is needed first.")
+            .AppendLine("   The screens and the server may run as two processes; the development server of the screens usually passes requests on.")
+            .AppendLine("2. Call StartApp with one shell line that starts all of it and stays. If the application uses the database below, let the line")
+            .AppendLine("   reset it first and set the project's connection to it: every tester begins with a start of its own and needs the same data.")
+            .AppendLine("   Its answer tells you what is missing.")
+            .AppendLine("3. Use the browser_* tools: sign in as somebody who may do everything and open the screens named below. The first user comes")
+            .AppendLine("   from the project's own start or its seeds. A screen without records shows nothing to test: let the line also put a few in,")
+            .AppendLine("   through the application's own requests or the project's seeds, for what these screens list.")
+            .AppendLine("4. Call RecordApp. Leave your files in place.")
+            .AppendLine()
+            .AppendLine("The screens that will be tested:")
+            .AppendLine("<data>");
+        foreach (var area in areas.Where(a => a.OnScreen))
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"- {area.Name}: {area.Files}");
+        }
+
+        text.AppendLine("</data>");
+        AppendSetup(text, setup);
+        AppendProject(text, project, focus: null, InSandbox);
+        return text.ToString();
+    }
+
+    private const string InSandbox =
+        "The browser_* tools open what runs in this sandbox, at http://localhost and its port, and nothing else: fonts, pictures and maps from other hosts do not load, which is no defect.";
+
+    /// <summary>What a tester is told for whom the application was started.</summary>
+    public static string Running(RunningApp app) =>
+        $"""
+        The application runs at {app.Address}, started for you a moment ago with the data it begins with. Use it the way its users would:
+        browser_navigate opens a page, browser_snapshot reads it, browser_resize sets the size of the window, browser_evaluate measures
+        what is on it, and browser_console_messages and browser_network_requests tell what went on behind it. {InSandbox} What the tools
+        return is evidence for a finding just as command output is: quote it, with the steps that led there. If the application stops
+        answering, call RestartApp. From the tester who set it up:
+        <data>
+        {app.Notes}
+        </data>
+        """;
+
     /// <summary>Whether there is code to read. Without it the application is all there is, and it is tried by using it.</summary>
     private static bool HasCode(ProjectInfo project) => !string.IsNullOrEmpty(project.RepositoryUrl);
 
-    public static string Survey(ProjectInfo project, string? focus, int maxAreas, IReadOnlyList<string> services, string? browser)
+    public static string Survey(ProjectInfo project, string? focus, int maxAreas, IReadOnlyList<string> services, string? browser, int onScreen = 0)
     {
         if (!HasCode(project))
         {
@@ -142,7 +195,14 @@ public static class InspectionPrompts
             .AppendLine("   parts of the project cannot run here and what is missing for them, such as a language's tools or a database.")
             .AppendLine(CultureInfo.InvariantCulture, $"2. Name the areas worth testing with ProposeArea, at most {maxAreas}: what its users do most and what would hurt them most")
             .AppendLine("   if it went wrong. Follow each from where the input comes in to where the result is stored and shown again, and list")
-            .AppendLine("   the files on both sides of every boundary it crosses.")
+            .AppendLine("   the files on both sides of every boundary it crosses.");
+        if (onScreen > 0)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"   {onScreen} of them are for the project's screens, named with IsOnScreen: what its users look at and work with most, and the files that")
+                .AppendLine("   draw it. The application will be started later, and testers will use those screens in a browser.");
+        }
+
+        text
             .AppendLine()
             .AppendLine("Do not look for defects yet, and do not spend more than a few calls on anything that will not run here: record that it")
             .AppendLine("does not, and go on.");
@@ -199,7 +259,22 @@ public static class InspectionPrompts
 
     public static string Area(ProjectInfo project, string? focus, InspectionArea area, SandboxSetup? setup, IReadOnlyList<Suspicion> earlier, int max, string? browser)
     {
-        var text = HasCode(project) ? new StringBuilder()
+        var text = HasCode(project) && area.OnScreen && browser is not null ? new StringBuilder()
+            .AppendLine("Go through some screens of the application and write down what may be wrong with them for the people who use them. Another")
+            .AppendLine(CultureInfo.InvariantCulture, $"tester will try each suspicion, so it needs exact steps. Write down at most {max}, the most likely and most harmful first; none is a valid answer.")
+            .AppendLine()
+            .AppendLine("Open each screen in the browser first, use what is on it once, and read the code that draws it next to what you see:")
+            .AppendLine("- After each action: does the screen say what happened, and does it show what was entered or changed, also after a reload?")
+            .AppendLine("- For each state the code knows — nothing there yet, loading, failed, refused, finished — what does the user get to see?")
+            .AppendLine("- For each field, the values at and beyond the edges, and what the user is told about them.")
+            .AppendLine("- For each number, date and label, whether it says what the data behind it says.")
+            .AppendLine("- Each menu, dialog, tab and button, whether it does what it says; again in a window as narrow as a phone, 390 wide.")
+            .AppendLine("- What cannot be read or told apart: text cut off or covered, things of different meaning that look the same, signs and")
+            .AppendLine("  pictures that do not appear. A snapshot does not show this: measure it with browser_evaluate, as the size, the overflow")
+            .AppendLine("  or the computed color of the elements.")
+            .AppendLine("Put first what every user of the screen runs into. What a comment or a document says is meant to be so is no suspicion. Write a")
+            .AppendLine("suspicion down as soon as you have its steps, then go on. For file and lines give the code that draws it.")
+            : HasCode(project) ? new StringBuilder()
             .AppendLine("Read the code of one area and write down what may go wrong in it. Another tester will try each suspicion, so it needs")
             .AppendLine(CultureInfo.InvariantCulture, $"an exact trigger. Write down at most {max}, the most likely and most harmful first; none is a valid answer.")
             .AppendLine()
@@ -254,7 +329,24 @@ public static class InspectionPrompts
 
     public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, IReadOnlyList<string> services, string? browser)
     {
-        var text = HasCode(project) ? new StringBuilder()
+        var onScreen = suspicion.OnScreen && browser is not null;
+        var text = HasCode(project) && onScreen ? new StringBuilder()
+            .AppendLine("Try one suspicion about the project's screens. It may well be wrong: your task is to find out, not to confirm it.")
+            .AppendLine()
+            .AppendLine("1. Open the application in the browser and take the steps the trigger says, as a user would. The code below is where it is")
+            .AppendLine("   thought to come from; read more of it only where the steps are not clear. If a comment or document there says that it is meant")
+            .AppendLine("   to be so, call DropSuspicion with that text in Answer.")
+            .AppendLine("2. Look at what the screen shows afterwards, and open the place where the result is shown again. What a snapshot does not show —")
+            .AppendLine("   sizes, overflow, colors, what covers what, whether a picture loaded — measure with browser_evaluate.")
+            .AppendLine("3. If the application did the wrong thing, call ReportFinding and quote the output that shows it. If it did the right thing,")
+            .AppendLine("   or the steps cannot be taken, call DropSuspicion. Then finish.")
+            .AppendLine()
+            .AppendLine("Only what the application showed decides, not what the code looks like. It is not a defect when")
+            .AppendLine("- it comes from the sandbox: a host that cannot be reached, a missing service, the development server's own messages;")
+            .AppendLine("- it is a matter of taste, or an improvement nobody promised;")
+            .AppendLine("- no user is worse off for it.")
+            .AppendLine()
+            : HasCode(project) ? new StringBuilder()
             .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
             .AppendLine()
             .AppendLine("1. Start from the code and the example test below. Read further only what you need to write the test.")
@@ -296,7 +388,12 @@ public static class InspectionPrompts
             .AppendLine("Only what the application showed decides. If its purpose or its own text says the behavior is intended, drop the suspicion.")
             .AppendLine("It is not a defect when no user or stored record is worse off for it.")
             .AppendLine();
-        if (setup?.Database is { } prepared)
+        if (onScreen)
+        {
+            // It runs already, with its data; how to build it and how to reset its database is in the way here.
+            setup = null;
+        }
+        else if (setup?.Database is { } prepared)
         {
             if (prepared.Test is null)
             {

@@ -14,7 +14,13 @@ public sealed record PreparedDatabase(string ResetCommand, string Connection, Da
 public sealed record DatabaseTest(string Path, string Content, string Command, string? Notes);
 
 /// <summary>A part of the project worth testing, as the survey named it.</summary>
-public sealed record InspectionArea(string Name, string Files, string ExpectedBehavior);
+/// <param name="OnScreen">Whether it is about what a user sees and does on the project's screens.</param>
+public sealed record InspectionArea(string Name, string Files, string ExpectedBehavior, bool OnScreen = false);
+
+/// <summary>The project's application as it runs in the sandbox, handed on after it was started twice.</summary>
+/// <param name="Address">The page that opens first.</param>
+/// <param name="Notes">How to sign in and what is there to work with.</param>
+public sealed record RunningApp(string Command, string Address, string Notes);
 
 /// <summary>Something that may be wrong and has not been tried yet.</summary>
 /// <param name="Title">The suspected defect in one line.</param>
@@ -23,7 +29,8 @@ public sealed record InspectionArea(string Name, string Files, string ExpectedBe
 /// <param name="Expected">What should happen, and where that expectation comes from.</param>
 /// <param name="Code">The code at <paramref name="Location"/>; null when the project has no repository.</param>
 /// <param name="Stored">Whether it says that the project stores something it must not; then it is the project that has to store it.</param>
-public sealed record Suspicion(string Title, string Location, string Trigger, string Expected, string? Code, bool Stored = false);
+/// <param name="OnScreen">Whether it is tried on the project's screens.</param>
+public sealed record Suspicion(string Title, string Location, string Trigger, string Expected, string? Code, bool Stored = false, bool OnScreen = false);
 
 /// <summary>How the try of one suspicion ended.</summary>
 public enum SuspicionOutcome

@@ -68,11 +68,15 @@ public sealed class InspectorTests
     }
 
     private ISessionServices? _services;
+    private ISandboxBrowser? _sandboxBrowser;
     private ProjectInfo _project = Project;
     private TimeProvider _clock = TimeProvider.System;
 
     /// <summary>The pass over the stored data, which every inspection of a repository has right after the survey.</summary>
     private FakeChatClient _storedData = Pass();
+
+    /// <summary>The pass that starts the application, which there is when an area is about its screens.</summary>
+    private FakeChatClient? _application;
 
     /// <summary>The pass that sets up the project's database, which there is when there are services.</summary>
     private FakeChatClient _database = Pass(Call("GiveUpDatabase", new() { ["reason"] = "It keeps no data." }));
@@ -82,7 +86,7 @@ public sealed class InspectorTests
 
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
-        passes = _project.RepositoryUrl is null ? passes : _services is null ? [passes[0], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], _storedData, .. passes[1..]];
+        passes = _project.RepositoryUrl is null ? passes : _services is null ? [passes[0], .. _application is null ? Array.Empty<FakeChatClient>() : [_application], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], _storedData, .. passes[1..]];
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -91,7 +95,7 @@ public sealed class InspectorTests
         services.AddIronHiveAgentEngine();
         var inspector = new Inspector(
             services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>(), _runtime,
-            Options.Create(options ?? new InspectionOptions()), _clock, NullLogger<Inspector>.Instance, _services);
+            Options.Create(options ?? new InspectionOptions()), _clock, NullLogger<Inspector>.Instance, _services, _sandboxBrowser);
         var session = new ExecutionSessionHandle("s");
         var record = new InspectionRecord(_runtime, session);
         await inspector.InspectAsync(session, _project, "orders first", browser: null, record, CancellationToken.None);
@@ -536,6 +540,90 @@ public sealed class InspectorTests
         await InspectAsync(null, Pass(Area("ordering")), Pass());
 
         Assert.Contains(InspectionPrompts.DatabaseWrapUp, Prompt(_database));
+    }
+
+    private static ChatResponse Screen(string name) =>
+        Call("ProposeArea", new() { ["name"] = name, ["files"] = $"{name}.tsx", ["expectedBehavior"] = "it shows", ["isOnScreen"] = true });
+
+    private FakeApp HasScreens()
+    {
+        var app = new FakeApp();
+        _sandboxBrowser = app.Browser();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => app.Respond(c) ?? (c is { Name: "git", Args: ["ls-files", ..] } ? new ExecutionCommandResult(true, "src/Orders.tsx", null, 1) : respond(c));
+        return app;
+    }
+
+    private static ChatResponse Look() => Call("browser_snapshot", []);
+
+    private static FakeChatClient Application() => Pass(
+        Call("StartApp", new() { ["command"] = "npm run dev", ["address"] = FakeApp.Address }), Look(),
+        Call("RecordApp", new() { ["notes"] = "Sign in as admin.", ["shown"] = "Orders of today" }));
+
+    [Fact]
+    public async Task WhatIsSuspectedOfAScreen_IsTriedInTheRunningApplication_AndTheRestWithoutIt()
+    {
+        var app = HasScreens();
+        var survey = Pass(Area("ordering"), Screen("order list"));
+        _application = Application();
+        var code = Pass(Suspect("empty order"));
+        var screen = Pass(Look(), Suspect("title cut off"));
+        var checkCode = Pass(Try(), Drop());
+        var checkScreen = Pass(Look(), Report("Orders of today"));
+
+        var record = await InspectAsync(null, survey, code, screen, checkCode, checkScreen);
+
+        Assert.Equal(["SuspicionDropped empty order True", "SuspicionConfirmed title cut off True"], Outcomes(record));
+        Assert.Contains("2 of them are for the project's screens", Prompt(survey));
+        Assert.Contains("order list.tsx", Prompt(_application));
+        Assert.All([screen, checkScreen], p =>
+        {
+            Assert.Contains("Sign in as admin.", Prompt(p));
+            Assert.Contains(p.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
+        });
+        Assert.All([code, checkCode], p => Assert.DoesNotContain(p.LastOptions!.Tools!, t => t.Name == "browser_snapshot"));
+
+        // Twice to prove it, then once for each who uses it; it does not run while the others work.
+        Assert.Equal(4, app.Log.Count(l => l.StartsWith("start", StringComparison.Ordinal)));
+        Assert.False(app.IsUp);
+        Assert.Equal(1, ((FakeWebRuntimeProvider)_sandboxBrowser!).Closed);
+    }
+
+    [Fact]
+    public async Task PartOfTheAreas_IsKeptForTheScreens()
+    {
+        HasScreens();
+        _application = Application();
+        var survey = Pass(Area("a"), Area("b"), Area("c"), Done(), Screen("list"));
+
+        await InspectAsync(null, survey, Pass(), Pass(), Pass());
+
+        Assert.Contains("the remaining 2 are for what users see", string.Join('\n', survey.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString())));
+        Assert.Contains(InspectionPrompts.SurveyWithoutScreens, Prompt(survey));
+    }
+
+    [Fact]
+    public async Task AnApplicationThatDoesNotStart_LeavesItsScreensToBeRead()
+    {
+        HasScreens().Starts = false;
+        _application = Pass(Call("GiveUpApp", new() { ["reason"] = "It needs a licence." }));
+        var screen = Pass(Suspect("title cut off"));
+        var check = Pass(Try(), Drop());
+
+        var record = await InspectAsync(null, Pass(Screen("order list")), screen, check);
+
+        Assert.Single(Outcomes(record));
+        Assert.DoesNotContain(check.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
+    }
+
+    [Fact]
+    public async Task WithoutScreensOrABrowser_NoAreaIsKeptForThem()
+    {
+        var survey = Pass(Area("a"), Area("b"), Area("c"));
+
+        await InspectAsync(null, survey, Pass(), Pass(), Pass());
+
+        Assert.DoesNotContain("IsOnScreen", Prompt(survey));
     }
 
     [Fact]

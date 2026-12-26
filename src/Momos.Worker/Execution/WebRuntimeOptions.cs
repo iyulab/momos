@@ -21,6 +21,10 @@ public sealed partial class WebRuntimeOptions
     /// only the target keeps the browser from everything else the Worker's machine can reach.</summary>
     public string? Network { get; set; }
 
+    /// <summary>Whether an inspection may open the application it started in its own sandbox. That browser reaches the
+    /// sandbox's localhost only, so it needs no list; it takes up to 2 GB of memory next to the sandbox.</summary>
+    public bool Sandbox { get; set; } = true;
+
     /// <summary>The configured target whose origin <paramref name="deploymentUrl"/> has, if any.</summary>
     internal WebTarget? Find(string deploymentUrl) =>
         Uri.TryCreate(deploymentUrl, UriKind.Absolute, out var url) && IsWeb(url) && url.UserInfo.Length == 0

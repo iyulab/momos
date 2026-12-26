@@ -93,7 +93,8 @@ public static partial class ServiceCollectionExtensions
                 WebRuntimeOptions.IsValid,
                 $"{WebRuntimeOptions.SectionName}:Targets entries need an Origin (and AlsoAllowed origins) of scheme, host and port only, and Secrets named in upper case, digits and underscores whose values use only letters, digits and . _ ~ @ -")
             .ValidateOnStart();
-        services.AddSingleton<IWebRuntimeProvider, PlaywrightWebRuntimeProvider>();
+        services.AddSingleton<PlaywrightWebRuntimeProvider>();
+        services.AddSingleton<IWebRuntimeProvider>(sp => sp.GetRequiredService<PlaywrightWebRuntimeProvider>());
 
         var agentLoopLimits = configuration.GetSection(AgentLoopLimitsOptions.SectionName).Get<AgentLoopLimitsOptions>()
             ?? new AgentLoopLimitsOptions();
@@ -176,6 +177,11 @@ public static partial class ServiceCollectionExtensions
             if (configuration.GetSection($"{DockerSection}:{nameof(DockerRuntimeOptions.Services)}").GetChildren().Any())
             {
                 services.AddSingleton<ISessionServices, CodeBeakerSessionServices>();
+            }
+
+            if (configuration.GetSection(WebRuntimeOptions.SectionName).GetValue(nameof(WebRuntimeOptions.Sandbox), true))
+            {
+                services.AddSingleton<ISandboxBrowser, CodeBeakerSandboxBrowser>();
             }
 
             // A Worker that was killed leaves its sandbox behind; nothing else would ever remove it.

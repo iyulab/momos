@@ -30,6 +30,9 @@ public sealed class InspectionOptions
     /// without it every tester after it works out how to start the project and sign in again, and most run out there.</summary>
     public long MaxDatabaseTestTokens { get; set; } = 2_000_000;
 
+    /// <summary>Tokens for getting the project's application to run in the sandbox, where its screens can be used in a browser.</summary>
+    public long MaxAppTokens { get; set; } = 2_000_000;
+
     /// <summary>Tokens the pass over one area may spend.</summary>
     public long MaxAreaTokens { get; set; } = 400_000;
 
@@ -56,6 +59,6 @@ public sealed class InspectionOptions
     public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(6);
 
     public static bool IsValid(InspectionOptions o) =>
-        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
+        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAppTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
         && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.MinCheckDuration >= TimeSpan.Zero;
 }

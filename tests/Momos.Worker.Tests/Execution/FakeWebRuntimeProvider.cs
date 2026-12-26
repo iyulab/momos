@@ -4,7 +4,7 @@ using Momos.Worker.Execution;
 namespace Momos.Worker.Tests.Execution;
 
 /// <summary>Opens nothing unless given tools — the state of a Worker with no target configured.</summary>
-internal sealed class FakeWebRuntimeProvider(IReadOnlyList<AIFunction>? tools = null, Exception? failure = null) : IWebRuntimeProvider
+internal sealed class FakeWebRuntimeProvider(IReadOnlyList<AIFunction>? tools = null, Exception? failure = null) : IWebRuntimeProvider, ISandboxBrowser
 {
     public List<string> Opened { get; } = [];
     public int Closed { get; private set; }
@@ -16,6 +16,9 @@ internal sealed class FakeWebRuntimeProvider(IReadOnlyList<AIFunction>? tools = 
             ? Task.FromException<IWebRuntimeSession?>(failure)
             : Task.FromResult<IWebRuntimeSession?>(tools is null ? null : new Session(this, tools));
     }
+
+    public Task<IWebRuntimeSession?> OpenAsync(ExecutionSessionHandle session, CancellationToken cancellationToken) =>
+        OpenAsync("sandbox", cancellationToken);
 
     private sealed class Session(FakeWebRuntimeProvider owner, IReadOnlyList<AIFunction> tools) : IWebRuntimeSession
     {

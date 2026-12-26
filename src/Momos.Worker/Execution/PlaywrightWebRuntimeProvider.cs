@@ -38,7 +38,27 @@ public sealed class PlaywrightWebRuntimeProvider(
             return null;
         }
 
-        var name = ContainerPrefix + Guid.NewGuid().ToString("N");
+        var name = NewName();
+        return await StartAsync(
+            name, RunArguments(settings, target, name, OperatingSystem.IsLinux()),
+            target.Secrets.Count == 0 ? [] : new Dictionary<string, string> { [SecretsVariable] = SecretsFile(target) },
+            [.. target.Secrets.Keys.Order(StringComparer.Ordinal)], target.Origin, cancellationToken);
+    }
+
+    /// <summary>Opens a browser in the network of the container <paramref name="container"/>: it reaches what listens on
+    /// that container's localhost and nothing else. It holds no secrets.</summary>
+    public Task<IWebRuntimeSession> OpenBesideAsync(string container, CancellationToken cancellationToken)
+    {
+        var name = NewName();
+        return StartAsync(name, BesideArguments(options.Value, container, name), [], [], "the sandbox", cancellationToken);
+    }
+
+    private static string NewName() => ContainerPrefix + Guid.NewGuid().ToString("N");
+
+    private async Task<IWebRuntimeSession> StartAsync(
+        string name, IReadOnlyList<string> arguments, Dictionary<string, string> environment, IReadOnlyList<string> secretNames, string what, CancellationToken cancellationToken)
+    {
+        var settings = options.Value;
         var manager = new McpPluginManager(loggerFactory.CreateLogger<McpPluginManager>());
         try
         {
@@ -52,10 +72,8 @@ public sealed class PlaywrightWebRuntimeProvider(
             {
                 Transport = McpTransportType.Stdio,
                 Command = "docker",
-                Arguments = [.. RunArguments(settings, target, name, OperatingSystem.IsLinux())],
-                Environment = target.Secrets.Count == 0
-                    ? new Dictionary<string, string>()
-                    : new Dictionary<string, string> { [SecretsVariable] = SecretsFile(target) },
+                Arguments = [.. arguments],
+                Environment = environment,
                 TimeoutMs = (int)StartTimeout.TotalMilliseconds,
                 AutoReconnect = false,
             }, cancellationToken);
@@ -65,7 +83,7 @@ public sealed class PlaywrightWebRuntimeProvider(
                 throw new InvalidOperationException("it offered no tools.");
             }
 
-            return new Session(tools, [.. target.Secrets.Keys.Order(StringComparer.Ordinal)], () => CloseAsync(manager, name));
+            return new Session(tools, secretNames, () => CloseAsync(manager, name));
         }
         catch (Exception ex)
         {
@@ -75,9 +93,17 @@ public sealed class PlaywrightWebRuntimeProvider(
                 throw;
             }
 
-            throw new RunFailedException($"The browser for {target.Origin} could not be started: {ex.Message}", FailureCause.Environment, ex);
+            throw new RunFailedException($"The browser for {what} could not be started: {ex.Message}", FailureCause.Environment, ex);
         }
     }
+
+    internal static IReadOnlyList<string> BesideArguments(WebRuntimeOptions settings, string container, string name) =>
+    [
+        "run", "--interactive", "--rm", "--name", name, "--memory", "2g", "--security-opt", "no-new-privileges", "--network", $"container:{container}",
+        settings.Image, "--isolated", "--image-responses", "omit", "--codegen", "none", "--allowed-origins",
+        // The pattern for any port leaves out the one an address does not write.
+        "http://localhost;http://localhost:*;http://127.0.0.1;http://127.0.0.1:*",
+    ];
 
     internal static IReadOnlyList<string> RunArguments(WebRuntimeOptions settings, WebTarget target, string name, bool linux)
     {

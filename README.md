@@ -43,7 +43,7 @@ Walking Skeleton 구현 진행 중. `.NET` solution(`Momos.Host`/`Momos.Worker`)
 
 `appsettings.Development.json`에 커밋하지 말고 `dotnet user-secrets` 또는 환경 변수(`Momos__Llm__GpuStack__Endpoint` 등)로 주입한다.
 
-검사 한 건은 따로 이어지는 대화 여럿으로 돈다 — 준비(빌드·실행 방법을 확인하고 살펴볼 영역을 나눔) → 데이터베이스 준비(샌드박스 옆 서비스를 켜 둔 경우: 스키마가 든 깨끗한 데이터베이스를 만드는 명령과 그 위에서 도는 예시 시험을 남김. Worker가 두 명령을 직접 실행해 도는 것만 받는다) → 저장되는 데이터에서 늘 지켜져야 하는 것과 그것을 지키는 자리(스키마의 제약 · 코드의 검사) 목록 → 영역마다 의심 목록 → 지키는 자리가 없는 규칙과 의심마다 확인(작은 시험을 써서 실행하고, 재현되면 지적하고 아니면 버림). 한도는 `Momos:Worker:Inspection`에서 바꾼다: `MaxAreas`(기본 4), `MaxSuspicionsPerArea`(기본 5), `MaxSurveyTokens`(준비, 기본 600000), `MaxDatabaseTokens`(데이터베이스 준비와 그 예시 시험 각각, 기본 1000000), `MaxStoredRulesTokens`(저장 규칙, 기본 1000000), `MaxAreaTokens`(영역 하나, 기본 400000), `MaxCheckTokens`(의심 하나, 기본 1000000), `MaxTotalTokens`(검사 하나, 기본 16000000), `ReadsBeforeNudge`(기본 8), `MaxDuration`(기본 `01:30:00`), `MinCheckDuration`(의심 하나가 적어도 쓸 수 있는 시간, 기본 `00:06:00` — 시간이 모자라면 모두를 짧게 끊는 대신 뒤에 놓인 의심을 해 보지 않는다). 지적이 없다고 다 본 것은 아니므로, 결과서의 호출 기록에 의심마다 어떻게 끝났는지(`SuspicionConfirmed`·`SuspicionDropped`, 이미 낸 지적과 같으면 `SuspicionAlreadyReported`, 이 환경에서 실행할 수 없으면 `SuspicionNotRunnable`, 결론이 없으면 `SuspicionUnsettled`, 시간이나 토큰이 떨어져 해 보지 못했으면 `SuspicionNotTried`)와 예산이 떨어져 일찍 끝난 대화(`PassEndedEarly`)가 남는다.
+검사 한 건은 따로 이어지는 대화 여럿으로 돈다 — 준비(빌드·실행 방법을 확인하고 살펴볼 영역을 나눔) → 데이터베이스 준비(샌드박스 옆 서비스를 켜 둔 경우: 스키마가 든 깨끗한 데이터베이스를 만드는 명령과 그 위에서 도는 예시 시험을 남김. Worker가 두 명령을 직접 실행해 도는 것만 받는다) → 앱 띄우기(브라우저에서 열리는 화면이 있는 리포: 샌드박스 안에서 앱을 띄우는 명령과 로그인 방법을 남김) → 저장되는 데이터에서 늘 지켜져야 하는 것과 그것을 지키는 자리(스키마의 제약 · 코드의 검사) 목록 → 영역마다 의심 목록 → 지키는 자리가 없는 규칙과 의심마다 확인(화면의 의심은 띄운 앱을 브라우저로 써서, 나머지는 작은 시험을 써서 실행하고, 재현되면 지적하고 아니면 버림). 한도는 `Momos:Worker:Inspection`에서 바꾼다: `MaxAreas`(기본 4), `MaxSuspicionsPerArea`(기본 5), `MaxSurveyTokens`(준비, 기본 600000), `MaxDatabaseTokens`(데이터베이스 준비와 그 예시 시험 각각, 기본 1000000), `MaxAppTokens`(앱 띄우기, 기본 2000000), `MaxStoredRulesTokens`(저장 규칙, 기본 1000000), `MaxAreaTokens`(영역 하나, 기본 400000), `MaxCheckTokens`(의심 하나, 기본 1000000), `MaxTotalTokens`(검사 하나, 기본 16000000), `ReadsBeforeNudge`(기본 8), `MaxDuration`(기본 `01:30:00`), `MinCheckDuration`(의심 하나가 적어도 쓸 수 있는 시간, 기본 `00:06:00` — 시간이 모자라면 모두를 짧게 끊는 대신 뒤에 놓인 의심을 해 보지 않는다). 지적이 없다고 다 본 것은 아니므로, 결과서의 호출 기록에 의심마다 어떻게 끝났는지(`SuspicionConfirmed`·`SuspicionDropped`, 이미 낸 지적과 같으면 `SuspicionAlreadyReported`, 이 환경에서 실행할 수 없으면 `SuspicionNotRunnable`, 결론이 없으면 `SuspicionUnsettled`, 시간이나 토큰이 떨어져 해 보지 못했으면 `SuspicionNotTried`)와 예산이 떨어져 일찍 끝난 대화(`PassEndedEarly`)가 남는다.
 
 대화 하나의 한도는 `Momos:Worker:AgentLoopLimits`에서 바꾼다: `MaxIterationsPerRequest`(도구 호출 왕복 수, 기본 40 — 다 쓰고 끝나면 호출 기록에 `RoundLimit` 항목이 남는다), `MaxSessionTokens`(토큰 합계, 기본 1000000 — 위처럼 패스마다 정한 한도가 있으면 그것을 따른다), `MaxCommandOutputChars`(에이전트가 명령 하나에서 돌려받는 출력 글자 수, 기본 8000 — 넘으면 가운데가 잘린다), `MaxContextTokens`(모델의 컨텍스트 창 토큰 수, 기본 32000 — 쓰는 모델의 창보다 크게 두면 긴 검사가 모델 호출에서 실패한다), `ProtectedToolTokens`(원문 그대로 두는 최근 도구 출력의 토큰 수, 기본 8000).
 
@@ -245,6 +245,17 @@ URL의 호스트가 아닌 곳(리다이렉트 등)이나 평문 HTTP로는 건�
 새 버전은 `worker-v*` 형태의 태그(예: `worker-v0.1.0`)로 릴리스된다 — Host(컨테이너 배포)와는 독립된 버전 계열이다.
 
 설치 스크립트로 최신 바이너리를 받는 것과, Worker가 새 버전을 스스로 내려받아 교체하는 것은 별개다 — 후자는 `Momos:Worker:SelfUpdate:Enabled`(기본값 `false`)로 켠다. 꺼져 있으면 Worker는 업데이트가 있음을 로그에 남길 뿐 아무것도 하지 않는다. 켜면 업데이트를 스테이징한 뒤 스스로 종료하는데, 종료 후 다시 뜨는 것은 전적으로 그 프로세스를 감시하는 쪽(Windows Service, systemd 등, 위 "Worker 설치" 참고)의 재시작 몫이다 — 그런 감시가 없는 머신에서 켜두면 첫 업데이트 힌트에 Worker가 영영 내려간다. 그래서 이 값은 Host 쪽 설정으로 원격 전환할 수 없고, 서비스 등록이 끝난 뒤 운영자가 그 머신에서 직접 켜는 배포 결정으로 남아 있다.
+
+### 화면을 샌드박스 안에서 검사하기
+
+브라우저에서 열리는 화면이 있는 리포면 검사가 앱을 샌드박스 안에서 직접 띄우고 브라우저로 써 본다. 살펴볼 영역의 절반은 화면에 쓴다.
+브라우저 컨테이너는 샌드박스의 네트워크 안에서 돌아 그 `localhost`만 열고, 앱은 화면을 쓰는 동안에만 떠 있다. 확인마다 다시 띄우므로 앞의
+확인이 바꾼 데이터가 남지 않는다. 허용 목록이나 계정은 필요 없다.
+
+- 끄려면 `Momos:Worker:Web:Sandbox`를 `false`로 둔다. 브라우저는 샌드박스와 따로 메모리를 2GB까지 쓰고, 이미지를 처음 쓸 때 받는다.
+- 앱을 띄우지 못하거나 브라우저를 열지 못하면 화면 영역도 코드를 읽는 방식으로 검사한다.
+- 엔클레이브에서는 아직 되지 않는다.
+- 아래의 배포된 앱을 열 수 있으면 그 앱을 쓰고, 샌드박스에서 따로 띄우지 않는다.
 
 ### 배포된 앱을 브라우저로 검사하기
 

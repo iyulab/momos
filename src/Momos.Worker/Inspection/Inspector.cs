@@ -30,7 +30,8 @@ public sealed class Inspector(
     IOptions<InspectionOptions> options,
     TimeProvider time,
     ILogger<Inspector> logger,
-    ISessionServices? sessionServices = null) : IInspector
+    ISessionServices? sessionServices = null,
+    ISandboxBrowser? sandboxBrowser = null) : IInspector
 {
     private const int MaxTitle = 200;
 
@@ -49,11 +50,12 @@ public sealed class Inspector(
 
         var hasSources = !string.IsNullOrEmpty(project.RepositoryUrl);
         var sources = new SourceExcerpts(runtime, session);
-        var survey = new SurveyTools(o.MaxAreas, sources);
+        var screens = hasSources && (browser is not null || sandboxBrowser is not null) && await sources.HasScreensAsync(cancellationToken) ? o.MaxAreas / 2 : 0;
+        var survey = new SurveyTools(o.MaxAreas, sources, screens);
         var services = sessionServices is null || !hasSources ? null : new ServiceTools(sessionServices, session, record.ToolCalls);
         var startService = services?.All() ?? [];
-        var surveyed = await RunAsync("survey", hasSources ? survey.All() : survey.ForUse(), InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText),
-            o.MaxSurveyTokens, InspectionPrompts.SurveyWrapUp, o.ReadsBeforeNudge * 2, slice: o.MaxDuration / 3);
+        var surveyed = await RunAsync("survey", hasSources ? survey.All() : survey.ForUse(), InspectionPrompts.Survey(project, focus, o.MaxAreas, services?.Offered ?? [], browserText, screens),
+            o.MaxSurveyTokens, InspectionPrompts.SurveyWrapUp, o.ReadsBeforeNudge * 2, slice: o.MaxDuration / 3, missing: survey.Owed);
         if (surveyed.ModelCallFailed is { } surveyFailure && survey.Areas.Count == 0)
         {
             ExceptionDispatchInfo.Throw(surveyFailure);
@@ -87,6 +89,17 @@ public sealed class Inspector(
             ? survey.Areas
             : [new InspectionArea("The project as a whole", "not named — find what its users do first", project.Purpose)];
 
+        // Its screens can only be judged by using them, so the application is started here when nobody runs it elsewhere.
+        await using var beside = browser is null && sandboxBrowser is not null && areas.Any(a => a.OnScreen) ? await sandboxBrowser.OpenAsync(session, cancellationToken) : null;
+        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time);
+        if (app is not null)
+        {
+            await RunAsync("application", [.. app.ForSetup(), .. startService], InspectionPrompts.App(project, areas, Setup()),
+                o.MaxAppTokens, InspectionPrompts.AppWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.Owed, web: beside!.Tools);
+            await app.EndAsync(cancellationToken);
+            logger.LogInformation("Application for the testers: {Address}; {Reason}", app.App?.Address ?? "none", app.Without ?? "not given up");
+        }
+
         var baseline = hasSources ? await WorkspaceBaseline.TakeAsync(runtime, session, cancellationToken) : null;
 
         // The passes that only write down get half of the time that is left; trying what they found gets the other half.
@@ -110,10 +123,12 @@ public sealed class Inspector(
         for (var i = 0; i < areas.Count; i++)
         {
             var earlier = found.ConvertAll(f => f.Suspicion);
-            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null);
-            await RunAsync($"area: {areas[i].Name}", tools.All(),
-                InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, browserText),
-                o.MaxAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)));
+            var (web, webText, webTools) = await ScreensAsync(areas[i].OnScreen);
+            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null, areas[i].OnScreen && web is not null);
+            await RunAsync($"area: {areas[i].Name}", [.. tools.All(), .. webTools],
+                InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, webText),
+                o.MaxAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)), web: web);
+            await EndScreensAsync();
             found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
         }
 
@@ -121,7 +136,7 @@ public sealed class Inspector(
         var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion).ToList();
         for (var i = 0; i < suspicions.Count; i++)
         {
-            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, Setup()?.Database?.Test);
+            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test);
             record.RefuseCommand = tools.RefuseCommand;
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
@@ -138,9 +153,11 @@ public sealed class Inspector(
             }
 
             var share = left / (suspicions.Count - i);
-            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], browserText),
+            var (web, webText, webTools) = await ScreensAsync(suspicions[i].OnScreen);
+            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
-                missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null);
+                missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null, web: web);
+            await EndScreensAsync();
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
             foreach (var why in tools.Refusals)
             {
@@ -175,16 +192,40 @@ public sealed class Inspector(
             return services is null ? setup : services.Describe(setup);
         }
 
+        // The deployed application serves every pass; the one in the sandbox runs only while somebody uses its screens.
+        async Task<(IReadOnlyList<AIFunction>? Web, string? Text, IReadOnlyList<AIFunction> Tools)> ScreensAsync(bool onScreen)
+        {
+            if (browser is not null || !onScreen || app?.App is not { } running)
+            {
+                return (browser?.Tools, browserText, []);
+            }
+
+            if (!await app.RestartAsync(cancellationToken))
+            {
+                logger.LogWarning("The application did not start again for the next tester");
+            }
+
+            return (beside!.Tools, InspectionPrompts.Running(running), app.ForUse());
+        }
+
+        async Task EndScreensAsync()
+        {
+            if (app?.App is not null)
+            {
+                await app.EndAsync(cancellationToken);
+            }
+        }
+
         TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
 
         async Task<PassOutcome> RunAsync(
-            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null)
+            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null, IReadOnlyList<AIFunction>? web = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
             var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice)));
             var outcome = await runner.RunAsync(
-                token => loops.CreateInspectionLoopAsync(session, project.Id, tools, browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
+                token => loops.CreateInspectionLoopAsync(session, project.Id, tools, web ?? browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
                 prompt, new PassLimits(budget, slice), missing);
             logger.LogInformation(
                 "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s); tool calls: {Calls}",

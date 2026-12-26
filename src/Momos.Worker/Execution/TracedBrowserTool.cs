@@ -38,7 +38,7 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
     }
 
     // An MCP result is an object whose content holds the text blocks the agent reads.
-    private static string Text(object? result) => result switch
+    internal static string Text(object? result) => result switch
     {
         JsonElement { ValueKind: JsonValueKind.Object } json when json.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array =>
             string.Join('\n', content.EnumerateArray().Select(c => c.TryGetProperty("text", out var text) ? text.GetString() : null)),

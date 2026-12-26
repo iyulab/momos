@@ -7,11 +7,16 @@ using Momos.Worker.Execution;
 namespace Momos.Worker.Inspection;
 
 /// <summary>What the survey writes down.</summary>
-public sealed class SurveyTools(int maxAreas, SourceExcerpts sources)
+/// <param name="onScreen">How many of the areas are kept for the project's screens; none when it has none or nobody can open them.
+/// Left to choose, surveys named server code only, and what users meet on the screens was never looked at.</param>
+public sealed class SurveyTools(int maxAreas, SourceExcerpts sources, int onScreen = 0)
 {
     private readonly List<InspectionArea> _areas = [];
 
     public IReadOnlyList<InspectionArea> Areas => _areas;
+
+    /// <summary>What the survey still owes; null when nothing.</summary>
+    public string? Owed() => onScreen > 0 && _areas.Count > 0 && !_areas.Exists(a => a.OnScreen) ? InspectionPrompts.SurveyWithoutScreens : null;
 
     /// <summary>How to build the project and run something against it; null until recorded.</summary>
     public SandboxSetup? Setup { get; private set; }
@@ -55,7 +60,8 @@ public sealed class SurveyTools(int maxAreas, SourceExcerpts sources)
     public string ProposeArea(
         [Description("What the user does, in a few words.")] string name,
         [Description("The files it goes through, from where the input comes in to where the result is stored and shown.")] string files,
-        [Description("What the project says should happen, and where it says so.")] string expectedBehavior)
+        [Description("What the project says should happen, and where it says so.")] string expectedBehavior,
+        [Description("True when it is about what a user sees and does on the project's screens; then Files names those screens.")] bool isOnScreen = false)
     {
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(files))
         {
@@ -72,14 +78,19 @@ public sealed class SurveyTools(int maxAreas, SourceExcerpts sources)
             return "Rejected: that area is already named.";
         }
 
-        _areas.Add(new InspectionArea(name.Trim(), files.Trim(), expectedBehavior?.Trim() ?? string.Empty));
+        if (!isOnScreen && onScreen > 0 && _areas.Count(a => !a.OnScreen) >= maxAreas - onScreen)
+        {
+            return $"Rejected: the remaining {maxAreas - _areas.Count} are for what users see and do on the project's screens. Name those with IsOnScreen, or finish if there are no such screens.";
+        }
+
+        _areas.Add(new InspectionArea(name.Trim(), files.Trim(), expectedBehavior?.Trim() ?? string.Empty, isOnScreen));
         return _areas.Count == maxAreas ? "Recorded. That was the last area." : "Recorded.";
     }
 }
 
 /// <summary>What the pass over one area writes down.</summary>
 /// <param name="sources">Where the cited code is read from; null when the project has no repository.</param>
-public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, SourceExcerpts? sources)
+public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, SourceExcerpts? sources, bool onScreen = false)
 {
     private readonly List<Suspicion> _suspicions = [];
 
@@ -122,7 +133,7 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
             }
         }
 
-        _suspicions.Add(new Suspicion(title.Trim(), $"{file.Trim()} {lines?.Trim()}".TrimEnd(), trigger.Trim(), expected.Trim(), code));
+        _suspicions.Add(new Suspicion(title.Trim(), $"{file.Trim()} {lines?.Trim()}".TrimEnd(), trigger.Trim(), expected.Trim(), code, OnScreen: onScreen));
         return _suspicions.Count == max ? "Recorded. That was the last one for this area." : "Recorded.";
     }
 }

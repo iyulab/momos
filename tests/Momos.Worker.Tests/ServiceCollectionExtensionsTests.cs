@@ -89,6 +89,16 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task ABrowserForTheSandbox_IsThereUnlessTurnedOff()
+    {
+        await using var usual = Build([]);
+        await using var off = Build(new() { ["Momos:Worker:Web:Sandbox"] = "false" });
+
+        Assert.IsType<CodeBeakerSandboxBrowser>(usual.GetService<ISandboxBrowser>());
+        Assert.Null(off.GetService<ISandboxBrowser>());
+    }
+
+    [Fact]
     public async Task Services_AreOfferedOnlyWhenConfigured()
     {
         await using var none = Build([]);

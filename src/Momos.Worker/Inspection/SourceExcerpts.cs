@@ -58,6 +58,11 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
             .Select(l => l["HEAD:".Length..].Trim()).Select(l => l.Length > 200 ? l[..200] : l).Take(MaxConstraints)];
     }
 
+    /// <summary>Whether the checked-out commit holds the code of screens that open in a browser.</summary>
+    public async Task<bool> HasScreensAsync(CancellationToken cancellationToken) =>
+        !string.IsNullOrWhiteSpace(await ContentAsync("git",
+            ["ls-files", "--", "*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.razor", "*.cshtml", "*.component.html", "*.erb", "*.blade.php"], cancellationToken));
+
     /// <summary>The names of the tables the checked-out commit defines, in SQL or as sets of a data context.</summary>
     public async Task<IReadOnlyList<string>> TablesAsync(CancellationToken cancellationToken)
     {
