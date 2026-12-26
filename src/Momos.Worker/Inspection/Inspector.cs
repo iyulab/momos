@@ -154,7 +154,11 @@ public sealed class Inspector(
 
             var share = left / (suspicions.Count - i);
             var (web, webText, webTools) = await ScreensAsync(suspicions[i].OnScreen);
-            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools], InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText),
+
+            // Without a test to copy, the application that somebody already got to start and signed in to is the shortest way in.
+            var instead = web is null && database is { Test: null } ? app?.App : null;
+            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools, .. instead is null ? [] : app!.ForUse()],
+                InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText, instead),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
                 missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null, web: web);
             await EndScreensAsync();

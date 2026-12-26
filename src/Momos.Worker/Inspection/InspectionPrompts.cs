@@ -327,7 +327,7 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
-    public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, IReadOnlyList<string> services, string? browser)
+    public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, IReadOnlyList<string> services, string? browser, RunningApp? app = null)
     {
         var onScreen = suspicion.OnScreen && browser is not null;
         var text = HasCode(project) && onScreen ? new StringBuilder()
@@ -395,7 +395,15 @@ public static class InspectionPrompts
         }
         else if (setup?.Database is { } prepared)
         {
-            if (prepared.Test is null)
+            if (prepared.Test is null && app is not null)
+            {
+                text.AppendLine("No test starts the project here yet, but the application itself starts. Call RestartApp: it resets the database, starts everything")
+                    .AppendLine(CultureInfo.InvariantCulture, $"and then answers at {app.Address}. Let your script send it the requests that its client sends, instead of starting the project in a test of")
+                    .AppendLine("your own. From the tester who set it up:")
+                    .AppendLine("<data>").AppendLine(app.Notes).AppendLine("</data>")
+                    .AppendLine("The project's real database is ready, with its schema. How to connect and create");
+            }
+            else if (prepared.Test is null)
             {
                 text.AppendLine("The project's real database is ready, with its schema: let your test start the project against it. How to connect and create");
             }

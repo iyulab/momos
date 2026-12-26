@@ -86,7 +86,7 @@ public sealed class InspectorTests
 
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
-        passes = _project.RepositoryUrl is null ? passes : _services is null ? [passes[0], .. _application is null ? Array.Empty<FakeChatClient>() : [_application], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], _storedData, .. passes[1..]];
+        passes = _project.RepositoryUrl is null ? passes : _services is null ? [passes[0], .. _application is null ? Array.Empty<FakeChatClient>() : [_application], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], .. _application is null ? Array.Empty<FakeChatClient>() : [_application], _storedData, .. passes[1..]];
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -587,6 +587,28 @@ public sealed class InspectorTests
         Assert.Equal(4, app.Log.Count(l => l.StartsWith("start", StringComparison.Ordinal)));
         Assert.False(app.IsUp);
         Assert.Equal(1, ((FakeWebRuntimeProvider)_sandboxBrowser!).Closed);
+    }
+
+    [Fact]
+    public async Task WithoutATestToCopy_TheRunningApplicationIsTheWayIn()
+    {
+        _services = new Database();
+        var app = HasScreens();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => app.Respond(c) ?? (c.Name == "sh" ? new ExecutionCommandResult(true, "ok", null, 1) : respond(c));
+        _database = Pass(
+            Call("StartService", new() { ["service"] = "postgres" }),
+            Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }));
+        _databaseTest = Pass(Call("GiveUpDatabase", new() { ["reason"] = "Nobody can sign in." }));
+        _application = Application();
+        var check = Pass(Call("RestartApp", []), Try(), Drop());
+
+        await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(Suspect("empty order")), Pass(), check);
+
+        Assert.Contains($"answers at {FakeApp.Address}", Prompt(check));
+        Assert.Contains("Sign in as admin.", Prompt(check));
+        Assert.DoesNotContain(check.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
+        Assert.False(app.IsUp);
     }
 
     [Fact]

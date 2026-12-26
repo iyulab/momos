@@ -17,7 +17,7 @@ momos는 `0.x` 단계다. 공개 계약은 아직 고정되지 않았고, 더 �
 
 - 브라우저에서 열리는 화면이 있는 리포면 검사가 앱을 샌드박스 안에서 띄우고 브라우저로 써 본다. 살펴볼 영역의 절반은 화면에 쓴다. 지금까지는
   고르는 영역이 거의 서버 코드라 화면의 결함은 살펴보지 않았다. 브라우저는 샌드박스의 `localhost`만 열고, 앱은 확인마다 Worker가 다시
-  띄운다. `Momos:Worker:Web:Sandbox`(기본 `true`)로 끄고, 토큰 한도는 `Momos:Worker:Inspection:MaxAppTokens`(기본 2000000)다.
+  띄운다. 데이터베이스의 본보기 시험을 만들지 못했으면, 나머지 확인도 이렇게 띄운 앱에 요청을 보낸다. `Momos:Worker:Web:Sandbox`(기본 `true`)로 끄고, 토큰 한도는 `Momos:Worker:Inspection:MaxAppTokens`(기본 2000000)다.
   ⚠ 켜 두면 브라우저가 샌드박스와 따로 메모리를 2GB까지 쓴다.
 - 검사가 영역을 읽기 전에, 저장되는 데이터에서 늘 지켜져야 하는 것과 그것을 지키는 자리(스키마의 제약 · 코드의 검사)를 적는다. 지키는
   자리가 없는 규칙은 열 개까지(`Momos:Worker:Inspection:MaxStoredRulesTried`) 의심으로 올라가 실행으로 확인된다. 토큰 한도는
