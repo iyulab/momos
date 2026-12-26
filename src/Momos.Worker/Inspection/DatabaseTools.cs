@@ -73,6 +73,8 @@ public sealed partial class DatabaseTools(
     public async Task<string> RecordDatabaseTest(
         [Description("The path of the test: it starts the project's own code against that database, sends an input the way a user does, and prints what came back.")] string test,
         [Description("One shell line that builds and runs only that test.")] string command,
+        [Description("What of the project stored the record: the address of the request, or the name of the project's own function that the test calls, exactly as it stands in the test. " +
+            "Not SQL, and not the project's data context.")] string storedBy,
         [Description("What a tester needs to know to write another one: the records it needs first, how it signs in, what does not work.")] string? notes = null,
         CancellationToken cancellationToken = default)
     {
@@ -95,6 +97,16 @@ public sealed partial class DatabaseTools(
         {
             return $"Rejected: neither the test nor its command names the service's host ({string.Join(", ", services.Hosts)}), so nothing shows that it uses the real database. "
                 + "Set the project's connection in the test, or pass it in the command.";
+        }
+
+        // A test that only opened a connection and counted tables was handed on as the example. Nobody after it
+        // knew how to start the project or sign in, and each of them gave up there.
+        if (string.IsNullOrWhiteSpace(storedBy) || CheckTools.WritesItself().IsMatch(storedBy)
+            || !content.Contains(Method().Replace(storedBy.Trim(), string.Empty), StringComparison.Ordinal))
+        {
+            return "Rejected: StoredBy must name what of the project stores the record, as it stands in the test: the address a client sends it to, or the function that handles it. "
+                + "A test that only reaches the database shows the testers after you neither how to start the project nor how to sign in. "
+                + "Let the test start the project, sign in and send the request; if you cannot get that far, call GiveUpDatabase and say what stopped you.";
         }
 
         var (success, output) = await RunAsync(nameof(RecordDatabaseTest), test.Trim(), command, cancellationToken);
@@ -139,6 +151,9 @@ public sealed partial class DatabaseTools(
 
     [GeneratedRegex(@"\b40[13]\b[^\r\n]{0,40}|\b(Unauthorized|Forbidden)\b", RegexOptions.CultureInvariant)]
     private static partial Regex Refusal();
+
+    [GeneratedRegex(@"^(GET|POST|PUT|PATCH|DELETE)\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Method();
 
     // The commands and their output stay out of the trace: they carry the connection.
     private async Task<(bool Success, string Output)> RunAsync(string tool, string what, string line, CancellationToken cancellationToken)

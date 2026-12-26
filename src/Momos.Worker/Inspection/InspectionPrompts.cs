@@ -108,7 +108,7 @@ public static class InspectionPrompts
             .AppendLine("   in and stores the records everything needs in a class of its own in that file, apart from the test: the testers after you use")
             .AppendLine("   that class from their own tests.")
             .AppendLine("3. Write it after a few looks and let its errors tell you the rest. The database keeps what earlier runs stored: reset it")
-            .AppendLine("   before you run again. Call RecordDatabaseTest, which runs the test. Leave the file and the build in place.");
+            .AppendLine("   before you run again. Call RecordDatabaseTest, which runs the test. One that only opens the database is not taken. Leave the file and the build in place.");
         AppendSetup(text, setup);
         AppendProject(text, project, focus: null, browser: null);
         return text.ToString();

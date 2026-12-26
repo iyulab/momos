@@ -111,6 +111,13 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
         record = record.Trim();
         string[] columns = [.. (toldApartBy ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim())];
+        if (columns.Length == 1 && (columns[0].Equals("id", StringComparison.OrdinalIgnoreCase)
+            || ModelIds.NormalizeTopic(columns[0]) == ModelIds.NormalizeTopic($"{record}Id")))
+        {
+            return $"Rejected: {columns[0]} is the generated id. The same thing entered twice gets two of them, so it tells nobody that the second is the first one again. "
+                + "Give the columns a person would compare, or none if nobody would mind the second one.";
+        }
+
         var definition = await sources.ReadAsync(file, lines, cancellationToken);
         if (columns.Length == 0)
         {

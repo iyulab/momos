@@ -128,7 +128,7 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 }
 
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, bool stored = false)
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, bool stored = false, DatabaseTest? example = null)
 {
     private const int MaxReadsInARow = 10;
 
@@ -137,6 +137,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private readonly int _runsBefore = outputs.Runs;
     private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
     private bool _askedWhetherItWentThrough;
+    private bool _pointedToTheExample;
 
     public SuspicionOutcome Outcome =>
         findings.Findings.Count > _before ? SuspicionOutcome.Confirmed : _ended;
@@ -182,7 +183,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     }
 
     [GeneratedRegex(@"\bINSERT\s+INTO\b|SaveChanges|ExecuteSql|\.Add(?:Range)?(?:Async)?\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex WritesItself();
+    internal static partial Regex WritesItself();
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
     public string? RefuseCommand(CommandKind kind) =>
@@ -248,6 +249,17 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
             }
 
             (_ended, Reason) = (SuspicionOutcome.NotRunnable, reason.Trim());
+
+            // Testers wrote the start and the sign-in out again, got them wrong, and called it the sandbox's limit
+            // while a test that does both stood next to theirs. It stands as not tried if nobody answers.
+            if (example is not null && !_pointedToTheExample)
+            {
+                _pointedToTheExample = true;
+                return $"Noted, but {example.Path} ran here: it starts the project, signs in and stores a record. If yours failed at the start or the sign-in, reset the database, run that one as it is with "
+                    + $"`{example.Command}`, and let your test use its class instead of a user or a host of your own. Then call ReportFinding or DropSuspicion with what it shows. "
+                    + "If something else is missing here, call DropSuspicion again and say what.";
+            }
+
             return "Noted as not tried. Finish now.";
         }
 

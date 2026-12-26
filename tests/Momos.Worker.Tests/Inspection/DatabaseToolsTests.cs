@@ -12,7 +12,7 @@ public sealed class DatabaseToolsTests
     private readonly ToolCallTraceSink _trace = new();
     private readonly List<string> _ran = [];
     private RunOutputLedger _outputs = null!;
-    private string? _test = "var connection = \"Host=postgres\";";
+    private string? _test = "var connection = \"Host=postgres\"; await client.PostAsync(\"/orders\", order);";
     private Func<string, ExecutionCommandResult> _shell = _ => new(true, "stored 1", null, 1);
 
     private sealed class Postgres : ISessionServices
@@ -51,8 +51,8 @@ public sealed class DatabaseToolsTests
     private static Task<string> Record(DatabaseTools tools) =>
         tools.RecordDatabase(Reset, "Host=postgres;Database=shop", TestContext.Current.CancellationToken);
 
-    private static Task<string> RecordTest(DatabaseTools tools, string command = Run) =>
-        tools.RecordDatabaseTest("tests/OnDatabase.cs", command, "An order needs a customer.", TestContext.Current.CancellationToken);
+    private static Task<string> RecordTest(DatabaseTools tools, string command = Run, string storedBy = "POST /orders") =>
+        tools.RecordDatabaseTest("tests/OnDatabase.cs", command, storedBy, "An order needs a customer.", TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task ADatabase_IsTakenOnceItWasRebuilt_AndItsTestOnceItRan()
@@ -133,10 +133,27 @@ public sealed class DatabaseToolsTests
         Assert.Null(tools.Prepared.Test);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("INSERT INTO orders")]
+    [InlineData("db.SaveChangesAsync")]
+    [InlineData("/customers")]
+    public async Task ATestInWhichTheProjectStoresNothing_IsNotHandedOn(string storedBy)
+    {
+        _test += " db.SaveChangesAsync(); INSERT INTO orders";
+        var tools = await ToolsAsync();
+        await Record(tools);
+        _ran.Clear();
+
+        Assert.StartsWith("Rejected: StoredBy", await RecordTest(tools, storedBy: storedBy), StringComparison.Ordinal);
+        Assert.Empty(_ran);
+        Assert.Null(tools.Prepared!.Test);
+    }
+
     [Fact]
     public async Task ATestThatDoesNotNameTheService_IsNotRun_UnlessItsCommandDoes()
     {
-        _test = "UseInMemoryDatabase()";
+        _test = "UseInMemoryDatabase(); client.PostAsync(\"/orders\", order)";
         var tools = await ToolsAsync();
         await Record(tools);
         _ran.Clear();

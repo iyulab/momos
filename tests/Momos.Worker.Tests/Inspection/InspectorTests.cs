@@ -437,12 +437,18 @@ public sealed class InspectorTests
         {
             ["test"] = "tests/OrderOnDatabase.cs",
             ["command"] = "DB=Host=postgres dotnet test --filter OrderOnDatabase",
+            ["storedBy"] = "Submit",
             ["notes"] = "An order needs a customer.",
         }));
-        var check = Pass(Try(), Drop());
+        var cannot = Call("DropSuspicion", new() { ["reason"] = "Nobody can sign in.", ["cannotBeRun"] = true });
+        var check = Pass(Try(), cannot, cannot);
 
-        await InspectAsync(null, Pass(Setup("dotnet build"), Area("ordering")), Pass(Suspect("empty order")), check);
+        var record = await InspectAsync(null, Pass(Setup("dotnet build"), Area("ordering")), Pass(Suspect("empty order")), check);
 
+        // Once: whoever still cannot run it then has another reason.
+        Assert.Equal(["SuspicionNotRunnable empty order False"], Outcomes(record));
+        Assert.Single(check.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>(),
+            r => r.Result?.ToString()?.Contains("tests/OrderOnDatabase.cs ran here", StringComparison.Ordinal) == true);
         Assert.Contains("dotnet run --project /tmp/reset", Prompt(_databaseTest));
         var prompt = Prompt(check);
         Assert.Contains("dotnet run --project /tmp/reset", prompt);
@@ -455,6 +461,19 @@ public sealed class InspectorTests
         Assert.DoesNotContain("tests/ExampleTest.cs", prompt);
         Assert.Contains("written before it was there", prompt);
         Assert.DoesNotContain("cannot start their own", prompt);
+    }
+
+    [Theory]
+    [InlineData("Id")]
+    [InlineData("ProofId")]
+    public async Task AGeneratedId_TellsNobodyThatTheSecondIsTheFirstAgain(string column)
+    {
+        _storedData = Pass(Records("Proof"), Identity("Proof", [column]), Identity("Proof", [column]));
+
+        await InspectAsync(null, Pass(Area("ordering")), Pass());
+
+        Assert.Equal(2, _storedData.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
+            .Count(r => r.Result?.ToString()?.Contains("is the generated id", StringComparison.Ordinal) == true));
     }
 
     [Fact]
