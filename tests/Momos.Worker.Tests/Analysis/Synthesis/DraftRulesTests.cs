@@ -124,7 +124,7 @@ public sealed class DraftRulesTests
     [Theory]
     [InlineData("Host=localhost;Database=app;Username=app;Password=hunter2")]
     [InlineData("postgres://app:s3cret@db/app")]
-    [InlineData("token ghp_0123456789abcdef0123456789abcdef0123")]
+    [InlineData("token ghp_0123456789abcdef0123456789abcdef0123")] // gitleaks:allow
     [InlineData("-----BEGIN RSA PRIVATE KEY-----")]
     public void EvidenceQuotingACredential_IsRejected_WithoutEchoingIt(string symbol)
     {

@@ -99,7 +99,7 @@ public sealed partial class CheckupReportRendererTests
             [
                 new FollowUp
                 {
-                    Key = "0123456789ab", AxisKey = ExamAxis.Secrets, RuleId = "github-pat", Severity = FollowUpSeverity.Major, Grade = FollowUpGrade.Observed,
+                    Key = "0123456789ab", AxisKey = ExamAxis.Secrets, RuleId = "github-pat", Severity = FollowUpSeverity.Major, Grade = FollowUpGrade.Observed, // gitleaks:allow
                     Statement = "Uncovered <b>a token</b>", Locations = [new("src/a.cs", 3, 3), new("src/b.cs", 5, 9)], LocationCount = 22,
                 },
             ],

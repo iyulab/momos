@@ -28,7 +28,7 @@ public class CodeExecutionToolsTests
         // ReportFinding's Evidence field, not something every RunCommand call broadcasts.
         var provider = new FakeExecutionRuntimeProvider
         {
-            NextResult = new ExecutionCommandResult(true, "SECRET_API_KEY=sk-abcdef123456", null, 42),
+            NextResult = new ExecutionCommandResult(true, "SECRET_API_KEY=sk-abcdef123456", null, 42), // gitleaks:allow
         };
         var logger = new RecordingLogger();
         var trace = new ToolCallTraceSink();
@@ -114,7 +114,7 @@ public class CodeExecutionToolsTests
         // command's output.
         var provider = new FakeExecutionRuntimeProvider
         {
-            NextResult = new ExecutionCommandResult(true, "SECRET_API_KEY=sk-abcdef123456", null, 42),
+            NextResult = new ExecutionCommandResult(true, "SECRET_API_KEY=sk-abcdef123456", null, 42), // gitleaks:allow
         };
         var trace = new ToolCallTraceSink();
         var tools = new CodeExecutionTools(provider, new ExecutionSessionHandle("session-1"), trace, NullLogger<CodeExecutionTools>.Instance);

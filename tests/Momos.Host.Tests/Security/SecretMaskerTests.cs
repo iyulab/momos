@@ -9,8 +9,8 @@ public sealed class SecretMaskerTests
     [InlineData("pwd = 'p@ss w0rd' and more", "pwd = <REDACTED> and more")]
     [InlineData("\"api_key\": \"abc123def456\"", "\"api_key\": <REDACTED>")]
     [InlineData("postgres://app:s3cret@db.internal/app", "postgres://app:<REDACTED>@db.internal/app")]
-    [InlineData("token ghp_0123456789abcdef0123456789abcdef0123 here", "token <REDACTED> here")]
-    [InlineData("key AKIAABCDEFGHIJKLMNOP end", "key <REDACTED> end")]
+    [InlineData("token ghp_0123456789abcdef0123456789abcdef0123 here", "token <REDACTED> here")] // gitleaks:allow
+    [InlineData("key AKIAABCDEFGHIJKLMNOP end", "key <REDACTED> end")] // gitleaks:allow
     [InlineData("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY (<REDACTED>)-----")]
     public void LooksLikeASecret_IsMasked(string input, string expected) =>
         Assert.Equal(expected, SecretMasker.Mask(input));
