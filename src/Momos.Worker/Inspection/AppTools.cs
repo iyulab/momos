@@ -112,9 +112,11 @@ public sealed class AppTools(
         }
 
         // Whoever cannot get in tries nothing: that the first page opens says little when it asks for a name.
-        if ((await outputs.FindAsync(shown ?? string.Empty, cancellationToken, started.Since)).Found is not { } found || !found.Source.StartsWith("browser_", StringComparison.Ordinal))
+        var (found, problem) = await outputs.FindAsync(shown ?? string.Empty, cancellationToken, started.Since);
+        if (found is null || !found.Source.StartsWith("browser_", StringComparison.Ordinal))
         {
-            return Refuse("Rejected: no browser call since StartApp returned that text. Open the application with the browser_* tools, sign in, and copy a line of the page you get to.");
+            return Refuse($"Rejected: Shown must come from the browser, after StartApp. {problem ?? "This is what a command returned."} "
+                + "Open the application with the browser_* tools, sign in, and copy a whole line of the page you get to, or several.");
         }
 
         // The screens were handed on once without the server behind them: a tester had started that by hand, and it still ran.
@@ -125,7 +127,7 @@ public sealed class AppTools(
                 + "Let the command start all that the application needs, call StartApp with it, and sign in again.");
         }
 
-        var (page, problem) = await StartAsync(nameof(RecordApp), started.Command, started.Address, cancellationToken);
+        (var page, problem) = await StartAsync(nameof(RecordApp), started.Command, started.Address, cancellationToken);
         if (page is null)
         {
             return Refuse($"Rejected: it did not start a second time.\n{problem}");

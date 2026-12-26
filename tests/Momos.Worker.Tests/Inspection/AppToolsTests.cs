@@ -29,8 +29,9 @@ public sealed class AppToolsTests
 
         _outputs.AddBrowserCall("browser_snapshot", "", "- heading \"Orders of last year\"");
         Assert.Contains("Orders of today", await tools.StartApp(Run, FakeApp.Address, Token));
-        Assert.StartsWith("Rejected: no browser call", await tools.RecordApp("admin / admin", "Orders of last year", Token), StringComparison.Ordinal);
+        Assert.StartsWith("Rejected: Shown must come from the browser", await tools.RecordApp("admin / admin", "Orders of last year", Token), StringComparison.Ordinal);
         _outputs.AddBrowserCall("browser_snapshot", "", "- heading \"Orders of today\"");
+        Assert.Contains("enough of it to recognize", await tools.RecordApp("admin / admin", "Orders", Token));
         await tools.RecordApp("admin / admin", "Orders of today", Token);
 
         Assert.Equal(new RunningApp(Run, FakeApp.Address, "admin / admin"), tools.App);
@@ -53,7 +54,7 @@ public sealed class AppToolsTests
 
         Assert.Equal(new RunningApp(Run, FakeApp.Address, "admin"), tools.App);
         Assert.Null(tools.Owed());
-        Assert.StartsWith("Rejected: no browser call", Assert.Single(tools.Refusals), StringComparison.Ordinal);
+        Assert.StartsWith("Rejected: Shown must come from the browser", Assert.Single(tools.Refusals), StringComparison.Ordinal);
     }
 
     [Fact]
