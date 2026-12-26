@@ -23,4 +23,8 @@ public static class RowLocks
 
     public static Task LockCheckupAsync(this MomosDbContext db, Guid id, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Checkups" WHERE "Id" = {id} FOR NO KEY UPDATE""", cancellationToken);
+
+    /// <summary>Taken alone, never together with the locks above.</summary>
+    public static Task LockProjectModelAsync(this MomosDbContext db, Guid id, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "ProjectModels" WHERE "Id" = {id} FOR NO KEY UPDATE""", cancellationToken);
 }

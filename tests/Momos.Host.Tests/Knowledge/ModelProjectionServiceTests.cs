@@ -170,6 +170,54 @@ public sealed class ModelProjectionServiceTests(MomosHostFactory factory) : ICla
             gated.LastContent(ModelKnowledgeProjector.DocumentId(projectId, "clm.ref")));
     }
 
+    [Fact]
+    public async Task ACorrectionBeingCommittedWhileTheServiceMarksTheModelIndexed_IsIndexedToo()
+    {
+        // The correction has written its rows but not committed when the service goes to mark the model
+        // indexed: the service waits for the row, and must then see the claim the correction changed.
+        var ct = TestContext.Current.CancellationToken;
+        var gated = new GatedKnowledgeIndex();
+        using var f = factory.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<IKnowledgeIndex>(gated)));
+        var client = Authorized(f);
+        var (projectId, requestId) = await ProjectModelEndpointsTests.StartAnalysisAsync(client);
+        await ProjectModelEndpointsTests.SubmitAsync(client, requestId, ModelFixtures.ValidSubmission());
+        await gated.Entered.WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        await using var db = factory.CreateDbContext();
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var model = await db.ProjectModels.Include(m => m.Claims).SingleAsync(m => m.ProjectId == projectId, ct);
+            var claim = model.Claims.Single(c => c.Key == "clm.ref");
+            claim.Status = ClaimStatus.Corrected;
+            claim.Correction = "Lib is loaded at run time";
+            claim.CorrectedAt = DateTimeOffset.UtcNow;
+            db.Entry(model).Property(m => m.KnowledgeIndexedAt).IsModified = true;
+            await db.SaveChangesAsync(ct);
+
+            gated.Release();
+            await WaitUntilAnotherSessionWaitsForALockAsync(db, ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        f.Services.GetRequiredService<ModelProjectionSignal>().Notify();
+        await WaitIndexedAsync(client, projectId);
+
+        Assert.Contains("Developer correction (authoritative): Lib is loaded at run time",
+            gated.LastContent(ModelKnowledgeProjector.DocumentId(projectId, "clm.ref")));
+    }
+
+    private static async Task WaitUntilAnotherSessionWaitsForALockAsync(MomosDbContext db, CancellationToken cancellationToken)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            """).SingleAsync(cancellationToken) == 0)
+        {
+            Assert.True(DateTime.UtcNow < until, "the service never reached the row the correction holds");
+            await Task.Delay(50, cancellationToken);
+        }
+    }
+
     private static HttpClient Authorized(WebApplicationFactory<Program> f)
     {
         var c = f.CreateDefaultClient(new RoleKeyHandler());

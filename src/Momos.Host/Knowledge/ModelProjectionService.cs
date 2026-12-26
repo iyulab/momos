@@ -96,11 +96,18 @@ public sealed class ModelProjectionService(
             // unindexed: both signal, and the next pass projects what this one did not see.
             var lastCorrectionRead = latest.Claims.Max(c => c.CorrectedAt);
             var now = time.GetUtcNow();
+
+            // Locked in a statement of its own: an update that has to wait for a correction being saved
+            // re-reads the model row afterwards but still sees the claims as they were before the wait,
+            // and would mark the model indexed without the correction.
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await db.LockProjectModelAsync(latest.Id, cancellationToken);
             await db.ProjectModels
                 .Where(m => m.ProjectId == projectId && m.KnowledgeIndexedAt == null && m.ModelVersion <= latest.ModelVersion)
                 .Where(m => m.ModelVersion < latest.ModelVersion
                     || !m.Claims.Any(c => c.CorrectedAt != null && (lastCorrectionRead == null || c.CorrectedAt > lastCorrectionRead)))
                 .ExecuteUpdateAsync(s => s.SetProperty(m => m.KnowledgeIndexedAt, now), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
 
         return allDone;
