@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Momos.Worker.Execution;
 
@@ -9,7 +10,7 @@ namespace Momos.Worker.Inspection;
 /// Runs the project's application in the sandbox for the testers who use its screens. The Worker starts and ends it, so
 /// each of them begins with the same data, and it does not hold on to the database while others reset it.
 /// </summary>
-public sealed class AppTools(
+public sealed partial class AppTools(
     IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, IWebRuntimeSession browser, RunOutputLedger outputs, ToolCallTraceSink trace, TimeProvider time)
 {
     // In a session of its own, so that everything it starts can be ended together. A process group is written "-123" without
@@ -42,12 +43,27 @@ public sealed class AppTools(
         """;
     private const string Alive = "[ ! -e /tmp/momos-app.ended ]";
     private const string Said = "tail -c 3000 /tmp/momos-app.log";
+    private const int MaxPrinted = 3_000;
+    private const int MaxReadsInARow = 12;
+
+    // Also inside of web components, whose fields a plain query does not find.
+    private const string AsksForPassword =
+        """
+        () => {
+          const all = root => [...root.querySelectorAll('*')].flatMap(e => e.shadowRoot ? [e, ...all(e.shadowRoot)] : [e]);
+          const fields = all(document).filter(e => e.tagName === 'INPUT' && e.type === 'password' && e.getClientRects().length > 0);
+          return 'open page ' + location.hostname + ' with ' + fields.length;
+        }
+        """;
+
+    [GeneratedRegex(@"open page (?<host>[^\s']+) with (?<fields>\d+)", RegexOptions.CultureInvariant)]
+    private static partial Regex OpenPage();
 
     /// <summary>How long it may take until its page opens.</summary>
     private static readonly TimeSpan MaxStart = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(2);
 
-    private (string Command, Uri Address, int Since)? _started;
+    private (string Command, Uri Address)? _started;
     private string? _answer;
     private readonly List<string> _refusals = [];
 
@@ -62,6 +78,14 @@ public sealed class AppTools(
 
     /// <summary>What the pass that sets it up still owes; null when nothing.</summary>
     public string? Owed() => App is null && Without is null ? HandOver.Owed(InspectionPrompts.AppWrapUp, outputs, _answer) : null;
+
+    /// <summary>Why it has no records, in the tester's own words.</summary>
+    public string? WithoutRecords { get; private set; }
+
+    /// <summary>The same for the pass that puts records into it.</summary>
+    public string? OwedRecords() => App is { RecordsCommand: null } && WithoutRecords is null ? HandOver.Owed(InspectionPrompts.RecordsWrapUp, outputs, _answer) : null;
+
+    public IReadOnlyList<AIFunction> ForRecords() => [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(GiveUpRecords), AIFunctionFactory.Create(RestartApp)];
 
     public IReadOnlyList<AIFunction> ForSetup() => [AIFunctionFactory.Create(StartApp), AIFunctionFactory.Create(RecordApp), AIFunctionFactory.Create(GiveUpApp)];
 
@@ -91,14 +115,13 @@ public sealed class AppTools(
             return _answer = problem!;
         }
 
-        _started = (command.Trim(), url, outputs.Count);
+        _started = (command.Trim(), url);
         return $"It runs. What it prints goes to /tmp/momos-app.log: look there first when a page or a request fails. The browser shows:\n{page}";
     }
 
-    [Description("Hand the running application over to the testers after you. It is ended and started once more before it is taken.")]
+    [Description("Hand the running application over to the testers after you, with the browser open on a page behind its sign-in. It is ended and started once more before it is taken.")]
     public async Task<string> RecordApp(
-        [Description("How to sign in — where, with which name and password — and which records are there to work with.")] string notes,
-        [Description("A line that the browser showed you inside the application, copied exactly: on a page behind the sign-in if there is one, something only that page shows.")] string shown,
+        [Description("How to sign in: where, with which name and password. If nobody signs in, say so.")] string notes,
         CancellationToken cancellationToken = default)
     {
         if (_started is not { } started)
@@ -111,12 +134,11 @@ public sealed class AppTools(
             return "Rejected: Notes must not be empty. The testers after you see nothing else of what you did.";
         }
 
-        // Whoever cannot get in tries nothing: that the first page opens says little when it asks for a name.
-        var (found, problem) = await outputs.FindAsync(shown ?? string.Empty, cancellationToken, started.Since);
-        if (found is null || !found.Source.StartsWith("browser_", StringComparison.Ordinal))
+        // Whoever cannot get in tries nothing. The Worker looks for itself: asked to quote a line of a page behind the
+        // sign-in, testers who were inside were turned away up to eighteen times for not copying it exactly.
+        if (await StandsBeforeSignInAsync(cancellationToken) is { } outside)
         {
-            return Refuse($"Rejected: Shown must come from the browser, after StartApp. {problem ?? "This is what a command returned."} "
-                + "Open the application with the browser_* tools, sign in, and copy a whole line of the page you get to, or several.");
+            return Refuse($"Rejected: {outside} Sign in with the browser_* tools, stay on the page you get to, and call this again.");
         }
 
         // The screens were handed on once without the server behind them: a tester had started that by hand, and it still ran.
@@ -127,18 +149,110 @@ public sealed class AppTools(
                 + "Let the command start all that the application needs, call StartApp with it, and sign in again.");
         }
 
-        (var page, problem) = await StartAsync(nameof(RecordApp), started.Command, started.Address, cancellationToken);
+        var (page, problem) = await StartAsync(nameof(RecordApp), started.Command, started.Address, cancellationToken);
         if (page is null)
         {
             return Refuse($"Rejected: it did not start a second time.\n{problem}");
         }
 
-        // Taken at the first sight of its inside: testers who first wanted it full of records ran out of tokens and left nothing.
-        var again = App is not null;
         App = new RunningApp(started.Command, started.Address.ToString(), notes.Trim());
-        return again ? "It starts again. Recorded. Finish now."
-            : "It starts again. Recorded: the testers after you have it. If the screens named to you are empty, you may let the command put a few records in and record it once more; otherwise finish now.";
+        _answer = null;
+        return "It starts again. Recorded: the testers after you have it. Finish now.";
     }
+
+    /// <summary>Why the page that is open does not show that somebody got inside; null when it does.</summary>
+    private async Task<string?> StandsBeforeSignInAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var seen = OpenPage().Match(await CallAsync("browser_evaluate", new() { ["function"] = AsksForPassword }, cancellationToken));
+            return !seen.Success || !IsLoopback(seen.Groups["host"].Value) ? "the browser has no page of the application open."
+                : seen.Groups["fields"].Value != "0" ? "the page that is open in the browser asks for a password."
+                : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return "the browser has no page of the application open.";
+        }
+    }
+
+    private static bool IsLoopback(string host) => host is "localhost" or "127.0.0.1" or "[::1]" || host.EndsWith(".localhost", StringComparison.Ordinal);
+
+    [Description("Hand over the command that puts records into the application. The application is started anew, then Check, Command and Check again are run: " +
+        "what Check prints must have changed. Call it as soon as part of the records go in, and again when there are more.")]
+    public async Task<string> RecordRecords(
+        [Description("One shell line, run from the workspace root after every start of the application, that puts the records in and fails if one of them is refused.")] string command,
+        [Description("One shell line that asks the application, or its database, for these records and prints them, with the ids, numbers and links the testers need.")] string check,
+        [Description("Which records there are and what can be done with them, which of them you wrote to the database directly, and what you could not put in.")] string notes,
+        CancellationToken cancellationToken = default)
+    {
+        if (App is not { } app)
+        {
+            return "Rejected: there is no application.";
+        }
+
+        if (string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(check) || string.IsNullOrWhiteSpace(notes))
+        {
+            return "Rejected: Command, Check and Notes must not be empty.";
+        }
+
+        await EndAsync(cancellationToken);
+        if ((await StartAsync(nameof(RecordRecords), app.Command, new Uri(app.Address), cancellationToken)) is { Page: null } failed)
+        {
+            return Refuse($"Rejected: the application did not start.\n{failed.Problem}");
+        }
+
+        var before = await ShellAsync(check, null, cancellationToken);
+        var put = await ShellAsync(command, null, cancellationToken);
+        if (!put.Success)
+        {
+            return Refuse($"Rejected: Command failed right after a new start. It printed:\n{Printed(put)}\nWhat the application printed is in /tmp/momos-app.log.");
+        }
+
+        var after = await ShellAsync(check, null, cancellationToken);
+        if (!after.Success || string.IsNullOrWhiteSpace(after.Output))
+        {
+            return Refuse($"Rejected: Check failed or printed nothing after Command had run:\n{Printed(after)}");
+        }
+
+        if (before.Success && string.Equals(before.Output?.Trim(), after.Output.Trim(), StringComparison.Ordinal))
+        {
+            return Refuse($"Rejected: Check prints the same before and after Command, so Command put nothing in that it shows:\n{Printed(after)}");
+        }
+
+        App = app with { RecordsCommand = command.Trim(), Records = $"{notes.Trim()}\nAsked for them, it answers:\n{Printed(after)}" };
+        _answer = null;
+        return "Recorded: they are put in after every start. If the steps of something on your list still cannot be begun, add what is missing and record it once more; otherwise finish now.";
+    }
+
+    [Description("Stop here: you cannot get records into this application, or it needs none.")]
+    public string GiveUpRecords([Description("Why, and what you tried.")] string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return "Rejected: Reason must not be empty.";
+        }
+
+        WithoutRecords = reason.Trim();
+        if (App is { RecordsCommand: null } app)
+        {
+            App = app with { Records = $"Nobody got records in: {WithoutRecords}" };
+        }
+
+        return "Noted. Finish now.";
+    }
+
+    private static string Printed(ExecutionCommandResult result)
+    {
+        var text = $"{result.Output}\n{result.Error}".Trim();
+        return text.Length <= MaxPrinted ? text : $"{text[..(MaxPrinted / 2)]}\n...\n{text[^(MaxPrinted / 2)..]}";
+    }
+
+    /// <summary>Holds a tester who reads the whole project first to what counts: what is missing is said by trying.</summary>
+    public string? RefuseCommand(CommandKind kind) =>
+        kind != CommandKind.Reads || outputs.ReadsInARow < MaxReadsInARow ? null
+        : App is null ? $"Not run: {MaxReadsInARow} commands in a row only read files. Install, build, or call StartApp with what you know now; its answer tells you what is missing."
+        : $"Not run: {MaxReadsInARow} commands in a row only read files. Send the application a request with what you know now; its answer tells you what is missing.";
 
     private string Refuse(string why)
     {
@@ -166,7 +280,19 @@ public sealed class AppTools(
     public async Task<bool> RestartAsync(CancellationToken cancellationToken)
     {
         await EndAsync(cancellationToken);
-        return App is { } app && (await StartAsync(nameof(RestartApp), app.Command, new Uri(app.Address), cancellationToken)).Page is not null;
+        if (App is not { } app || (await StartAsync(nameof(RestartApp), app.Command, new Uri(app.Address), cancellationToken)).Page is null)
+        {
+            return false;
+        }
+
+        if (app.RecordsCommand is { } records)
+        {
+            var watch = Stopwatch.StartNew();
+            var put = await ShellAsync(records, null, cancellationToken);
+            trace.Add(new ToolCallEntry("PutRecords", app.Address, put.Success, (int)watch.ElapsedMilliseconds));
+        }
+
+        return true;
     }
 
     public async Task EndAsync(CancellationToken cancellationToken)

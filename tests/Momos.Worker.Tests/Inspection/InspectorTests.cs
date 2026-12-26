@@ -78,6 +78,9 @@ public sealed class InspectorTests
     /// <summary>The pass that starts the application, which there is when an area is about its screens.</summary>
     private FakeChatClient? _application;
 
+    /// <summary>The pass that puts records into it, which there is once it started.</summary>
+    private FakeChatClient? _records;
+
     /// <summary>The pass that sets up the project's database, which there is when there are services.</summary>
     private FakeChatClient _database = Pass(Call("GiveUpDatabase", new() { ["reason"] = "It keeps no data." }));
 
@@ -86,7 +89,12 @@ public sealed class InspectorTests
 
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
-        passes = _project.RepositoryUrl is null ? passes : _services is null ? [passes[0], .. _application is null ? Array.Empty<FakeChatClient>() : [_application], _storedData, .. passes[1..]] : [passes[0], _database, .. _databaseTest is null ? Array.Empty<FakeChatClient>() : [_databaseTest], .. _application is null ? Array.Empty<FakeChatClient>() : [_application], _storedData, .. passes[1..]];
+        if (_project.RepositoryUrl is not null)
+        {
+            FakeChatClient?[] setup = [passes[0], _services is null ? null : _database, _services is null ? null : _databaseTest, _application, _storedData, _records];
+            passes = [.. setup.OfType<FakeChatClient>(), .. passes[1..]];
+        }
+
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -558,7 +566,10 @@ public sealed class InspectorTests
 
     private static FakeChatClient Application() => Pass(
         Call("StartApp", new() { ["command"] = "npm run dev", ["address"] = FakeApp.Address }), Look(),
-        Call("RecordApp", new() { ["notes"] = "Sign in as admin.", ["shown"] = "Orders of today" }));
+        Call("RecordApp", new() { ["notes"] = "Sign in as admin." }));
+
+    private static FakeChatClient PutRecords() => Pass(
+        Call("RecordRecords", new() { ["command"] = FakeApp.PutRecords, ["check"] = FakeApp.ListRecords, ["notes"] = "One calendar to order." }));
 
     [Fact]
     public async Task WhatIsSuspectedOfAScreen_IsTriedInTheRunningApplication_AndTheRestWithoutIt()
@@ -566,6 +577,7 @@ public sealed class InspectorTests
         var app = HasScreens();
         var survey = Pass(Area("ordering"), Screen("order list"));
         _application = Application();
+        _records = PutRecords();
         var code = Pass(Suspect("empty order"));
         var screen = Pass(Look(), Suspect("title cut off"));
         var checkCode = Pass(Try(), Drop());
@@ -579,12 +591,15 @@ public sealed class InspectorTests
         Assert.All([screen, checkScreen], p =>
         {
             Assert.Contains("Sign in as admin.", Prompt(p));
+            Assert.Contains("[calendar 1]", Prompt(p));
             Assert.Contains(p.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
         });
         Assert.All([code, checkCode], p => Assert.DoesNotContain(p.LastOptions!.Tools!, t => t.Name == "browser_snapshot"));
 
-        // Twice to prove it, then once for each who uses it; it does not run while the others work.
-        Assert.Equal(4, app.Log.Count(l => l.StartsWith("start", StringComparison.Ordinal)));
+        Assert.Contains("ordering.cs", Prompt(_records));
+
+        // Twice to prove it, twice for the records, then once for each who uses it; it does not run while the others work.
+        Assert.Equal(6, app.Log.Count(l => l.StartsWith("start", StringComparison.Ordinal)));
         Assert.False(app.IsUp);
         Assert.Equal(1, ((FakeWebRuntimeProvider)_sandboxBrowser!).Closed);
     }
@@ -601,6 +616,7 @@ public sealed class InspectorTests
             Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }));
         _databaseTest = Pass(Call("GiveUpDatabase", new() { ["reason"] = "Nobody can sign in." }));
         _application = Application();
+        _records = PutRecords();
         var check = Pass(Call("RestartApp", []), Try(), Drop());
 
         await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(Suspect("empty order")), Pass(), check);
@@ -619,6 +635,7 @@ public sealed class InspectorTests
     {
         HasScreens();
         _application = Application();
+        _records = PutRecords();
         _storedData = Pass(Records("Order"), Rule("a number exists once", ordinary: true));
         var check = Pass(Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
         {
@@ -632,6 +649,7 @@ public sealed class InspectorTests
         var record = await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(), Pass(), check);
 
         Assert.Equal(findings, record.Findings.Findings.Count);
+        Assert.Contains("a number exists once", Prompt(_records));
         Assert.Contains("Open the screen where its users enter this record", Prompt(check));
         Assert.Contains("Sign in as admin.", Prompt(check));
         Assert.Single(check.LastOptions!.Tools!, t => t.Name == "RestartApp");
@@ -642,6 +660,7 @@ public sealed class InspectorTests
     {
         HasScreens();
         _application = Application();
+        _records = PutRecords();
         var survey = Pass(Area("a"), Area("b"), Area("c"), Done(), Screen("list"));
 
         await InspectAsync(null, survey, Pass(), Pass(), Pass());
@@ -655,6 +674,7 @@ public sealed class InspectorTests
     {
         HasScreens();
         _application = Application();
+        _records = PutRecords();
         var survey = Pass(Screen("order list"), Screen("payments"), Area("ordering"));
 
         await InspectAsync(null, survey, Pass(), Pass(), Pass());

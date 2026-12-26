@@ -52,19 +52,31 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         // Two processes, one behind the other: ending the application has to end both.
         var page = await app.StartApp("sleep 600 & nginx -g 'daemon off;'", address, token);
         Assert.Contains("Welcome to nginx!", page);
-        outputs.AddBrowserCall("browser_snapshot", "", page);
         await _sandbox.ExecAsync(["sh", "-c", "setsid nc -lk -p 5232 > /dev/null 2>&1 < /dev/null &"], token);
-        Assert.Contains("nc -lk -p 5232", await app.RecordApp("Nobody signs in.", "Welcome to nginx!", token));
+        Assert.Contains("nc -lk -p 5232", await app.RecordApp("Nobody signs in.", token));
 
-        page = await app.StartApp("sleep 600 & nginx -g 'daemon off;'", address, token);
-        outputs.AddBrowserCall("browser_snapshot", "", page);
-        await app.RecordApp("Nobody signs in.", "Welcome to nginx!", token);
+        await app.StartApp("sleep 600 & nginx -g 'daemon off;'", address, token);
+        const string signIn = "<body><my-login></my-login><script>document.querySelector('my-login').attachShadow({ mode: 'open' }).innerHTML = '<input type=password>'</script></body>";
+        await _sandbox.ExecAsync(["sh", "-c", "printf '%s' \"$1\" > /usr/share/nginx/html/login.html", "sh", signIn], token);
+        await OpenAsync("http://localhost:80/login.html");
+        Assert.Contains("asks for a password", await app.RecordApp("Nobody signs in.", token));
+        await OpenAsync(address);
+        await app.RecordApp("Nobody signs in.", token);
         Assert.NotNull(app.App);
+
+        const string put = "echo calendar > /usr/share/nginx/html/records.txt";
+        const string list = "cat /usr/share/nginx/html/records.txt";
+        Assert.Contains("put in after every start", await app.RecordRecords(put, list, "One calendar.", token));
+        await _sandbox.ExecAsync(["rm", "/usr/share/nginx/html/records.txt"], token);
 
         await app.EndAsync(token);
         var left = await _sandbox.ExecAsync(["ps", "-o", "args"], token);
         Assert.DoesNotContain("daemon off", left.Stdout);
         Assert.DoesNotContain("sleep 600", left.Stdout);
         Assert.True(await app.RestartAsync(token));
+        Assert.Equal("calendar\n", (await _sandbox.ExecAsync(["sh", "-c", list], token)).Stdout);
+
+        async Task OpenAsync(string url) => await browser.Tools.Single(t => t.Name == "browser_navigate")
+            .InvokeAsync(new Microsoft.Extensions.AI.AIFunctionArguments { ["url"] = url }, token);
     }
 }

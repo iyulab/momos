@@ -17,11 +17,24 @@ internal sealed class FakeApp
     /// <summary>Whether something of it goes on when its process group is ended.</summary>
     public bool Detaches { get; set; }
 
+    /// <summary>What the browser says about the page that is open.</summary>
+    public string OpenPage { get; set; } = "open page localhost with 0";
+
+    /// <summary>The records it has; they are gone when it is started again.</summary>
+    public string Records { get; set; } = "[]";
+
+    /// <summary>Whether it takes the records that somebody puts in.</summary>
+    public bool TakesRecords { get; set; } = true;
+
+    public const string PutRecords = "sh /tmp/records.sh";
+    public const string ListRecords = "sh /tmp/list.sh";
+
     public List<string> Log { get; } = [];
 
     public FakeWebRuntimeProvider Browser() => new([
         AIFunctionFactory.Create((string url) => IsUp ? "### Page" : "### Error\nERR_CONNECTION_REFUSED", "browser_navigate"),
         AIFunctionFactory.Create(() => IsUp ? "- heading \"Orders of today\"" : "", "browser_snapshot"),
+        AIFunctionFactory.Create((string function) => IsUp ? $"### Result\n\"{OpenPage}\"" : "### Error", "browser_evaluate"),
         AIFunctionFactory.Create(() => "4. [GET] http://localhost:5173/$data/Customers => [200] OK\n5. [POST] http://localhost:5173/$data/Orders => [201] Created", "browser_network_requests"),
     ]);
 
@@ -36,6 +49,17 @@ internal sealed class FakeApp
         {
             Log.Add($"start {command.Args[^1]}");
             IsUp = Starts;
+            Records = "[]";
+        }
+        else if (script == PutRecords)
+        {
+            Log.Add("put records");
+            Records = TakesRecords ? "[calendar 1]" : Records;
+            return new ExecutionCommandResult(TakesRecords, null, TakesRecords ? null : "400 Name is required", 1);
+        }
+        else if (script == ListRecords)
+        {
+            return new ExecutionCommandResult(true, Records, null, 1);
         }
         else if (script.Contains("kill -$s", StringComparison.Ordinal))
         {

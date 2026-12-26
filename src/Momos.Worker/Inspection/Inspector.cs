@@ -92,21 +92,17 @@ public sealed class Inspector(
         // Its screens can only be judged by using them, so the application is started here when nobody runs it elsewhere.
         await using var beside = browser is null && sandboxBrowser is not null && areas.Any(a => a.OnScreen) ? await sandboxBrowser.OpenAsync(session, cancellationToken) : null;
         var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time);
+        // Whoever has to start it again has to sign in again too, or it cannot be handed over.
+        static bool InBrowser(string tool) => tool.StartsWith("browser_", StringComparison.Ordinal);
         if (app is not null)
         {
+            record.RefuseCommand = app.RefuseCommand;
             await RunAsync("application", [.. app.ForSetup(), .. startService], InspectionPrompts.App(project, areas, Setup()),
-                o.MaxAppTokens, InspectionPrompts.AppWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.Owed, web: beside!.Tools,
-                // Whoever has to start it again has to sign in again too, or it cannot be handed over.
-                neededToFinish: tool => tool.StartsWith("browser_", StringComparison.Ordinal));
+                o.MaxAppTokens, InspectionPrompts.AppWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.Owed, web: beside!.Tools, neededToFinish: InBrowser);
+            record.RefuseCommand = null;
             await app.EndAsync(cancellationToken);
             logger.LogInformation("Application for the testers: {Address}; {Reason}", app.App?.Address ?? "none", app.Without ?? "not given up");
-            foreach (var why in app.Refusals)
-            {
-                logger.LogInformation("Application refused because: {Why}", why);
-            }
         }
-
-        var baseline = hasSources ? await WorkspaceBaseline.TakeAsync(runtime, session, cancellationToken) : null;
 
         // The passes that only write down get half of the time that is left; trying what they found gets the other half.
         var found = new List<(int Rank, Suspicion Suspicion)>();
@@ -125,6 +121,28 @@ public sealed class Inspector(
             // and what comes last is not tried when the tokens run out.
             found.AddRange(rules.Suspicions.Select((s, rank) => (rank / 2, s)));
         }
+
+        // After the rules, so that it is known what has to be there, and before the areas, whose screens show little without records.
+        if (app?.App is { } empty)
+        {
+            await app.RestartAsync(cancellationToken);
+            record.RefuseCommand = app.RefuseCommand;
+            await RunAsync("records", [.. app.ForRecords(), .. startService], InspectionPrompts.Records(project, areas, found.ConvertAll(f => f.Suspicion.Title), Setup(), empty),
+                o.MaxRecordsTokens, InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
+            record.RefuseCommand = null;
+            await app.EndAsync(cancellationToken);
+            logger.LogInformation("Records for the testers: {Records}; {Reason}", app.App?.RecordsCommand is null ? "none" : "put in at every start", app.WithoutRecords ?? "not given up");
+        }
+
+        if (app is not null)
+        {
+            foreach (var why in app.Refusals)
+            {
+                logger.LogInformation("Application refused because: {Why}", why);
+            }
+        }
+
+        var baseline = hasSources ? await WorkspaceBaseline.TakeAsync(runtime, session, cancellationToken) : null;
 
         for (var i = 0; i < areas.Count; i++)
         {

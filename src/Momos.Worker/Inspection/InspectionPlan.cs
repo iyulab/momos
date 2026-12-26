@@ -20,7 +20,9 @@ public sealed record InspectionArea(string Name, string Files, string ExpectedBe
 /// <summary>The project's application as it runs in the sandbox, handed on after it was started twice.</summary>
 /// <param name="Address">The page that opens first.</param>
 /// <param name="Notes">How to sign in and what is there to work with.</param>
-public sealed record RunningApp(string Command, string Address, string Notes);
+/// <param name="RecordsCommand">Puts records into it after every start; null when nobody got that to work.</param>
+/// <param name="Records">What those are, with what the application then answers about them; or why there are none.</param>
+public sealed record RunningApp(string Command, string Address, string Notes, string? RecordsCommand = null, string? Records = null);
 
 /// <summary>Something that may be wrong and has not been tried yet.</summary>
 /// <param name="Title">The suspected defect in one line.</param>

@@ -38,6 +38,10 @@ public static class InspectionPrompts
     public const string AppWrapUp =
         "You are not done yet. If the application runs and you got inside, call RecordApp. If you cannot get further, call GiveUpApp and say what stopped you.";
 
+    public const string RecordsWrapUp =
+        "You are not done yet. If a command of yours puts at least some of the records in, call RecordRecords; it runs your command and tells you what fails. " +
+        "If you cannot get further, call GiveUpRecords and say what stopped you.";
+
     public const string StoredRulesWrapUp = "Stop reading. Call RecordIdentity for the records that lack it and RecordRule for the rules you know of now, then finish.";
 
     /// <summary>Asked of a tester who stopped before every record it named had a turn, and again while it gets on with them.</summary>
@@ -128,16 +132,15 @@ public static class InspectionPrompts
             .AppendLine("Get this project's application running in the sandbox, so that the testers after you can use its screens in a browser the way")
             .AppendLine("its users do. That is your only task: do not look for defects.")
             .AppendLine()
-            .AppendLine("1. Find how its developers start it: the server, the screens, the settings both read. Install and build what is needed first.")
+            .AppendLine("1. Find how its developers start it: the server, the screens, the settings both read. Install and build what is needed, then try:")
+            .AppendLine("   do not study the project first.")
             .AppendLine("   The screens and the server may run as two processes; the development server of the screens usually passes requests on.")
             .AppendLine("2. Call StartApp with one shell line that starts all of it and stays. If the application uses the database below, let the line")
             .AppendLine("   reset it first and set the project's connection to it: every tester begins with a start of its own and needs the same data.")
             .AppendLine("   Its answer tells you what is missing.")
             .AppendLine("3. Use the browser_* tools: sign in as somebody who may do everything. The first user comes from the project's own start or its")
-            .AppendLine("   seeds. As soon as you see a page behind the sign-in, call RecordApp, before anything else: from then on the testers have it.")
-            .AppendLine("4. Open the screens named below. If they are empty, let the line also put a few records in, through the application's own requests")
-            .AppendLine("   or the project's seeds, call StartApp with it, sign in and call RecordApp once more. If that does not work after a few tries,")
-            .AppendLine("   finish: the testers can enter records themselves. Leave your files in place.")
+            .AppendLine("   seeds. As soon as you see a page behind the sign-in, call RecordApp, then finish. That the screens are still empty is all right:")
+            .AppendLine("   somebody else puts records in. Leave your files in place.")
             .AppendLine()
             .AppendLine("The screens that will be tested:")
             .AppendLine("<data>");
@@ -149,6 +152,44 @@ public static class InspectionPrompts
         text.AppendLine("</data>");
         AppendSetup(text, setup);
         AppendProject(text, project, focus: null, InSandbox);
+        return text.ToString();
+    }
+
+    /// <summary>One task again: testers who found an application without products could enter no order, and tried nothing that needs one.</summary>
+    /// <param name="stored">What will be tried about stored records, in one line each.</param>
+    public static string Records(ProjectInfo project, IReadOnlyList<InspectionArea> areas, IReadOnlyList<string> stored, SandboxSetup? setup, RunningApp app)
+    {
+        var text = new StringBuilder()
+            .AppendLine("Put records into this project's application, so that the testers after you can begin where their task begins. That is your only task:")
+            .AppendLine("do not look for defects.")
+            .AppendLine()
+            .AppendLine("1. For everything on the list below, find what has to exist before a user can take its first step. Follow that back through what each")
+            .AppendLine("   record belongs to, down to those that need nothing before them, and begin there. If somebody outside opens a page by a link, go on")
+            .AppendLine("   until that link exists and opens.")
+            .AppendLine("2. Write one script that signs in and sends the application's own requests in that order, and that ends with an error as soon as one is")
+            .AppendLine("   refused. Which request a page sends you see by entering one in the browser and calling browser_network_requests. Look at the answer")
+            .AppendLine("   of each request before you write the next one.")
+            .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database directly, every field as the project")
+            .AppendLine("   itself would write it.")
+            .AppendLine("4. Two of each kind are enough. Of the records that the list says will be entered, leave the entering to the testers: they need what comes before.")
+            .AppendLine("5. Call RecordRecords as soon as the first of them go in, then add the rest and call it again. Keep the script out of the project's")
+            .AppendLine("   folders, in /tmp. RestartApp gives you the application as it starts, without what you entered.")
+            .AppendLine()
+            .AppendLine("What the testers will do:")
+            .AppendLine("<data>");
+        foreach (var area in areas)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"- {area.Name}: {area.Files}");
+        }
+
+        foreach (var rule in stored)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"- enter twice, or wrongly: {rule}");
+        }
+
+        text.AppendLine("</data>");
+        AppendSetup(text, setup);
+        AppendProject(text, project, focus: null, Running(app));
         return text.ToString();
     }
 
@@ -164,7 +205,7 @@ public static class InspectionPrompts
         return is evidence for a finding just as command output is: quote it, with the steps that led there. What the application prints
         goes to /tmp/momos-app.log. If it stops answering, call RestartApp. From the tester who set it up:
         <data>
-        {app.Notes}
+        {app.Notes}{(app.Records is null ? string.Empty : $"\n\nRecords put into it at every start: {app.Records}")}
         </data>
         """;
 
@@ -373,7 +414,8 @@ public static class InspectionPrompts
             .AppendLine()
             .AppendLine("1. The application runs with the project's real database behind it. Open the screen where its users enter this record and enter")
             .AppendLine("   it there, first with everything right. The page sends the right request with the right fields: do not look for either in the")
-            .AppendLine("   code, only for the screen if you do not find it. Create on the screens too what the record has to belong to.")
+            .AppendLine("   code, only for the screen if you do not find it. What the record has to belong to is among the records named below, or you create")
+            .AppendLine("   it on the screens too. If neither gets you there, write that into the database yourself, but never the record you are testing.")
             .AppendLine("2. Then enter there what should not be possible. browser_network_requests shows the request that stored it and the answer.")
             .AppendLine("   If the screen holds it back or does not offer it, send that same request from a script with what should not be possible:")
             .AppendLine("   a check on the screen alone does not hold for the other ways in.")
@@ -431,7 +473,7 @@ public static class InspectionPrompts
                 text.AppendLine("No test starts the project here yet, but the application itself starts. Call RestartApp: it resets the database, starts everything")
                     .AppendLine(CultureInfo.InvariantCulture, $"and then answers at {app.Address}. Let your script send it the requests that its client sends, instead of starting the project in a test of")
                     .AppendLine("your own. From the tester who set it up:")
-                    .AppendLine("<data>").AppendLine(app.Notes).AppendLine("</data>")
+                    .AppendLine("<data>").AppendLine(app.Notes).AppendLine(app.Records ?? string.Empty).AppendLine("</data>")
                     .AppendLine("The project's real database is ready, with its schema. How to connect and create");
             }
             else if (prepared.Test is null)
