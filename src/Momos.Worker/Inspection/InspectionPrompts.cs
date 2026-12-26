@@ -136,7 +136,8 @@ public static class InspectionPrompts
             .AppendLine("3. Use the browser_* tools: sign in as somebody who may do everything and open the screens named below. The first user comes")
             .AppendLine("   from the project's own start or its seeds. A screen without records shows nothing to test: let the line also put a few in,")
             .AppendLine("   through the application's own requests or the project's seeds, for what these screens list.")
-            .AppendLine("4. Call RecordApp. Leave your files in place.")
+            .AppendLine("4. Call RecordApp. If a screen below is opened by a link instead of a sign-in, get such a link once and say in the notes how: the")
+            .AppendLine("   records are new after every start, so the link will be another one. Leave your files in place.")
             .AppendLine()
             .AppendLine("The screens that will be tested:")
             .AppendLine("<data>");
@@ -199,7 +200,9 @@ public static class InspectionPrompts
         if (onScreen > 0)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"   {onScreen} of them are for the project's screens, named with IsOnScreen: what its users look at and work with most, and the files that")
-                .AppendLine("   draw it. The application will be started later, and testers will use those screens in a browser.");
+                .AppendLine("   draw it. The application will be started later, and testers will use those screens in a browser. Different people may use")
+                .AppendLine("   different ones: if somebody outside, such as a customer or a supplier, opens a page of it without an account, by a link")
+                .AppendLine("   they were sent, one of these areas is that page, with what they send back through it.");
         }
 
         text
