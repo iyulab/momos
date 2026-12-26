@@ -26,6 +26,9 @@ internal sealed class FakeApp
     /// <summary>Whether it takes the records that somebody puts in.</summary>
     public bool TakesRecords { get; set; } = true;
 
+    /// <summary>The ids of what the script returned that the application itself had answered with.</summary>
+    public string Answered { get; set; } = "1";
+
     public const string PutRecords = "async () => putRecords()";
 
     /// <summary>One that returns something and stored nothing.</summary>
@@ -49,7 +52,7 @@ internal sealed class FakeApp
 
         if (function.Contains(OnlyReturns, StringComparison.Ordinal))
         {
-            return "### Result\n\"0 done\"";
+            return "### Result\n\"0 - done\"";
         }
 
         if (!function.Contains(PutRecords, StringComparison.Ordinal))
@@ -59,7 +62,7 @@ internal sealed class FakeApp
 
         Log.Add("put records");
         Records = TakesRecords ? "[calendar 1]" : Records;
-        return TakesRecords ? $"### Result\n\"2 {Records}\"\n### Ran Playwright code\n{function}" : "### Error\nError: 400 Name is required\n### Ran Playwright code";
+        return TakesRecords ? $"### Result\n\"2 {Answered} {Records}\"\n### Ran Playwright code\n{function}" : "### Error\nError: 400 Name is required\n### Ran Playwright code";
     }
 
     public ExecutionCommandResult? Respond(ExecutionCommand command)

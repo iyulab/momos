@@ -56,7 +56,7 @@ public sealed class AppToolsTests
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
         Assert.NotNull(tools.OwedRecords());
         Assert.Contains("1 of these 2 lines have no entry:\n1. the calendar\n2. a second one of this record: Order", tools.FinishRecords(["calendar 1"]));
-        Assert.Contains("for line 2 was not read back", tools.FinishRecords(["calendar 1", "order 77"]));
+        Assert.Contains("for line 2 was not read back from the application", tools.FinishRecords(["calendar 1", "order 77"]));
         tools.FinishRecords(["calendar 1", "calendar 1 too"]);
 
         Assert.Null(tools.OwedRecords());
@@ -65,6 +65,10 @@ public sealed class AppToolsTests
         Assert.True(await tools.RestartAsync(Token));
         Assert.Equal(["end", $"start {Run}", "put records"], _app.Log);
         Assert.Equal("[calendar 1]", _app.Records);
+        Assert.Null(tools.NotPutIn);
+        _app.TakesRecords = false;
+        await tools.RestartAsync(Token);
+        Assert.NotNull(tools.NotPutIn);
     }
 
     [Fact]
@@ -76,6 +80,8 @@ public sealed class AppToolsTests
 
         Assert.Contains("no request that stores something", await tools.RecordRecords(FakeApp.OnlyReturns, "One calendar.", cancellationToken: Token));
         Assert.Contains("Command failed", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", "sqlcmd -i /tmp/none.sql", Token));
+        _app.Answered = "-";
+        Assert.Contains("stood in an answer of the application", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token));
         _app.TakesRecords = false;
         Assert.Contains("400 Name is required", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token));
         Assert.Contains("400 Name is required", tools.OwedRecords());

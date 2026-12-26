@@ -68,9 +68,12 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         await _sandbox.ExecAsync(["sh", "-c", "mkdir -p /srv/records && chmod 777 /srv/records && sed -i 's#location / {#location /records/ { root /srv; client_body_temp_path /tmp/body; dav_methods PUT; }\\n    location / {#' /etc/nginx/conf.d/default.conf"], token);
         Assert.Contains("405", await app.RecordRecords("async () => { const r = await fetch('/', { method: 'PUT', body: 'x' }); if (!r.ok) throw new Error(r.status); }", "None.", cancellationToken: token));
         Assert.Contains("no request that stores something", await app.RecordRecords("async () => (await fetch('/')).text()", "None.", cancellationToken: token));
-        const string put = "async () => { await fetch('/records/1', { method: 'PUT', body: 'say \"calendar\"' }); return [await (await fetch('/records/1')).text()]; }";
+        Assert.Contains("no request that stores something", await app.RecordRecords("async () => { await fetch('/records/login', { method: 'PUT', body: 'user-1' }); return 'order-1'; }", "None.", cancellationToken: token));
+        Assert.Contains("stood in an answer of the application", await app.RecordRecords("async () => { await fetch('/records/2', { method: 'PUT', body: 'x' }); await fetch('/records/2'); return 'order-1'; }", "None.", cancellationToken: token));
+        app.ForRecords(["the calendar"]);
+        const string put = "async () => { await fetch('/records/1', { method: 'PUT', body: 'say \"calendar c-17\"' }); return [await (await fetch('/records/1')).text()]; }";
         Assert.Contains("put in after every start", await app.RecordRecords(put, "One calendar.", cancellationToken: token));
-        Assert.EndsWith("""["say \"calendar\""]""", app.App!.Records!.Notes, StringComparison.Ordinal);
+        Assert.EndsWith("""["say \"calendar c-17\""]""", app.App!.Records!.Notes, StringComparison.Ordinal);
         await _sandbox.ExecAsync(["rm", "/srv/records/1"], token);
 
         await app.EndAsync(token);
@@ -78,7 +81,10 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         Assert.DoesNotContain("daemon off", left.Stdout);
         Assert.DoesNotContain("sleep 600", left.Stdout);
         Assert.True(await app.RestartAsync(token));
-        Assert.Equal("say \"calendar\"", (await _sandbox.ExecAsync(["cat", "/srv/records/1"], token)).Stdout);
+        Assert.Contains("for line 1 was not read back", app.FinishRecords(["calendar 1"]));
+        app.FinishRecords(["calendar c-17"]);
+        Assert.Null(app.OwedRecords());
+        Assert.Equal("say \"calendar c-17\"", (await _sandbox.ExecAsync(["cat", "/srv/records/1"], token)).Stdout);
 
         async Task OpenAsync(string url) => await browser.Tools.Single(t => t.Name == "browser_navigate")
             .InvokeAsync(new Microsoft.Extensions.AI.AIFunctionArguments { ["url"] = url }, token);

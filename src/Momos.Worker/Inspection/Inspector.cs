@@ -237,6 +237,10 @@ public sealed class Inspector(
             {
                 logger.LogWarning("The application did not start again for the next tester");
             }
+            else if (app.NotPutIn is { } why)
+            {
+                logger.LogWarning("The records did not go in for the next tester: {Why}", why);
+            }
 
             return (beside!.Tools, InspectionPrompts.Running(running), app.ForUse());
         }

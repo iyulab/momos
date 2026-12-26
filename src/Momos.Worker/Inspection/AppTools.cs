@@ -61,7 +61,7 @@ public sealed partial class AppTools(
     private static partial Regex OpenPage();
 
     // The code that ran follows in the same answer, but not as a string of its own after the heading.
-    [GeneratedRegex(@"### Result\s+(?<text>""\d+ (?:[^""\\]|\\.)*"")", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"### Result\s+(?<text>""\d+ \S+ (?:[^""\\]|\\.)*"")", RegexOptions.CultureInvariant)]
     private static partial Regex Returned();
 
     /// <summary>How long it may take until its page opens.</summary>
@@ -71,6 +71,7 @@ public sealed partial class AppTools(
     private (string Command, Uri Address)? _started;
     private string? _answer;
     private IReadOnlyList<string> _listed = [];
+    private HashSet<string> _answered = [];
     private bool _askedForTheRest;
     private bool _finished;
     private readonly List<string> _refusals = [];
@@ -86,6 +87,9 @@ public sealed partial class AppTools(
 
     /// <summary>What the pass that sets it up still owes; null when nothing.</summary>
     public string? Owed() => App is null && Without is null ? HandOver.Owed(InspectionPrompts.AppWrapUp, outputs, _answer) : null;
+
+    /// <summary>Why the records did not go in at the last start; null when they did or there are none.</summary>
+    public string? NotPutIn { get; private set; }
 
     /// <summary>What could not be put in, in the tester's own words.</summary>
     public string? WithoutRecords { get; private set; }
@@ -217,23 +221,24 @@ public sealed partial class AppTools(
         }
 
         var records = new AppRecords(script.Trim(), string.IsNullOrWhiteSpace(command) ? null : command.Trim(), notes.Trim());
-        var (put, said) = await PutAsync(records, cancellationToken);
+        var (put, said, answered) = await PutAsync(records, cancellationToken);
         if (!put)
         {
             return Refuse($"Rejected right after a new start: {said}\nWhat the application printed is in /tmp/momos-app.log.");
         }
 
         App = app with { Records = records with { Notes = $"{records.Notes}\nRead back, they are:\n{said}" } };
+        _answered = [.. answered];
         _answer = null;
         return $"Recorded: they are put in after every start. What cannot be begun with these, add, and record it all once more. Then call FinishRecords. This is what the testers will do:\n{Lines(Enumerable.Range(1, _listed.Count))}";
     }
 
     /// <summary>Puts them into the application, which has just been started and shows its first page.</summary>
-    private async Task<(bool Put, string Said)> PutAsync(AppRecords records, CancellationToken cancellationToken)
+    private async Task<(bool Put, string Said, string[] Answered)> PutAsync(AppRecords records, CancellationToken cancellationToken)
     {
         if (records.Command is { } command && await ShellAsync(command, null, cancellationToken) is { Success: false } failed)
         {
-            return (false, $"Command failed. It printed:\n{Clip($"{failed.Output}\n{failed.Error}".Trim())}");
+            return (false, $"Command failed. It printed:\n{Clip($"{failed.Output}\n{failed.Error}".Trim())}", []);
         }
 
         string answer;
@@ -243,36 +248,47 @@ public sealed partial class AppTools(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (false, $"the script failed: {Clip(ex.Message)}");
+            return (false, $"the script failed: {Clip(ex.Message)}", []);
         }
 
         if (Returned().Match(answer) is not { Success: true } returned)
         {
-            return (false, $"the script failed:\n{Clip(answer.Split("### Ran Playwright code")[0].Trim())}");
+            return (false, $"the script failed:\n{Clip(answer.Split("### Ran Playwright code")[0].Trim())}", []);
         }
 
         var said = JsonSerializer.Deserialize<string>(returned.Groups["text"].Value)!;
-        var (stored, back) = (said[..said.IndexOf(' ', StringComparison.Ordinal)], said[(said.IndexOf(' ', StringComparison.Ordinal) + 1)..]);
-        return stored == "0" && records.Command is null ? (false, "the script sent no request that stores something and was accepted.")
-            : back is "" or "undefined" or "null" or "[]" or "{}" ? (false, "the script returned nothing. Let it read the records back and return them.")
-            : (true, Clip(back));
+        var parts = said.Split(' ', 3);
+        var (stored, answered, back) = (parts[0], parts[1] == "-" ? [] : parts[1].Split(','), parts[2]);
+        return stored == "0" && records.Command is null ? (false, "the script sent no request that stores something and was accepted. Signing in is none.", [])
+            : back is "" or "undefined" or "null" or "[]" or "{}" ? (false, "the script returned nothing. Let it read the records back and return them.", [])
+            : answered.Length == 0 ? (false, "what the script returned has no id or number that stood in an answer of the application. Let it read the records back with fetch and return their ids.", [])
+            : (true, Clip(back), answered);
     }
 
-    // Counts what the application accepted, so that a script that only returns something is told apart.
+    // Counts what the application accepted, and tells which ids and numbers of what the script returned came from the application.
+    // A script that had only signed in was taken for one that put the records in: its list of them was its own.
     private static string Counting(string script) =>
         $$"""
         async () => {
           let stored = 0;
+          const heard = [];
           const send = window.fetch;
+          const signsIn = /(^|[\/._-])(log-?in|sign-?in|auth(enticate|entication)?|token)([\/?._-]|$)/i;
           window.fetch = async (...args) => {
             const answer = await send(...args);
+            if (!answer.ok || signsIn.test(new URL(answer.url || args[0]?.url || args[0], location.href).pathname)) return answer;
             const method = args[1]?.method ?? args[0]?.method ?? 'GET';
-            if (answer.ok && !['GET', 'HEAD'].includes(method.toUpperCase())) stored++;
+            if (!['GET', 'HEAD'].includes(method.toUpperCase())) stored++;
+            heard.push(answer.clone().text().catch(() => ''));
             return answer;
           };
           try {
             const back = await ({{script}})();
-            return stored + ' ' + (typeof back === 'string' ? back : JSON.stringify(back));
+            const text = String(typeof back === 'string' ? back : JSON.stringify(back));
+            const ids = s => s.match(/[\w-]*\d[\w-]*/g) ?? [];
+            const late = new Promise(done => setTimeout(() => done(''), 5000));
+            const answers = new Set((await Promise.all(heard.map(h => Promise.race([h, late])))).flatMap(ids));
+            return stored + ' ' + ([...new Set(ids(text))].filter(i => answers.has(i)).join(',') || '-') + ' ' + text;
           } finally {
             window.fetch = send;
           }
@@ -291,12 +307,11 @@ public sealed partial class AppTools(
         }
 
         // Whoever had put in customers and products alone said that every line had its record.
-        var readBack = App?.Records?.Notes ?? string.Empty;
-        var unknown = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => !IsNone(b.Text) && !Marks().Matches(b.Text).Any(m => readBack.Contains(m.Value, StringComparison.OrdinalIgnoreCase)))
+        var unknown = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => !IsNone(b.Text) && !Marks().Matches(b.Text).Any(m => _answered.Contains(m.Value)))
             .Select(b => b.Line).ToList();
         if (unknown.Count > 0)
         {
-            return _answer = $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.\n{Lines(unknown)}";
+            return _answer = $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back from the application by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.\n{Lines(unknown)}";
         }
 
         // Said once: with a customer and a product in place the first one stopped, and nobody could begin with an order.
@@ -371,7 +386,8 @@ public sealed partial class AppTools(
         if (app.Records is { } records)
         {
             var watch = Stopwatch.StartNew();
-            var (put, _) = await PutAsync(records, cancellationToken);
+            var (put, said, _) = await PutAsync(records, cancellationToken);
+            NotPutIn = put ? null : said.Split('\n')[0];
             trace.Add(new ToolCallEntry("PutRecords", app.Address, put, (int)watch.ElapsedMilliseconds));
         }
 
