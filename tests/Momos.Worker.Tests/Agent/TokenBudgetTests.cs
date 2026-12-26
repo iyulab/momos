@@ -9,9 +9,25 @@ public sealed class TokenBudgetTests
     private static ChatResponse Reply(long tokens) =>
         new(new ChatMessage(ChatRole.Assistant, "ok")) { Usage = new UsageDetails { TotalTokenCount = tokens } };
 
-    private static UsageLimitingChatClient Client(params ChatResponse[] replies) =>
+    private static UsageLimitingChatClient Client(params ChatResponse[] replies) => Client(int.MaxValue, replies);
+
+    private static UsageLimitingChatClient Client(int sessionLimit, params ChatResponse[] replies) =>
         new(new FakeChatClient(replies[..^1], replies[^1]),
-            new UsageLimiter(new UsageLimitsConfig { MaxSessionTokens = int.MaxValue, StopOnLimit = true }));
+            new UsageLimiter(new UsageLimitsConfig { MaxSessionTokens = sessionLimit, StopOnLimit = true }));
+
+    [Fact]
+    public async Task TheSessionLimit_HoldsOnlyWhereThereIsNoBudget()
+    {
+        var client = Client(100, Reply(250), Reply(250), Reply(250));
+
+        using (TokenBudget.Enter(new TokenBudget(1_000)))
+        {
+            await client.GetResponseAsync("a", cancellationToken: TestContext.Current.CancellationToken);
+            await client.GetResponseAsync("b", cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        await Assert.ThrowsAsync<UsageLimitExceededException>(() => client.GetResponseAsync("c", cancellationToken: TestContext.Current.CancellationToken));
+    }
 
     [Fact]
     public async Task OutsideAnyScope_CallsGoThroughWithNoBudgetCurrent()

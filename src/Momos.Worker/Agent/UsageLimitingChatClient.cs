@@ -11,7 +11,7 @@ namespace Momos.Worker.Agent;
 /// (see <c>ServiceCollectionExtensions.AddIronHiveAgentEngine</c>) so this runs once per
 /// tool-call iteration, not once per top-level <c>RunAsync</c> — the only vantage point that
 /// can stop a runaway loop mid-flight rather than after every iteration already ran.
-/// A <see cref="TokenBudget"/> entered around the call is enforced the same way.
+/// A <see cref="TokenBudget"/> entered around the call is enforced the same way, and takes the place of that limit.
 /// </summary>
 public sealed class UsageLimitingChatClient(IChatClient innerClient, UsageLimiter usageLimiter)
     : DelegatingChatClient(innerClient)
@@ -38,15 +38,22 @@ public sealed class UsageLimitingChatClient(IChatClient innerClient, UsageLimite
 
     private void ThrowIfLimitExceeded()
     {
+        // A budget is the limit of the work inside it. The session's limit cut a pass off at half of a larger one, and
+        // without the warning that comes when a budget runs low; it is there for conversations that have no budget.
+        if (TokenBudget.Current is { } budget)
+        {
+            if (budget.IsExhausted)
+            {
+                throw new UsageLimitExceededException($"The token budget for this stretch of work ({budget.Limit} tokens) is spent.");
+            }
+
+            return;
+        }
+
         var result = usageLimiter.CheckLimits();
         if (result.ShouldStop)
         {
             throw new UsageLimitExceededException(result.Message);
-        }
-
-        if (TokenBudget.Current is { IsExhausted: true } budget)
-        {
-            throw new UsageLimitExceededException($"The token budget for this stretch of work ({budget.Limit} tokens) is spent.");
         }
     }
 

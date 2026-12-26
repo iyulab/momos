@@ -25,7 +25,8 @@ public sealed class AgentLoopLimitsOptions
 
     /// <summary>
     /// Hard stop on total tokens (input+output) one conversation may consume against
-    /// the shared LLM endpoint. Provisional: no measured worst-case session size exists yet
+    /// the shared LLM endpoint when it runs in no <see cref="TokenBudget"/>; the passes of an inspection and an
+    /// analysis each have one. Provisional: no measured worst-case session size exists yet
     /// (Walking Skeleton hasn't run a pilot long enough to observe one) — 1,000,000 is a
     /// conservative backstop, not a tuned figure; revisit once real session token counts are
     /// observed.
