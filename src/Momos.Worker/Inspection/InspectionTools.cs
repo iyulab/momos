@@ -226,12 +226,14 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         return "Withdrawn. Finish now.";
     }
 
+    // Dropping says that the suspicion is wrong, and that takes something to quote just as a finding does. Testers who had written
+    // "I could not find out" were counted among those who had found that nothing is wrong.
     [Description("Drop the suspicion because you ran it and the project did the right thing, or because the repository itself answers it.")]
     public async Task<string> DropSuspicion(
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
         [Description("True only if you tried and this sandbox has no way to run it. Not when the behavior is intended or the suspicion is wrong.")] bool cannotBeRun = false,
         [Description("The line of your output, copied exactly, that shows the project carrying the action out when everything about it is right: " +
-            "the first of two stored, the ordinary value accepted.")] string? wentThrough = null,
+            "the first of two stored, the ordinary value accepted, on a screen what it showed instead of what was suspected.")] string? wentThrough = null,
         [Description("Only if the repository answers it, so that nothing needs to be run: the file that does, as a path from the workspace root.")] string? answeredIn = null,
         [Description("The text in that file, copied exactly without line numbers: the check that prevents it, or the comment or document that says it is meant to be so.")] string? answer = null,
         CancellationToken cancellationToken = default)
@@ -254,8 +256,8 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
 
         // Most of what the areas suspected fell on a guard a few lines away or a comment that says it is meant to be so,
         // after a test was written for it. A tester's opinion still settles nothing: only what can be quoted does. The rules
-        // for stored data are always tried, for what guards them was looked up before they came here.
-        if (!stored && sources is not null && !string.IsNullOrWhiteSpace(answeredIn) && !string.IsNullOrWhiteSpace(answer))
+        // for stored data are tried first, for what guards them was looked up before they came here.
+        if ((!stored || outputs.Runs > _runsBefore) && sources is not null && !string.IsNullOrWhiteSpace(answeredIn) && !string.IsNullOrWhiteSpace(answer))
         {
             if (answer.Trim().Length < MinQuoteLength || !await sources.ContainsAsync(answeredIn, answer, cancellationToken))
             {
@@ -293,19 +295,24 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
             return "Rejected: you have not run anything yet, and reading does not settle it. Write the test, run it, then decide.";
         }
 
-        (_ended, Reason) = (SuspicionOutcome.Dropped, reason.Trim());
-
         // A test that asked at the wrong address got "not found" for the first request and for the second, and the
-        // tester took it for the project refusing the second. It stands as dropped, so nothing is lost if nobody answers.
-        if (!_askedWhetherItWentThrough
-            && (string.IsNullOrWhiteSpace(wentThrough) || NotLetIn().IsMatch(wentThrough) || (await outputs.FindAsync(wentThrough, cancellationToken)).Found is null))
+        // tester took it for the project refusing the second.
+        if (string.IsNullOrWhiteSpace(wentThrough) || NotLetIn().IsMatch(wentThrough) || (await outputs.FindAsync(wentThrough, cancellationToken)).Found is null)
         {
+            (_ended, Reason) = (SuspicionOutcome.Unsettled, reason.Trim());
+            if (_askedWhetherItWentThrough)
+            {
+                return "Noted as not settled. Finish now.";
+            }
+
             _askedWhetherItWentThrough = true;
             return "Noted, but no output of yours was named that shows the project carrying the action out when everything about it is right. "
                 + "If it was refused then too — 401, 403, 404, a missing field — your test never got to what the suspicion is about: look up the address, the sign-in and the fields that the "
-                + "project's own client sends, run it again, and call ReportFinding or DropSuspicion with what it shows. If the suspicion is wrong for another reason, call DropSuspicion again and say so.";
+                + "project's own client sends, run it again, and call ReportFinding or DropSuspicion with what it shows. If a check or a text in the repository settles it, call DropSuspicion with AnsweredIn and Answer. "
+                + "Without anything to quote it stays not settled.";
         }
 
+        (_ended, Reason) = (SuspicionOutcome.Dropped, reason.Trim());
         return "Dropped. Finish now.";
     }
 

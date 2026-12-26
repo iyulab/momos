@@ -57,7 +57,7 @@ public sealed class InspectorTests
 
     private static ChatResponse Read() => Call("RunCommand", new() { ["command"] = "cat", ["args"] = new[] { "Order.cs" } });
 
-    private static ChatResponse Drop() => Call("DropSuspicion", new() { ["reason"] = "It answered 400." });
+    private static ChatResponse Drop(string? wentThrough = "Expected: 400") => Call("DropSuspicion", new() { ["reason"] = "It answered 400.", ["wentThrough"] = wentThrough });
 
     private sealed class Database : ISessionServices
     {
@@ -360,7 +360,7 @@ public sealed class InspectorTests
     {
         const string index = "db/Order.sql:14:    CONSTRAINT UK_No UNIQUE (OrderNo)";
         var respond = _runtime.Respond!;
-        _runtime.Respond = c => c is { Name: "git", Args: ["grep", ..] }
+        _runtime.Respond = c => c is { Name: "git", Args: ["grep", ..] } && !c.Args.Contains("Expected: 400")
             ? new ExecutionCommandResult(true, $"HEAD:{index}\nHEAD:db/OrderItem.sql:3: UNIQUE (LineNo)\nHEAD:src/Context.cs:9: Entity<Order>().HasIndex(o => o.No)\nHEAD:src/Other.cs:1: check(Ordering)\n", null, 1)
             : respond(c);
         _storedData = Pass(Records("Order"), Rule("numbers differ", on: "dbo.Order"), Rule("numbers differ", "db/Order.sql 14", on: "dbo.Order"), Rule("r2", on: "dbo.Order"));
@@ -710,16 +710,16 @@ public sealed class InspectorTests
     [InlineData("first: 404 Not Found", true)]
     [InlineData("a line nobody printed", true)]
     [InlineData("Expected: 400", false)]
-    public async Task DroppingASuspicion_IsQuestionedOnce_UnlessTheActionWasSeenGoingThrough(string? wentThrough, bool questioned)
+    public async Task DroppingASuspicion_TakesAnOutputThatShowsTheActionGoingThrough(string? wentThrough, bool questioned)
     {
-        var drop = Call("DropSuspicion", new() { ["reason"] = "It refused both.", ["wentThrough"] = wentThrough });
-        var tester = questioned ? Pass(Try(), drop, Drop()) : Pass(Try(), drop);
+        var drop = Drop(wentThrough);
+        var tester = questioned ? Pass(Try(), drop, drop) : Pass(Try(), drop);
 
         var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), tester);
 
         var answers = tester.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString() ?? "").ToList();
         Assert.Equal(questioned ? 1 : 0, answers.Count(a => a.Contains("when everything about it is right", StringComparison.Ordinal)));
-        Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
+        Assert.Equal([questioned ? "SuspicionUnsettled a1 False" : "SuspicionDropped a1 True"], Outcomes(record));
     }
 
     [Theory]
@@ -738,7 +738,7 @@ public sealed class InspectorTests
     [Fact]
     public async Task ASuspicionDroppedTooEarly_CanStillBecomeAFinding()
     {
-        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Try(), Drop(), Try(), Report()));
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), Pass(Try(), Drop(null), Try(), Report()));
 
         Assert.Equal(["SuspicionConfirmed a1 True"], Outcomes(record));
     }

@@ -160,7 +160,7 @@ public sealed class Inspector(
             var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools, .. instead is null ? [] : app!.ForUse()],
                 InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText, instead),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
-                missing: () => tools.Outcome == SuspicionOutcome.Unsettled ? InspectionPrompts.CheckUnsettled : null, web: web);
+                missing: () => tools is { Outcome: SuspicionOutcome.Unsettled, Reason: null } ? InspectionPrompts.CheckUnsettled : null, web: web);
             await EndScreensAsync();
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
             foreach (var why in tools.Refusals)
