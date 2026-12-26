@@ -40,7 +40,7 @@ public static class InspectionPrompts
 
     public const string RecordsWrapUp =
         "You are not done yet. If requests of yours put at least some of the records in, call RecordRecords with them in one script; it runs it and tells you what fails. " +
-        "Then call FinishRecords with one entry for every line of the list; if you cannot get further, the entries say what stopped you.";
+        "Then call FinishRecords with one entry for every line of what the testers will do; if you cannot get further, the entries say what stopped you.";
 
     public const string StoredRulesWrapUp = "Stop reading. Call RecordIdentity for the records that lack it and RecordRule for the rules you know of now, then finish.";
 
@@ -157,7 +157,11 @@ public static class InspectionPrompts
 
     /// <summary>One task again: testers who found an application without products could enter no order, and tried nothing that needs one.</summary>
     /// <param name="stored">What will be tried about stored records, in one line each.</param>
-    public static string Records(ProjectInfo project, IReadOnlyList<InspectionArea> areas, IReadOnlyList<string> stored, SandboxSetup? setup, RunningApp app)
+    /// <summary>What the testers will do, one line each: the areas they go through, and the records they try a second one of.</summary>
+    public static IReadOnlyList<string> Tasks(IEnumerable<InspectionArea> areas, IEnumerable<string> stored) =>
+        [.. areas.Select(a => $"{a.Name}: {a.Files}"), .. stored.Select(r => $"a second one, or a wrong one, of this record: {r}")];
+
+    public static string Records(ProjectInfo project, IReadOnlyList<string> tasks, SandboxSetup? setup, RunningApp app)
     {
         var text = new StringBuilder()
             .AppendLine("Put records into this project's application, so that the testers after you can begin where their task begins. That is your only task:")
@@ -177,7 +181,7 @@ public static class InspectionPrompts
             .AppendLine("What the testers will do:")
             .AppendLine("<data>");
         var line = 0;
-        foreach (var entry in areas.Select(a => $"{a.Name}: {a.Files}").Concat(stored.Select(r => $"a second one, or a wrong one, of this record: {r}")))
+        foreach (var entry in tasks)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"{++line}. {entry}");
         }

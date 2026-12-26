@@ -70,7 +70,7 @@ public sealed partial class AppTools(
 
     private (string Command, Uri Address)? _started;
     private string? _answer;
-    private int _listed;
+    private IReadOnlyList<string> _listed = [];
     private bool _askedForTheRest;
     private bool _finished;
     private readonly List<string> _refusals = [];
@@ -91,10 +91,10 @@ public sealed partial class AppTools(
     public string? WithoutRecords { get; private set; }
 
     /// <summary>The same for the pass that puts records into it.</summary>
-    public string? OwedRecords() => App is not null && !_finished ? HandOver.Owed(InspectionPrompts.RecordsWrapUp, outputs, _answer) : null;
+    public string? OwedRecords() => App is not null && !_finished ? HandOver.Owed($"{InspectionPrompts.RecordsWrapUp}\n{Lines(Enumerable.Range(1, _listed.Count))}", outputs, _answer) : null;
 
-    /// <param name="listed">How many things the pass was told that testers will do.</param>
-    public IReadOnlyList<AIFunction> ForRecords(int listed)
+    /// <param name="listed">What the pass was told that testers will do, line by line.</param>
+    public IReadOnlyList<AIFunction> ForRecords(IReadOnlyList<string> listed)
     {
         _listed = listed;
         return [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
@@ -225,7 +225,7 @@ public sealed partial class AppTools(
 
         App = app with { Records = records with { Notes = $"{records.Notes}\nRead back, they are:\n{said}" } };
         _answer = null;
-        return "Recorded: they are put in after every start. Go through your list line by line: what cannot be begun with these, add, and record it all once more. Then call FinishRecords.";
+        return $"Recorded: they are put in after every start. What cannot be begun with these, add, and record it all once more. Then call FinishRecords. This is what the testers will do:\n{Lines(Enumerable.Range(1, _listed.Count))}";
     }
 
     /// <summary>Puts them into the application, which has just been started and shows its first page.</summary>
@@ -284,10 +284,10 @@ public sealed partial class AppTools(
         [Description("One entry for each line of the list, in its order: the record it is about, its kind and the id or number that your script read back, " +
             "or \"none: \" and why it cannot be put in.")] string[] beginnings)
     {
-        var missing = _listed - (beginnings ?? []).Count(b => !string.IsNullOrWhiteSpace(b));
-        if (missing > 0)
+        var given = (beginnings ?? []).Count(b => !string.IsNullOrWhiteSpace(b));
+        if (given < _listed.Count)
         {
-            return _answer = $"Rejected: the list has {_listed} lines, and {missing} of them have no entry.";
+            return _answer = $"Rejected: {_listed.Count - given} of these {_listed.Count} lines have no entry:\n{Lines(Enumerable.Range(1, _listed.Count))}";
         }
 
         // Whoever had put in customers and products alone said that every line had its record.
@@ -296,7 +296,7 @@ public sealed partial class AppTools(
             .Select(b => b.Line).ToList();
         if (unknown.Count > 0)
         {
-            return _answer = $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.";
+            return _answer = $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.\n{Lines(unknown)}";
         }
 
         // Said once: with a customer and a product in place the first one stopped, and nobody could begin with an order.
@@ -305,7 +305,7 @@ public sealed partial class AppTools(
         {
             _askedForTheRest = true;
             return _answer = $"Not yet: line {string.Join(", ", without.Select(b => b.Line))} cannot be begun. Try once more to put in what is missing, into the database directly if no request does it, "
-                + "call RecordRecords with everything, and then this again.";
+                + $"call RecordRecords with everything, and then this again.\n{Lines(without.Select(b => b.Line))}";
         }
 
         WithoutRecords = without.Count == 0 ? "every line has its record" : string.Join("; ", without.Select(b => $"{b.Line} {b.Text}"));
@@ -317,6 +317,10 @@ public sealed partial class AppTools(
 
         return "Noted. Finish now.";
     }
+
+    // Told of "the list" alone, late in its work, the first tester searched the repository for a file of that name.
+    private string Lines(IEnumerable<int> which) =>
+        string.Join('\n', which.Where(n => n <= _listed.Count).Select(n => $"{n}. {_listed[n - 1]}"));
 
     private static bool IsNone(string entry) => entry.StartsWith("none", StringComparison.OrdinalIgnoreCase);
 

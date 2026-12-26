@@ -51,11 +51,11 @@ public sealed class AppToolsTests
         await tools.RecordApp("admin", Token);
         Assert.NotNull(tools.OwedRecords());
 
-        tools.ForRecords(listed: 2);
+        tools.ForRecords(["the calendar", "a second one of this record: Order"]);
 
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
         Assert.NotNull(tools.OwedRecords());
-        Assert.Contains("1 of them have no entry", tools.FinishRecords(["calendar 1"]));
+        Assert.Contains("1 of these 2 lines have no entry:\n1. the calendar\n2. a second one of this record: Order", tools.FinishRecords(["calendar 1"]));
         Assert.Contains("for line 2 was not read back", tools.FinishRecords(["calendar 1", "order 77"]));
         tools.FinishRecords(["calendar 1", "calendar 1 too"]);
 
@@ -81,7 +81,7 @@ public sealed class AppToolsTests
         Assert.Contains("400 Name is required", tools.OwedRecords());
         Assert.Null(tools.App!.Records);
 
-        tools.ForRecords(listed: 1);
+        tools.ForRecords(["orders"]);
         Assert.Contains("line 1 cannot be begun", tools.FinishRecords(["none: its orders come from another system"]));
         Assert.NotNull(tools.OwedRecords());
         tools.FinishRecords(["none: its orders come from another system"]);

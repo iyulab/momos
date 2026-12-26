@@ -127,8 +127,9 @@ public sealed class Inspector(
         if (app?.App is { } empty)
         {
             await app.RestartAsync(cancellationToken);
+            var tasks = InspectionPrompts.Tasks(areas, found.Select(f => f.Suspicion.Title));
             record.RefuseCommand = app.RefuseCommand;
-            await RunAsync("records", [.. app.ForRecords(areas.Count + found.Count), .. startService], InspectionPrompts.Records(project, areas, found.ConvertAll(f => f.Suspicion.Title), Setup(), empty),
+            await RunAsync("records", [.. app.ForRecords(tasks), .. startService], InspectionPrompts.Records(project, tasks, Setup(), empty),
                 o.MaxRecordsTokens, InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
             record.RefuseCommand = null;
             await app.EndAsync(cancellationToken);
