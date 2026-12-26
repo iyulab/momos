@@ -328,8 +328,11 @@ public sealed partial class DotNetCheck(IExecutionRuntimeProvider runtime, IOpti
             var file = $"{Directory}/tests-{Guid.NewGuid():N}.txt";
             var option = target.File.EndsWith("proj", StringComparison.OrdinalIgnoreCase) ? "--project" : "--solution";
             var ended = (await ShellAsync(run, target, RunTests, [target.File, option, Number((int)left.TotalSeconds), file], cancellationToken)).Output?.Trim();
+            // On Linux the runner colors its summary even in a file when it takes the machine for a CI server; the colors go first.
             var log = await runtime.ExecuteAsync(
-                run.Session, new ExecutionCommand("sh", ["-c", $"grep -aE '{TestReport.Lines}' {file} | head -c {MaxDiagnosticBytes}"]), cancellationToken);
+                run.Session,
+                new ExecutionCommand("sh", ["-c", $"LC_ALL=C sed \"s/$(printf '\\033')\\[[0-9;]*m//g\" {file} | grep -aE '{TestReport.Lines}' | head -c {MaxDiagnosticBytes}"]),
+                cancellationToken);
             var report = TestReport.Parse(log.Output);
             reports.Add(report);
             if (ended == "out of time")
