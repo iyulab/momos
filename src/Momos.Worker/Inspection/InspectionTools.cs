@@ -172,19 +172,16 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
             "Empty if your test wrote to the database itself, through SQL or through the project's data context.")] string? storedBy = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(storedBy) || WritesItself().IsMatch(storedBy))
+        if (string.IsNullOrWhiteSpace(storedBy) || StoringCall.WritesItself(storedBy))
         {
             return _reporting.Refuse("that your test could write it into the database shows only that no constraint is there. Let the project store it: send the request that its client sends, or call the "
                 + "function that handles it, twice if it is about a second one, and quote what is stored then. If no way into the project stores it, call DropSuspicion.");
         }
 
-        return outputs.Typed(storedBy)
+        return outputs.Typed(StoringCall.InTest(storedBy))
             ? await _reporting.ReportFinding(category, description, steps, output, cancellationToken)
             : _reporting.Refuse("what StoredBy names stands in none of your commands. Copy it from the test you ran.");
     }
-
-    [GeneratedRegex(@"\bINSERT\s+INTO\b|SaveChanges|ExecuteSql|\.Add(?:Range)?(?:Async)?\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    internal static partial Regex WritesItself();
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
     public string? RefuseCommand(CommandKind kind) =>

@@ -101,8 +101,8 @@ public sealed partial class DatabaseTools(
 
         // A test that only opened a connection and counted tables was handed on as the example. Nobody after it
         // knew how to start the project or sign in, and each of them gave up there.
-        if (string.IsNullOrWhiteSpace(storedBy) || CheckTools.WritesItself().IsMatch(storedBy)
-            || !content.Contains(Method().Replace(storedBy.Trim(), string.Empty), StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(storedBy) || StoringCall.WritesItself(storedBy)
+            || !content.Contains(StoringCall.InTest(storedBy), StringComparison.Ordinal))
         {
             return "Rejected: StoredBy must name what of the project stores the record, as it stands in the test: the address a client sends it to, or the function that handles it. "
                 + "A test that only reaches the database shows the testers after you neither how to start the project nor how to sign in. "
@@ -158,9 +158,6 @@ public sealed partial class DatabaseTools(
 
     [GeneratedRegex(@"\b40[13]\b[^\r\n]{0,40}|\b(Unauthorized|Forbidden)\b", RegexOptions.CultureInvariant)]
     private static partial Regex Refusal();
-
-    [GeneratedRegex(@"^(GET|POST|PUT|PATCH|DELETE)\s+", RegexOptions.CultureInvariant)]
-    private static partial Regex Method();
 
     // The commands and their output stay out of the trace: they carry the connection.
     private async Task<(bool Success, string Output)> RunAsync(string tool, string what, string line, CancellationToken cancellationToken)
