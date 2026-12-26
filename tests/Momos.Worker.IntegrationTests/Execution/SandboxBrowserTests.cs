@@ -46,9 +46,17 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         Assert.Contains("The command ended", await app.StartApp("echo no such thing; exit 3", address, token));
         Assert.Contains("no such thing", app.Owed());
 
+        // One that a tester started by hand and forgot holds the port.
+        await _sandbox.ExecAsync(["sh", "-c", "setsid nginx"], token);
+
         // Two processes, one behind the other: ending the application has to end both.
         var page = await app.StartApp("sleep 600 & nginx -g 'daemon off;'", address, token);
         Assert.Contains("Welcome to nginx!", page);
+        outputs.AddBrowserCall("browser_snapshot", "", page);
+        await _sandbox.ExecAsync(["sh", "-c", "setsid nc -lk -p 5232 > /dev/null 2>&1 < /dev/null &"], token);
+        Assert.Contains("nc -lk -p 5232", await app.RecordApp("Nobody signs in.", "Welcome to nginx!", token));
+
+        page = await app.StartApp("sleep 600 & nginx -g 'daemon off;'", address, token);
         outputs.AddBrowserCall("browser_snapshot", "", page);
         await app.RecordApp("Nobody signs in.", "Welcome to nginx!", token);
         Assert.NotNull(app.App);

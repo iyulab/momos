@@ -36,8 +36,8 @@ public sealed class CodeBeakerExecutionRuntimeProvider(ISessionManager sessionMa
         ["NUGET_CERT_REVOCATION_MODE"] = "offline",
     };
 
-    /// <summary>Suggested default (2GB) — no pilot data yet to tune it.</summary>
-    public const long DefaultMemoryLimitMB = 2048;
+    /// <summary>A server, the development server of its screens and a build at the same time filled 2 GB.</summary>
+    public const long DefaultMemoryLimitMB = 4096;
 
     public async Task<ExecutionSessionHandle> CreateSessionAsync(
         ExecutionSessionRequest request,

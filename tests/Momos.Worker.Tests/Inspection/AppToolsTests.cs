@@ -27,8 +27,9 @@ public sealed class AppToolsTests
     {
         var tools = await ToolsAsync();
 
+        _outputs.AddBrowserCall("browser_snapshot", "", "- heading \"Orders of last year\"");
         Assert.Contains("Orders of today", await tools.StartApp(Run, FakeApp.Address, Token));
-        Assert.StartsWith("Rejected: no browser call", await tools.RecordApp("admin / admin", "Orders of today", Token), StringComparison.Ordinal);
+        Assert.StartsWith("Rejected: no browser call", await tools.RecordApp("admin / admin", "Orders of last year", Token), StringComparison.Ordinal);
         _outputs.AddBrowserCall("browser_snapshot", "", "- heading \"Orders of today\"");
         await tools.RecordApp("admin / admin", "Orders of today", Token);
 
@@ -50,7 +51,7 @@ public sealed class AppToolsTests
     }
 
     [Fact]
-    public async Task AnApplicationTheWorkerCannotEnd_IsNotTaken()
+    public async Task AnApplicationThatNeedsWhatItsCommandDoesNotStart_IsNotTaken()
     {
         _app.Detaches = true;
         var tools = await ToolsAsync();
@@ -58,8 +59,7 @@ public sealed class AppToolsTests
         await tools.StartApp(Run, FakeApp.Address, Token);
         _outputs.AddBrowserCall("browser_snapshot", "", "- heading \"Orders of today\"");
 
-        Assert.Contains("runs outside it", await tools.RecordApp("admin", "Orders of today", Token));
-        Assert.Contains("something else already answers", await tools.StartApp(Run, FakeApp.Address, Token));
+        Assert.Contains("still listens after everything StartApp started was ended:\ndotnet run\n", await tools.RecordApp("admin", "Orders of today", Token));
         Assert.Null(tools.App);
     }
 

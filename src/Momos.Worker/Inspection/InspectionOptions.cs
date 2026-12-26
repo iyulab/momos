@@ -36,6 +36,9 @@ public sealed class InspectionOptions
     /// <summary>Tokens the pass over one area may spend.</summary>
     public long MaxAreaTokens { get; set; } = 400_000;
 
+    /// <summary>The same for an area whose screens are open in a browser: what a page shows is long, and its code is read as well.</summary>
+    public long MaxScreenAreaTokens { get; set; } = 800_000;
+
     /// <summary>Tokens the pass over the stored data may spend. It covers every area at once, so an area's
     /// allowance ends it before it reaches the later records.</summary>
     public long MaxStoredRulesTokens { get; set; } = 1_000_000;
@@ -59,6 +62,6 @@ public sealed class InspectionOptions
     public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(6);
 
     public static bool IsValid(InspectionOptions o) =>
-        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAppTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
+        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAppTokens > 0 && o.MaxScreenAreaTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
         && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.MinCheckDuration >= TimeSpan.Zero;
 }

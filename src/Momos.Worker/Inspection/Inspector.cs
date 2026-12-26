@@ -80,7 +80,7 @@ public sealed class Inspector(
             }
 
             record.RefuseCommand = null;
-            database = tools.Prepared;
+            database = tools.HandedOver();
             logger.LogInformation(
                 "Database for the testers: {Database}, test {Test}; {Reason}", database is null ? "none" : "ready", database?.Test?.Path ?? "none", tools.Without ?? "not given up");
         }
@@ -127,7 +127,7 @@ public sealed class Inspector(
             var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null, areas[i].OnScreen && web is not null);
             await RunAsync($"area: {areas[i].Name}", [.. tools.All(), .. webTools],
                 InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, webText),
-                o.MaxAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)), web: web);
+                web is null ? o.MaxAreaTokens : o.MaxScreenAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)), web: web);
             await EndScreensAsync();
             found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
         }

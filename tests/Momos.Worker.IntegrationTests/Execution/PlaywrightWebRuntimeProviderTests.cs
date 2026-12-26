@@ -30,6 +30,9 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
     private readonly INetwork _network = new NetworkBuilder().Build();
     private IContainer _site = null!;
 
+    /// <summary>Those of a Worker that runs on the same machine.</summary>
+    private string[] _others = [];
+
     public async ValueTask InitializeAsync()
     {
         _site = new ContainerBuilder("nginx:1.29-alpine")
@@ -39,6 +42,7 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
             .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"))
             .Build();
         await _site.StartAsync();
+        _others = await ContainersAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -106,14 +110,14 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
         System.Text.RegularExpressions.Regex.Unescape(
             (await session.Tools.Single(t => t.Name == tool).InvokeAsync(new AIFunctionArguments(arguments)))?.ToString() ?? string.Empty);
 
-    /// <summary>The browser containers there are, running or not. The tests that start one run one at a time.</summary>
-    private static async Task<string[]> ContainersAsync()
+    /// <summary>The browser containers of these tests, running or not. The tests that start one run one at a time.</summary>
+    private async Task<string[]> ContainersAsync()
     {
         using var docker = Process.Start(new ProcessStartInfo(
             "docker", ["ps", "--all", "--filter", "name=" + PlaywrightWebRuntimeProvider.ContainerPrefix, "--format", "{{.Names}}"])
         { RedirectStandardOutput = true })!;
         var names = await docker.StandardOutput.ReadToEndAsync();
         await docker.WaitForExitAsync();
-        return names.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return [.. names.Split('\n', StringSplitOptions.RemoveEmptyEntries).Except(_others)];
     }
 }

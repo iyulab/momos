@@ -16,7 +16,30 @@ public sealed class AppTools(
     // "--" before it: not every sh takes that.
     // That the command ended is written down: nobody may collect ended processes in the sandbox, and they then still look alive.
     private const string Start = "rm -f /tmp/momos-app.ended; setsid sh -c 'sh -c \"$1\"; echo > /tmp/momos-app.ended' sh \"$1\" > /tmp/momos-app.log 2>&1 < /dev/null & echo $! > /tmp/momos-app.pid";
-    private const string End = "p=$(cat /tmp/momos-app.pid 2>/dev/null) && [ -n \"$p\" ] && { kill -TERM -\"$p\"; sleep 2; kill -KILL -\"$p\"; } 2>/dev/null; rm -f /tmp/momos-app.pid; true";
+    private const string EndStarted = "p=$(cat /tmp/momos-app.pid 2>/dev/null) && [ -n \"$p\" ] && { kill -TERM -\"$p\"; sleep 2; kill -KILL -\"$p\"; } 2>/dev/null; rm -f /tmp/momos-app.pid; true";
+
+    // And whatever else listens in the sandbox: a server that a tester tried out by hand holds the port, or answers the
+    // screens in place of the one just started. Services run elsewhere, so all of these are testers' own.
+    private const string EndListeners =
+        """
+        for s in TERM KILL; do
+          ended=
+          for i in $(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4 == "0A" { print $10 }' | sort -u); do
+            for p in /proc/[0-9]*; do
+              ls -l "$p/fd" 2>/dev/null | grep -qF "socket:[$i]" && kill -$s "${p#/proc/}" 2>/dev/null && ended=1
+            done
+          done
+          [ -z "$ended" ] || sleep 1
+        done; true
+        """;
+    private const string Listeners =
+        """
+        for i in $(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4 == "0A" { print $10 }' | sort -u); do
+          for p in /proc/[0-9]*; do
+            ls -l "$p/fd" 2>/dev/null | grep -qF "socket:[$i]" && tr '\0' ' ' < "$p/cmdline" && echo
+          done
+        done | sort -u | cut -c 1-200
+        """;
     private const string Alive = "[ ! -e /tmp/momos-app.ended ]";
     private const string Said = "tail -c 3000 /tmp/momos-app.log";
 
@@ -24,7 +47,7 @@ public sealed class AppTools(
     private static readonly TimeSpan MaxStart = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(2);
 
-    private (string Command, Uri Address)? _started;
+    private (string Command, Uri Address, int Since)? _started;
     private string? _answer;
 
     /// <summary>The application as it was proved to start; null until then.</summary>
@@ -42,7 +65,7 @@ public sealed class AppTools(
 
     [Description("Start the project's application in the sandbox and wait until its page opens. What this started before is ended first.")]
     public async Task<string> StartApp(
-        [Description("One shell line, run from the workspace root, that starts all the application needs and goes on running as long as it is up. " +
+        [Description("One shell line, run from the workspace root, that starts all the application needs and goes on running as long as it is up. What you started by hand is ended first. " +
             "Several processes: start all but the last with &. Do not detach them, and build beforehand, not in here.")] string command,
         [Description("The page to open first, such as http://localhost:5173/.")] string address,
         CancellationToken cancellationToken = default)
@@ -55,7 +78,7 @@ public sealed class AppTools(
         await EndAsync(cancellationToken);
         if (await PageAsync(url, cancellationToken) is not null)
         {
-            return _answer = $"Rejected: something else already answers at {url}. Stop what you started there yourself, then call this again.";
+            return _answer = $"Rejected: something else already answers at {url} and could not be ended. Use another port.";
         }
 
         var (page, problem) = await StartAsync(nameof(StartApp), command.Trim(), url, cancellationToken);
@@ -64,7 +87,7 @@ public sealed class AppTools(
             return _answer = problem!;
         }
 
-        _started = (command.Trim(), url);
+        _started = (command.Trim(), url, outputs.Count);
         return $"It runs. The browser shows:\n{page}";
     }
 
@@ -85,15 +108,17 @@ public sealed class AppTools(
         }
 
         // Whoever cannot get in tries nothing: that the first page opens says little when it asks for a name.
-        if ((await outputs.FindAsync(shown ?? string.Empty, cancellationToken)).Found is not { } found || !found.Source.StartsWith("browser_", StringComparison.Ordinal))
+        if ((await outputs.FindAsync(shown ?? string.Empty, cancellationToken, started.Since)).Found is not { } found || !found.Source.StartsWith("browser_", StringComparison.Ordinal))
         {
-            return _answer = "Rejected: no browser call of yours returned that text. Open the application with the browser_* tools, sign in, and copy a line of the page you get to.";
+            return _answer = "Rejected: no browser call since StartApp returned that text. Open the application with the browser_* tools, sign in, and copy a line of the page you get to.";
         }
 
-        await EndAsync(cancellationToken);
-        if (await PageAsync(started.Address, cancellationToken) is not null)
+        // The screens were handed on once without the server behind them: a tester had started that by hand, and it still ran.
+        await ShellAsync(EndStarted, null, cancellationToken);
+        if ((await ShellAsync(Listeners, null, cancellationToken)).Output?.Trim() is { Length: > 0 } others)
         {
-            return _answer = "Rejected: the page still opens after everything StartApp started was ended, so something runs outside it. Do not detach what the command starts, stop what you started yourself, and call StartApp again.";
+            return _answer = $"Rejected: this still listens after everything StartApp started was ended:\n{others}\nYou started it yourself or the command detached it; the testers after you will not have it. "
+                + "Let the command start all that the application needs, call StartApp with it, and sign in again.";
         }
 
         var (page, problem) = await StartAsync(nameof(RecordApp), started.Command, started.Address, cancellationToken);
@@ -129,7 +154,11 @@ public sealed class AppTools(
         return App is { } app && (await StartAsync(nameof(RestartApp), app.Command, new Uri(app.Address), cancellationToken)).Page is not null;
     }
 
-    public async Task EndAsync(CancellationToken cancellationToken) => await ShellAsync(End, null, cancellationToken);
+    public async Task EndAsync(CancellationToken cancellationToken)
+    {
+        await ShellAsync(EndStarted, null, cancellationToken);
+        await ShellAsync(EndListeners, null, cancellationToken);
+    }
 
     private async Task<(string? Page, string? Problem)> StartAsync(string tool, string command, Uri address, CancellationToken cancellationToken)
     {

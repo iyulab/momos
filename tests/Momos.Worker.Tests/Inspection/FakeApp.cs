@@ -36,6 +36,14 @@ internal sealed class FakeApp
             Log.Add($"start {command.Args[^1]}");
             IsUp = Starts;
         }
+        else if (script.Contains("kill -$s", StringComparison.Ordinal))
+        {
+            IsUp = false;
+        }
+        else if (script.Contains("/cmdline", StringComparison.Ordinal))
+        {
+            return new ExecutionCommandResult(true, IsUp ? "dotnet run" : "\n", null, 1);
+        }
         else if (script.Contains("kill -TERM", StringComparison.Ordinal))
         {
             Log.Add("end");

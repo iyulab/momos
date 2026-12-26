@@ -30,6 +30,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     /// <summary>Calls so far that may have run the project: commands other than reading, writing files and building, and browser calls.</summary>
     public int Runs { get; private set; }
 
+    /// <summary>How many outputs there are, to look later at only those that came after.</summary>
+    public int Count => _entries.Count;
+
     /// <summary>Commands that only read since the last one that did anything else.</summary>
     public int ReadsInARow { get; private set; }
 
@@ -55,7 +58,7 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     }
 
     /// <summary>The call that returned <paramref name="quote"/>, or why the quote does not support a finding.</summary>
-    public async Task<(QuotedOutput? Found, string? Problem)> FindAsync(string quote, CancellationToken cancellationToken = default)
+    public async Task<(QuotedOutput? Found, string? Problem)> FindAsync(string quote, CancellationToken cancellationToken = default, int since = 0)
     {
         var parts = Parts(quote);
         if (parts.Sum(p => p.Sum(l => l.Length)) < MinQuoteLength)
@@ -64,10 +67,10 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         }
 
         var texts = parts.Select(p => string.Join(' ', p)).ToList();
-        var matches = _entries.Where(e => texts.TrueForAll(t => e.Output.Contains(t, StringComparison.Ordinal))).ToList();
+        var matches = _entries.Skip(since).Where(e => texts.TrueForAll(t => e.Output.Contains(t, StringComparison.Ordinal))).ToList();
         if (matches.Count == 0)
         {
-            return AcrossBrowserCalls(parts, texts) is { } across ? (across, null)
+            return AcrossBrowserCalls(parts, texts, since) is { } across ? (across, null)
                 : (null, "Output was not returned by any call of this run. Copy it exactly from one call's output, without your own words or changes; "
                 + "use a line with only ... where you leave something out, and between what different browser calls returned. If that output is no longer in front of you, make the call again and quote it.");
         }
@@ -100,9 +103,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
 
     /// <summary>What a user sees go wrong is often spread over calls: the page in one, the request behind it in another.
     /// Each part must then stand in a browser call of its own, and is shown under that call.</summary>
-    private QuotedOutput? AcrossBrowserCalls(List<List<string>> parts, List<string> texts)
+    private QuotedOutput? AcrossBrowserCalls(List<List<string>> parts, List<string> texts, int since)
     {
-        var sources = texts.ConvertAll(t => _entries.FindLast(e => !e.IsCommand && e.Output.Contains(t, StringComparison.Ordinal))?.Source);
+        var sources = texts.ConvertAll(t => _entries.Skip(since).LastOrDefault(e => !e.IsCommand && e.Output.Contains(t, StringComparison.Ordinal))?.Source);
         if (sources.Contains(null))
         {
             return null;

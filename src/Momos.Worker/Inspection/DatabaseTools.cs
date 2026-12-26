@@ -37,6 +37,10 @@ public sealed partial class DatabaseTools(
     /// <summary>What the pass that writes a test for it still owes; null when nothing.</summary>
     public string? OwedTest() => Prepared is { Test: null } && Without is null ? HandOver.Owed(InspectionPrompts.DatabaseTestWrapUp, outputs, _testAnswer) : null;
 
+    /// <summary>The database for the testers. One without a test says how far that got, also when the pass ran out before it said so itself.</summary>
+    public PreparedDatabase? HandedOver() => Prepared is { Test: null, WithoutTest: null } && _testAnswer is not null
+        ? Prepared with { WithoutTest = $"It ran out before it was done. The last answer to its test was: {_testAnswer}" } : Prepared;
+
     public IReadOnlyList<AIFunction> ForDatabase() => [AIFunctionFactory.Create(RecordDatabase), AIFunctionFactory.Create(GiveUpBeforeDatabase, nameof(GiveUpDatabase))];
 
     public IReadOnlyList<AIFunction> ForTest() => [AIFunctionFactory.Create(RecordDatabaseTest), AIFunctionFactory.Create(GiveUpDatabase)];
