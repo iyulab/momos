@@ -211,7 +211,8 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         if (!StoringCall.Shows(output ?? string.Empty, storedRecords ?? [], twice))
         {
             return _reporting.Refuse("Output does not show " + (twice ? "both records" : "the record") + " that StoredRecords names. That no constraint is there is no defect yet: let the project store "
-                + (twice ? "the second one" : "it") + ", read back what is stored, quote that, and name in StoredRecords what stands there.");
+                + (twice ? "the second one" : "it") + ", read back what is stored, quote that, and name in StoredRecords what stands there"
+                + (twice ? ": both ids, which a GET of its list returns, or for two rows that look the same the words of one of them, with both rows in Output." : "."));
         }
 
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
