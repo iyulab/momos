@@ -28,6 +28,12 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
         return Cap(string.Join('\n', all[(from - 1)..to].Select((l, i) => string.Create(CultureInfo.InvariantCulture, $"{from + i}: {l}"))));
     }
 
+    /// <summary>Whether a file of the checked-out commit contains <paramref name="text"/>, whatever the spaces and line breaks.</summary>
+    public async Task<bool> ContainsAsync(string file, string text, CancellationToken cancellationToken) =>
+        Spaces().Replace(text, " ").Trim() is { Length: > 0 } sought
+        && await ContentAsync("git", ["show", $"HEAD:{Relative(file)}"], cancellationToken) is { } content
+        && Spaces().Replace(content, " ").Contains(sought, StringComparison.Ordinal);
+
     /// <summary>A file as it is in the sandbox now — one a tester wrote; null when there is none.</summary>
     public async Task<string?> ReadWrittenAsync(string file, CancellationToken cancellationToken, int maxChars = MaxChars) =>
         await ContentAsync("cat", ["--", Relative(file)], cancellationToken) is { } content ? Cap(content, maxChars) : null;
@@ -80,6 +86,9 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
 
     [GeneratedRegex(@"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[\[""`]?\w+[\]""`]?\.)*[\[""`]?(?<name>\w+)|\bDbSet<(?:\w+\.)*(?<name>\w+)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Table();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
 
     [GeneratedRegex(@"(\d+)(?:\s*-\s*L?(\d+))?")]
     private static partial Regex LineRange();

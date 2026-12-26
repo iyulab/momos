@@ -579,6 +579,19 @@ public sealed class InspectorTests
         Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
     }
 
+    [Theory]
+    [InlineData("Order.cs", "class Order { Submit();", "SuspicionDropped a1 True")]
+    [InlineData("Order.cs", "if (items.Count == 0) return 400;", "SuspicionUnsettled a1 False")]
+    [InlineData("Order.cs", "Submit", "SuspicionUnsettled a1 False")]
+    [InlineData(null, "    Submit();", "SuspicionUnsettled a1 False")]
+    public async Task ASuspicionNobodyTried_IsDroppedOnlyOnWhatStandsInTheRepository(string? file, string answer, string outcome)
+    {
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")),
+            Pass(Read(), Call("DropSuspicion", new() { ["reason"] = "It is checked.", ["answeredIn"] = file, ["answer"] = answer })));
+
+        Assert.Equal([outcome], Outcomes(record));
+    }
+
     [Fact]
     public async Task ASuspicionDroppedTooEarly_CanStillBecomeAFinding()
     {

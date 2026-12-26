@@ -258,6 +258,9 @@ public static class InspectionPrompts
             .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
             .AppendLine()
             .AppendLine("1. Start from the code and the example test below. Read further only what you need to write the test.")
+            .AppendLine(suspicion.Stored
+                ? "   Whether anything refuses it was looked up before: do not search for that again."
+                : "   If you see there that a check on this way already prevents it, or that a comment or document says it is meant to be so, write no test: call DropSuspicion with that text in Answer.")
             .AppendLine("2. Write one small test or script that does what the trigger says through the project's own code, entering as close as")
             .AppendLine("   you can to where the user's input enters. Let it show the value that came out next to the value that should have.")
             .AppendLine("   If the notes below say that this part of the project cannot run here, do not go on reading: try once, then drop it with cannotBeRun.")

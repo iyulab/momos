@@ -128,9 +128,10 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 }
 
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, bool stored = false, DatabaseTest? example = null)
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null)
 {
     private const int MaxReadsInARow = 10;
+    private const int MinQuoteLength = 12;
 
     private readonly FindingReportingTools _reporting = new(findings, outputs);
     private readonly int _before = findings.Findings.Count;
@@ -217,12 +218,14 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         return "Withdrawn. Finish now.";
     }
 
-    [Description("Drop the suspicion because you ran it and the project did the right thing.")]
+    [Description("Drop the suspicion because you ran it and the project did the right thing, or because the repository itself answers it.")]
     public async Task<string> DropSuspicion(
         [Description("What you ran and what it returned, or why it cannot be run here.")] string reason,
         [Description("True only if you tried and this sandbox has no way to run it. Not when the behavior is intended or the suspicion is wrong.")] bool cannotBeRun = false,
         [Description("The line of your output, copied exactly, that shows the project carrying the action out when everything about it is right: " +
             "the first of two stored, the ordinary value accepted.")] string? wentThrough = null,
+        [Description("Only if the repository answers it, so that nothing needs to be run: the file that does, as a path from the workspace root.")] string? answeredIn = null,
+        [Description("The text in that file, copied exactly without line numbers: the check that prevents it, or the comment or document that says it is meant to be so.")] string? answer = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -239,6 +242,20 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         if (findings.Findings.Count > _before)
         {
             return "Not dropped: you reported a finding for it. If that finding is a defect, finish now. If it is none after all, call WithdrawFinding.";
+        }
+
+        // Most of what the areas suspected fell on a guard a few lines away or a comment that says it is meant to be so,
+        // after a test was written for it. A tester's opinion still settles nothing: only what can be quoted does. The rules
+        // for stored data are always tried, for what guards them was looked up before they came here.
+        if (!stored && sources is not null && !string.IsNullOrWhiteSpace(answeredIn) && !string.IsNullOrWhiteSpace(answer))
+        {
+            if (answer.Trim().Length < MinQuoteLength || !await sources.ContainsAsync(answeredIn, answer, cancellationToken))
+            {
+                return $"Rejected: '{answeredIn.Trim()}' does not contain that text, or it is too short to recognize. Copy it from the file, or write the test and run it.";
+            }
+
+            (_ended, Reason) = (SuspicionOutcome.Dropped, $"answered in {answeredIn.Trim()}: {reason.Trim()}");
+            return "Dropped. Finish now.";
         }
 
         if (cannotBeRun)
