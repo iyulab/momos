@@ -651,6 +651,20 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task WhoNamesAScreen_IsAskedOnceForThePageThatOutsidersOpen()
+    {
+        HasScreens();
+        _application = Application();
+        var survey = Pass(Screen("order list"), Screen("payments"), Area("ordering"));
+
+        await InspectAsync(null, survey, Pass(), Pass(), Pass());
+
+        var answers = survey.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString() ?? "").ToList();
+        Assert.Contains("without an account", answers[0]);
+        Assert.Equal(1, answers.Count(t => t.Contains("without an account", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task AnApplicationThatDoesNotStart_LeavesItsScreensToBeRead()
     {
         HasScreens().Starts = false;

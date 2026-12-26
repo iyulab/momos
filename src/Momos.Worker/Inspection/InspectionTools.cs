@@ -12,6 +12,7 @@ namespace Momos.Worker.Inspection;
 public sealed class SurveyTools(int maxAreas, SourceExcerpts sources, int onScreen = 0)
 {
     private readonly List<InspectionArea> _areas = [];
+    private bool _askedForOutsiders;
 
     public IReadOnlyList<InspectionArea> Areas => _areas;
 
@@ -61,7 +62,8 @@ public sealed class SurveyTools(int maxAreas, SourceExcerpts sources, int onScre
         [Description("What the user does, in a few words.")] string name,
         [Description("The files it goes through, from where the input comes in to where the result is stored and shown.")] string files,
         [Description("What the project says should happen, and where it says so.")] string expectedBehavior,
-        [Description("True when it is about what a user sees and does on the project's screens; then Files names those screens.")] bool isOnScreen = false)
+        [Description("True when it is about what a user sees and does on the project's screens; then Files names those screens.")] bool isOnScreen = false,
+        [Description("True when people open that screen without an account, by a link they were sent.")] bool withoutAccount = false)
     {
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(files))
         {
@@ -84,7 +86,20 @@ public sealed class SurveyTools(int maxAreas, SourceExcerpts sources, int onScre
         }
 
         _areas.Add(new InspectionArea(name.Trim(), files.Trim(), expectedBehavior?.Trim() ?? string.Empty, isOnScreen));
-        return _areas.Count == maxAreas ? "Recorded. That was the last area." : "Recorded.";
+        if (_areas.Count == maxAreas)
+        {
+            return "Recorded. That was the last area.";
+        }
+
+        // Said among the instructions it was passed over: surveys took the screens that the project's own staff use.
+        if (isOnScreen && !withoutAccount && !_askedForOutsiders)
+        {
+            _askedForOutsiders = true;
+            return "Recorded. Does somebody outside, such as a customer or a supplier, open a page of this project without an account, by a link? Look for such a route or address. "
+                + "If there is one, name that page next, with WithoutAccount, and what they send back through it.";
+        }
+
+        return "Recorded.";
     }
 }
 
