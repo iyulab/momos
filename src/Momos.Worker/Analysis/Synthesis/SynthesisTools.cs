@@ -407,11 +407,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         return $"Recorded as {id}.";
     }
 
-    /// <summary>Sends an otherwise acceptable proposal back for words of another language in it, once: a second
-    /// attempt is taken as it comes, since what it says matters more than a stray word.</summary>
+    /// <summary>Sends an otherwise acceptable proposal back for words of another language in it, twice: the
+    /// next attempt is taken as it comes, since what it says matters more than a stray word.</summary>
     private string? AskToRewrite(string about, string[] texts, [CallerMemberName] string tool = "")
     {
-        if (ForeignScript.In(language, texts) is not { Count: > 0 } found || !_sentBack.Add($"{tool} {about}"))
+        if (ForeignScript.In(language, texts) is not { Count: > 0 } found || !(_sentBack.Add($"{tool} {about}") || _sentBack.Add($"{tool} {about} again")))
         {
             return null;
         }

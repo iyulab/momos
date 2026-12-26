@@ -46,7 +46,7 @@ public sealed class SynthesisToolsTests
     }
 
     [Fact]
-    public async Task KoreanProseWithChineseWords_IsSentBackOnce_AndNotCountedAsARejection()
+    public async Task KoreanProseWithChineseWords_IsSentBackTwice_AndNotCountedAsARejection()
     {
         var (tools, stage) = Tools(language: "ko");
         Task<string> ProposeAsync(string statement) => tools.ProposeClaim("queue", ClaimTier.Fact, statement, ClaimConfidence.High, [QueueCode], CancellationToken.None);
@@ -57,6 +57,7 @@ public sealed class SynthesisToolsTests
         Assert.Contains("(自己在)", first);
         Assert.Equal(0, stage.StagedClaimCount);
         Assert.Empty(stage.Draft.Rejections);
+        Assert.StartsWith("Not recorded yet: ", await ProposeAsync("요청은 完成后 큐에 쌓인다."));
         Assert.StartsWith("Recorded as ", await ProposeAsync("요청은 因此 큐에 쌓인다."));
     }
 
