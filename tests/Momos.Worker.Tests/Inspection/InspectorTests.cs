@@ -645,6 +645,7 @@ public sealed class InspectorTests
             ["steps"] = "Enter it twice",
             ["output"] = "Orders of today",
             ["storedBy"] = storedBy,
+            ["storedRecords"] = new[] { "today" },
         }));
 
         var record = await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(), Pass(), check);
@@ -903,6 +904,31 @@ public sealed class InspectorTests
             ["steps"] = "Send it twice",
             ["output"] = "Expected: 400\nActual: 200",
             ["storedBy"] = storedBy,
+            ["storedRecords"] = new[] { "Actual: 200" },
+        });
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), report));
+
+        Assert.Equal(reported ? 1 : 0, record.Findings.Findings.Count);
+    }
+
+    [Theory]
+    [InlineData(false, true, "200")]
+    [InlineData(false, false)]
+    [InlineData(false, false, "order 7")]
+    [InlineData(true, false, "200")]
+    [InlineData(true, true, "400", "200")]
+    public async Task ThatNothingPreventsIt_IsNoFinding_UntilTheStoredRecordsAreShown(bool onlyOnce, bool reported, params string[] stored)
+    {
+        _storedData = Pass(Records("Order"), Rule("r1", ordinary: true, onlyOnce: onlyOnce));
+        var report = Call("ReportFinding", new()
+        {
+            ["category"] = FindingCategory.FunctionalDefect,
+            ["description"] = "The order is stored",
+            ["steps"] = "Send it",
+            ["output"] = "Expected: 400\nActual: 200",
+            ["storedBy"] = "test",
+            ["storedRecords"] = stored,
         });
 
         var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), report));

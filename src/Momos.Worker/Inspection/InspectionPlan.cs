@@ -38,7 +38,7 @@ public sealed record AppRecords(string Script, string? Command, string Notes);
 /// <param name="Code">The code at <paramref name="Location"/>; null when the project has no repository.</param>
 /// <param name="Stored">Whether it says that the project stores something it must not; then it is the project that has to store it.</param>
 /// <param name="OnScreen">Whether it is tried on the project's screens.</param>
-public sealed record Suspicion(string Title, string Location, string Trigger, string Expected, string? Code, bool Stored = false, bool OnScreen = false);
+public sealed record Suspicion(string Title, string Location, string Trigger, string Expected, string? Code, bool Stored = false, bool OnScreen = false, bool Twice = false);
 
 /// <summary>How the try of one suspicion ended.</summary>
 public enum SuspicionOutcome

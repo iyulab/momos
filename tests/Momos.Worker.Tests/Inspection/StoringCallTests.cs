@@ -14,4 +14,14 @@ public sealed class StoringCallTests
     [InlineData(" OrderNumbering.GenerateAsync ", "OrderNumbering.GenerateAsync")]
     [InlineData("shop/orders.py import", "shop/orders.py import")]
     public void TheAddress_IsWhatStandsInTheTest(string storedBy, string inTest) => Assert.Equal(inTest, StoringCall.InTest(storedBy));
+
+    [Theory]
+    [InlineData("- row: Kim  3\n- row: Kim 3", true, true, "Kim 3")]
+    [InlineData("- row: Kim 3", false, true, "Kim 3")]
+    [InlineData("{\"ids\":[\"a1\",\"b2\"]}", true, true, "a1", "b2")]
+    [InlineData("{\"ids\":[\"a1\",\"b2\"]}", false, true, "a1", "c3")]
+    [InlineData("{\"ids\":[\"a1\"]}", false, true, "a1", " a1 ")]
+    [InlineData("quantity -5", true, false, "-5")]
+    public void ASecondRecord_IsShownByBoth_OrByTheSameWordsTwice(string output, bool shown, bool twice, params string[] records) =>
+        Assert.Equal(shown, StoringCall.Shows(output, records, twice));
 }

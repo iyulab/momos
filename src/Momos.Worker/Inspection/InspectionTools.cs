@@ -154,7 +154,8 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 }
 
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null)
+/// <param name="twice">Whether the defect would be that a second one is stored.</param>
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false)
 {
     private const int MaxReadsInARow = 10;
     private const int MinQuoteLength = 12;
@@ -196,6 +197,8 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
         [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test, in the script you ran in the page, " +
             "or in what browser_network_requests returned. Empty if your test wrote to the database itself, through SQL or through the project's data context.")] string? storedBy = null,
+        [Description("The records in Output that are stored now and must not be, each as Output tells it: its id or number, or on a screen the words of its row. " +
+            "If a second one is the defect, both; if nothing tells the two apart, the words that stand in Output twice.")] string[]? storedRecords = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(storedBy) || StoringCall.WritesItself(storedBy))
@@ -204,8 +207,15 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
                 + "function that handles it, twice if it is about a second one, and quote what is stored then. If no way into the project stores it, call DropSuspicion.");
         }
 
+        // A list of the table's indexes was quoted for "two can be stored", with a request as StoredBy that stored one.
+        if (!StoringCall.Shows(output ?? string.Empty, storedRecords ?? [], twice))
+        {
+            return _reporting.Refuse("Output does not show " + (twice ? "both records" : "the record") + " that StoredRecords names. That no constraint is there is no defect yet: let the project store "
+                + (twice ? "the second one" : "it") + ", read back what is stored, quote that, and name in StoredRecords what stands there.");
+        }
+
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
-            ? await _reporting.ReportFinding(category, description, steps, output, cancellationToken)
+            ? await _reporting.ReportFinding(category, description, steps, output!, cancellationToken)
             : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it and copy the address.");
     }
 

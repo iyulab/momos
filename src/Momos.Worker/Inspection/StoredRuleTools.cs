@@ -222,7 +222,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         var named = _records.FindIndex(r => IsSame(record, r));
         _unenforced.Add((ordinary, onlyOnce, rank, named < 0 ? int.MaxValue : named, new Suspicion(
             $"{record}: nothing enforces that {rule}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
-            $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code, Stored: true)));
+            $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code, Stored: true, Twice: onlyOnce)));
     }
 
     [Description("Write down one other rule that must always hold for something this project stores, and the place that enforces it.")]
