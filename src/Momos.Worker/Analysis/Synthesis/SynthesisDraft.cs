@@ -95,6 +95,25 @@ public sealed class SynthesisDraft
         _ => false,
     };
 
+    /// <summary>The id of an element of this kind that says the same (ignoring case and spacing).</summary>
+    public string? FindElementByText(OutlineBlockKind kind, string text) => FindElementByText(kind, text, Flows, Invariants, Patterns, Decisions, Intents);
+
+    internal static string? FindElementByText(
+        OutlineBlockKind kind, string text, List<FlowPayload> flows, List<InvariantPayload> invariants, List<PatternPayload> patterns, List<DecisionPayload> decisions, List<IntentPayload> intents)
+    {
+        IEnumerable<(string Id, string Text)> all = kind switch
+        {
+            OutlineBlockKind.Flow => flows.Select(f => (f.Id, f.Name)),
+            OutlineBlockKind.Invariant => invariants.Select(i => (i.Id, i.Statement)),
+            OutlineBlockKind.Pattern => patterns.Select(p => (p.Id, p.Name)),
+            OutlineBlockKind.Decision => decisions.Select(d => (d.Id, d.Summary)),
+            OutlineBlockKind.Intent => intents.Select(i => (i.Id, i.Statement)),
+            _ => [],
+        };
+        var wanted = Normalize(text);
+        return all.Where(e => Normalize(e.Text) == wanted).Select(e => e.Id).FirstOrDefault();
+    }
+
     public void Reject(string reason) => _rejections[reason] = _rejections.GetValueOrDefault(reason) + 1;
 
     public DraftStage Stage(DraftSection? section) => new(this, section);
@@ -142,6 +161,8 @@ public sealed class DraftStage(SynthesisDraft draft, DraftSection? section)
 
     public int SectionCount => Draft.Sections.Count + _sections.Count;
 
+    public int IntentCount => Draft.Intents.Count + _intents.Count;
+
     /// <summary>The chapters planned so far that follow this guide chapter.</summary>
     public IEnumerable<DraftSection> SectionsFor(string guide) => Draft.Sections.Concat(_sections).Where(s => s.Guide == guide);
 
@@ -162,6 +183,9 @@ public sealed class DraftStage(SynthesisDraft draft, DraftSection? section)
         OutlineBlockKind.Intent => _intents.Any(i => i.Id == reference),
         _ => false,
     };
+
+    public string? FindElementByText(OutlineBlockKind kind, string text) =>
+        Draft.FindElementByText(kind, text) ?? SynthesisDraft.FindElementByText(kind, text, _flows, _invariants, _patterns, _decisions, _intents);
 
     public void AddClaim(ClaimPayload claim)
     {

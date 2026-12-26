@@ -83,7 +83,7 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
                 $"The chapter plan is full ({maxChapters} of {maxChapters}); merge this into one of them, propose no more chapters and finish the overview.");
         }
 
-        if (AskToRewrite(guide ?? "", [title, purpose]) is { } rewrite)
+        if (AskToRewrite(string.IsNullOrWhiteSpace(guide) ? title : guide, [title, purpose]) is { } rewrite)
         {
             return rewrite;
         }
@@ -195,7 +195,7 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             : $"Recorded as {key}. Confidence lowered to {capped.Confidence}: it cites a less certain claim, or states a count that CountMatches did not return for a file it cites.";
     }
 
-    [Description("Record a goal or constraint the project states for itself. source is Document when the repository says it, Inferred when you conclude it. " +
+    [Description("Record a goal or limit of the project as a whole, one that is not in the model yet. A rule that one part keeps is an invariant, and how something was built is a decision; neither is an intent. source is Document when the repository says it, Inferred when you conclude it. " +
         "claimKeys must name at least one claim already recorded — propose the claim that shows the goal first, then cite its key here.")]
     public string ProposeIntent(string topic, string statement, IntentSource source, string[] claimKeys)
     {
@@ -204,8 +204,15 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return Reject(RejectionReason.Unsupported, "Developer intents come from the developer, not from an analysis; use Document or Inferred.");
         }
 
-        return AddElement(ModelIds.IntentPrefix, topic, statement, claimKeys, OutlineBlockKind.Intent,
+        var full = $"The model has its {DraftRules.MaxIntents} intents. Propose no more of them{(stage.Section is null ? " and no claims for them; finish the overview" : "")}.";
+        if (stage.IntentCount >= DraftRules.MaxIntents)
+        {
+            return Reject(RejectionReason.IntentLimit, full);
+        }
+
+        var answer = AddElement(ModelIds.IntentPrefix, topic, statement, claimKeys, OutlineBlockKind.Intent,
             id => stage.AddIntent(new IntentPayload(id, statement.Trim(), source, claimKeys)));
+        return stage.IntentCount >= DraftRules.MaxIntents ? $"{answer} {full}" : answer;
     }
 
     [Description("Say what an existing component is responsible for, backed by claims. componentId is one of the component ids you were given.")]
@@ -355,6 +362,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return Reject(RejectionReason.DuplicateTopic, $"Topic '{topic}' is already used by {id}.", tool);
         }
 
+        if (stage.FindElementByText(kind, text) is { } same)
+        {
+            return Reject(RejectionReason.DuplicateTopic, $"{same} already says exactly this; refer to it instead of stating it again.", tool);
+        }
+
         if (DraftRules.CheckClaimRefs(claimKeys, stage.FindClaim) is { Accepted: false } refs)
         {
             return Reject(refs, tool);
@@ -411,12 +423,19 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
     /// next attempt is taken as it comes, since what it says matters more than a stray word.</summary>
     private string? AskToRewrite(string about, string[] texts, [CallerMemberName] string tool = "")
     {
-        if (ForeignScript.In(language, texts) is not { Count: > 0 } found || !(_sentBack.Add($"{tool} {about}") || _sentBack.Add($"{tool} {about} again")))
+        var found = ForeignScript.In(language, texts);
+        var english = ForeignScript.IsEnglish(language, texts);
+        if ((found.Count == 0 && !english) || !(_sentBack.Add($"{tool} {about}") || _sentBack.Add($"{tool} {about} again")))
         {
             return null;
         }
 
         logger?.LogInformation("{Tool} proposal sent back for words that are not Korean", tool);
+        if (english)
+        {
+            return "Not recorded yet: the text is in English, and this manual is written in Korean. Send the same proposal again in Korean, and write every one after it in Korean too. Code identifiers, paths and quoted text stay as they are.";
+        }
+
         return $"Not recorded yet: the text has words that are not Korean ({string.Join(", ", found)}). Send the same proposal again with those words in Korean. A name quoted from the repository belongs in quotation marks.";
     }
 

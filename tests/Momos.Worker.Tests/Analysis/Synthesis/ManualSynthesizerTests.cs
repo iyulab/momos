@@ -79,7 +79,7 @@ public sealed class ManualSynthesizerTests
     [Fact]
     public async Task TheLanguage_ReachesEveryPassesSystemPrompt()
     {
-        var overview = Pass(Call("ProposeChapter", Chapter("System map", "system-map")), Done());
+        var overview = Pass(Call("ProposeChapter", Chapter("시스템 구조", "system-map")), Done());
         var chapter = Pass(Done());
         var synthesizer = Build(null, overview, chapter);
 

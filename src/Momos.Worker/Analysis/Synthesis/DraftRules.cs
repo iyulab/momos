@@ -13,6 +13,7 @@ public static class RejectionReason
     public const string DuplicateTopic = "a topic already used";
     public const string InvalidElement = "an element that breaks a model rule";
     public const string ChapterLimit = "more chapters than allowed";
+    public const string IntentLimit = "more intents than allowed";
     public const string Unsupported = "a request the analysis does not accept";
     public const string SecretLike = "text that looks like a credential";
 }
@@ -44,6 +45,9 @@ public static class DraftRules
     public const string MapEverything = "*";
     public const int MaxTitleLength = 80;
     public const int MaxPurposeLength = 200;
+
+    /// <summary>How many intents a model holds. Without a limit an agent takes every rule in the documents for one.</summary>
+    public const int MaxIntents = 8;
 
     public static Verdict CheckClaim(ClaimPayload claim, Func<string, ClaimPayload?> resolve)
     {

@@ -72,6 +72,50 @@ public sealed class SynthesisToolsTests
     }
 
     [Fact]
+    public async Task EnglishInAKoreanManual_IsSentBack()
+    {
+        var (tools, stage) = Tools(language: "ko");
+
+        Assert.Contains("written in Korean", await tools.ProposeClaim("queue", ClaimTier.Fact, "Requests queue in `Queue`.", ClaimConfidence.High, [QueueCode], CancellationToken.None));
+        Assert.Contains("written in Korean", tools.ProposeChapter("System Architecture", "구성 요소를 설명한다."));
+        Assert.Contains("written in Korean", tools.ProposeChapter("Core Workflows", "흐름을 설명한다."));
+        Assert.Contains("written in Korean", tools.ProposeIntent("goal", "Ship safely.", IntentSource.Document, ["clm.fact"]));
+
+        Assert.StartsWith("Recorded as ", await tools.ProposeClaim("queue", ClaimTier.Fact, "요청은 Queue에 쌓인다.", ClaimConfidence.High, [QueueCode], CancellationToken.None));
+        Assert.StartsWith("Recorded as ", tools.ProposePattern("types", "Momos.Host / WebApplicationFactory", [], ["clm.fact"]));
+        Assert.Empty(stage.Draft.Rejections);
+    }
+
+    [Fact]
+    public void TheIntentsOfAModel_AreLimited_AcrossItsPasses()
+    {
+        var (tools, stage) = Tools();
+        for (var i = 1; i < DraftRules.MaxIntents; i++)
+        {
+            Assert.DoesNotContain("no more", tools.ProposeIntent($"goal {i}", $"Goal {i}.", IntentSource.Document, ["clm.fact"]), StringComparison.Ordinal);
+        }
+
+        stage.Commit();
+        var (chapter, _) = Tools(new DraftSection("sec.a", "a.md", "A", "a", null), stage.Draft);
+
+        Assert.Contains("Propose no more", chapter.ProposeIntent("last", "The last goal.", IntentSource.Document, ["clm.fact"]));
+        Assert.StartsWith("Rejected: ", chapter.ProposeIntent("extra", "One goal too many.", IntentSource.Document, ["clm.fact"]));
+        Assert.Equal(1, stage.Draft.Rejections[RejectionReason.IntentLimit]);
+    }
+
+    [Fact]
+    public void AnElementThatSaysWhatAnotherSays_IsRejected()
+    {
+        var (tools, stage) = Tools();
+        Assert.StartsWith("Recorded as ", tools.ProposeIntent("goal", "Ship safely.", IntentSource.Document, ["clm.fact"]));
+
+        Assert.Contains("already says exactly this", tools.ProposeIntent("safety", "Ship  safely.", IntentSource.Document, ["clm.fact"]));
+        stage.Commit();
+        Assert.Contains("already says exactly this", Tools(draft: stage.Draft).Tools.ProposeIntent("safety", "Ship safely.", IntentSource.Document, ["clm.fact"]));
+        Assert.StartsWith("Recorded as ", tools.ProposeInvariant("safety", "Ship safely.", "contract", [], ["clm.fact"]));
+    }
+
+    [Fact]
     public async Task ACountNobodyCounted_IsSentBackOnce_AndThenHeldLessCertain()
     {
         var (tools, stage) = Tools();
