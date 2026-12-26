@@ -100,6 +100,10 @@ public sealed class Inspector(
                 neededToFinish: tool => tool.StartsWith("browser_", StringComparison.Ordinal));
             await app.EndAsync(cancellationToken);
             logger.LogInformation("Application for the testers: {Address}; {Reason}", app.App?.Address ?? "none", app.Without ?? "not given up");
+            foreach (var why in app.Refusals)
+            {
+                logger.LogInformation("Application refused because: {Why}", why);
+            }
         }
 
         var baseline = hasSources ? await WorkspaceBaseline.TakeAsync(runtime, session, cancellationToken) : null;

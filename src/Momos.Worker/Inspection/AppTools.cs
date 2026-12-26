@@ -49,9 +49,13 @@ public sealed class AppTools(
 
     private (string Command, Uri Address, int Since)? _started;
     private string? _answer;
+    private readonly List<string> _refusals = [];
 
     /// <summary>The application as it was proved to start; null until then.</summary>
     public RunningApp? App { get; private set; }
+
+    /// <summary>Why it was not taken, each time: the first line only, for what follows is the project's own output.</summary>
+    public IReadOnlyList<string> Refusals => _refusals;
 
     /// <summary>Why there is none, in the tester's own words.</summary>
     public string? Without { get; private set; }
@@ -110,25 +114,34 @@ public sealed class AppTools(
         // Whoever cannot get in tries nothing: that the first page opens says little when it asks for a name.
         if ((await outputs.FindAsync(shown ?? string.Empty, cancellationToken, started.Since)).Found is not { } found || !found.Source.StartsWith("browser_", StringComparison.Ordinal))
         {
-            return _answer = "Rejected: no browser call since StartApp returned that text. Open the application with the browser_* tools, sign in, and copy a line of the page you get to.";
+            return Refuse("Rejected: no browser call since StartApp returned that text. Open the application with the browser_* tools, sign in, and copy a line of the page you get to.");
         }
 
         // The screens were handed on once without the server behind them: a tester had started that by hand, and it still ran.
         await ShellAsync(EndStarted, null, cancellationToken);
         if ((await ShellAsync(Listeners, null, cancellationToken)).Output?.Trim() is { Length: > 0 } others)
         {
-            return _answer = $"Rejected: this still listens after everything StartApp started was ended:\n{others}\nYou started it yourself or the command detached it; the testers after you will not have it. "
-                + "Let the command start all that the application needs, call StartApp with it, and sign in again.";
+            return Refuse($"Rejected: this still listens after everything StartApp started was ended:\n{others}\nYou started it yourself or the command detached it; the testers after you will not have it. "
+                + "Let the command start all that the application needs, call StartApp with it, and sign in again.");
         }
 
         var (page, problem) = await StartAsync(nameof(RecordApp), started.Command, started.Address, cancellationToken);
         if (page is null)
         {
-            return _answer = $"Rejected: it did not start a second time.\n{problem}";
+            return Refuse($"Rejected: it did not start a second time.\n{problem}");
         }
 
+        // Taken at the first sight of its inside: testers who first wanted it full of records ran out of tokens and left nothing.
+        var again = App is not null;
         App = new RunningApp(started.Command, started.Address.ToString(), notes.Trim());
-        return "It starts again. Recorded. Finish now.";
+        return again ? "It starts again. Recorded. Finish now."
+            : "It starts again. Recorded: the testers after you have it. If the screens named to you are empty, you may let the command put a few records in and record it once more; otherwise finish now.";
+    }
+
+    private string Refuse(string why)
+    {
+        _refusals.Add(why.Split('\n')[0]);
+        return _answer = why;
     }
 
     [Description("Stop here: the project has no screens that open in a browser, or you cannot get them to run in this sandbox.")]

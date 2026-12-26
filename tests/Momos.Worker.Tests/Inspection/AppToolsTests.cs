@@ -40,6 +40,23 @@ public sealed class AppToolsTests
     }
 
     [Fact]
+    public async Task WhatWasTaken_Stays_WhenALaterTryFails()
+    {
+        var tools = await ToolsAsync();
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        _outputs.AddBrowserCall("browser_snapshot", "", "- heading \"Orders of today\"");
+        Assert.Contains("the testers after you have it", await tools.RecordApp("admin", "Orders of today", Token));
+
+        _app.Starts = false;
+        await tools.StartApp("npm run dev-with-records", FakeApp.Address, Token);
+        await tools.RecordApp("admin, with records", "Orders of next year", Token);
+
+        Assert.Equal(new RunningApp(Run, FakeApp.Address, "admin"), tools.App);
+        Assert.Null(tools.Owed());
+        Assert.StartsWith("Rejected: no browser call", Assert.Single(tools.Refusals), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task WhatACommandPrinted_ComesBack_WhenNothingOpens()
     {
         _app.Starts = false;
