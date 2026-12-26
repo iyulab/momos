@@ -155,9 +155,11 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
 /// <param name="twice">Whether the defect would be that a second one is stored.</param>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false)
+/// <param name="record">What would be stored, as the code names it.</param>
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null)
 {
     private const int MaxReadsInARow = 10;
+    private const int MaxOwnWritesRefused = 2;
     private const int MinQuoteLength = 12;
 
     private readonly FindingReportingTools _reporting = new(findings, outputs);
@@ -166,6 +168,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
     private bool _askedWhetherItWentThrough;
     private bool _pointedToTheExample;
+    private int _ownWritesRefused;
 
     public SuspicionOutcome Outcome =>
         findings.Findings.Count > _before ? SuspicionOutcome.Confirmed : _ended;
@@ -221,10 +224,27 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     }
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
-    public string? RefuseCommand(CommandKind kind) =>
-        kind == CommandKind.Reads && outputs.ReadsInARow >= MaxReadsInARow
-            ? $"Not run: {MaxReadsInARow} commands in a row only read files. Write the test with what you know and run it; its errors will tell you what is missing."
-            : null;
+    public string? RefuseCommand(CommandKind kind, string line = "")
+    {
+        if (kind == CommandKind.Reads)
+        {
+            return outputs.ReadsInARow >= MaxReadsInARow
+                ? $"Not run: {MaxReadsInARow} commands in a row only read files. Write the test with what you know and run it; its errors will tell you what is missing."
+                : null;
+        }
+
+        // Told only when it reported, a tester had spent all it had on a test that could prove nothing. Not for ever: the
+        // project's own function may be behind a name that is not seen here.
+        if (record is null || _ownWritesRefused >= MaxOwnWritesRefused || !StoringCall.OnlyWritesItself(line, record))
+        {
+            return null;
+        }
+
+        _ownWritesRefused++;
+        return $"Not run: this writes {record} into the database itself. That it goes in shows only that no constraint is there, and no finding is taken for that. "
+            + "Find the request that the project's client sends to store it, or the function that handles it, and let your test use that"
+            + (twice ? " for both of them" : string.Empty) + "; only what has to be there beforehand may be written directly.";
+    }
 
     [Description("The suspicion is a real defect, and this inspection has already reported it.")]
     public string SameAsFinding(

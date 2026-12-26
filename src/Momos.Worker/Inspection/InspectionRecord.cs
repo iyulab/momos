@@ -12,6 +12,6 @@ public sealed class InspectionRecord(IExecutionRuntimeProvider runtime, Executio
 
     public RunOutputLedger Outputs { get; } = new(runtime, session);
 
-    /// <summary>Set by the pass that is running: answers a command instead of running it, or lets it run with null.</summary>
-    public Func<CommandKind, string?>? RefuseCommand { get; set; }
+    /// <summary>Set by the pass that is running: answers a command, given with its kind and its arguments, instead of running it, or lets it run with null.</summary>
+    public Func<CommandKind, string, string?>? RefuseCommand { get; set; }
 }

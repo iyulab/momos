@@ -347,7 +347,7 @@ public sealed partial class AppTools(
         text.Length <= MaxPrinted ? text : $"{text[..(MaxPrinted / 2)]}\n...\n{text[^(MaxPrinted / 2)..]}";
 
     /// <summary>Holds a tester who reads the whole project first to what counts: what is missing is said by trying.</summary>
-    public string? RefuseCommand(CommandKind kind) =>
+    public string? RefuseCommand(CommandKind kind, string line = "") =>
         kind != CommandKind.Reads || outputs.ReadsInARow < MaxReadsInARow ? null
         : App is null ? $"Not run: {MaxReadsInARow} commands in a row only read files. Install, build, or call StartApp with what you know now; its answer tells you what is missing."
         : $"Not run: {MaxReadsInARow} commands in a row only read files. Send the application a request with what you know now; its answer tells you what is missing.";

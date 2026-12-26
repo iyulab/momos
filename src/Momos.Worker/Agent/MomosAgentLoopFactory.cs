@@ -80,7 +80,7 @@ public sealed class MomosAgentLoopFactory(
         {
             AIFunctionFactory.Create(
                 new CodeExecutionTools(executionRuntimeProvider, session, record.ToolCalls, loggerFactory.CreateLogger<CodeExecutionTools>(), context.MaxCommandOutputChars, record.Outputs,
-                    kind => record.RefuseCommand?.Invoke(kind)).RunCommand),
+                    (kind, line) => record.RefuseCommand?.Invoke(kind, line)).RunCommand),
             AIFunctionFactory.Create(
                 new KnowledgeQueryTools(hostApiClient, projectId, record.ToolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge),
         };

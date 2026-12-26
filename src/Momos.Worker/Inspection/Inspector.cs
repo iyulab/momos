@@ -162,7 +162,7 @@ public sealed class Inspector(
         var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion).ToList();
         for (var i = 0; i < suspicions.Count; i++)
         {
-            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice);
+            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record);
             record.RefuseCommand = tools.RefuseCommand;
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;

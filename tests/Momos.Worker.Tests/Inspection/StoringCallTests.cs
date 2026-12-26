@@ -16,6 +16,21 @@ public sealed class StoringCallTests
     public void TheAddress_IsWhatStandsInTheTest(string storedBy, string inTest) => Assert.Equal(inTest, StoringCall.InTest(storedBy));
 
     [Theory]
+    [InlineData("INSERT INTO [dbo].[Order] ([Id]) VALUES (1)", true)]
+    [InlineData("insert into Order(Id) values (1)", true)]
+    [InlineData("INSERT INTO [OrderItem] ([Id]) VALUES (1)", false)]
+    [InlineData("db.Orders.Add(order);", true)]
+    [InlineData("db.AddAsync(new Order { No = 1 });", true)]
+    [InlineData("db.Add(new OrderItem());", false)]
+    [InlineData("INSERT INTO Order VALUES (1); await client.PostAsync(\"/orders\", body);", false)]
+    [InlineData("dotnet test --filter OrderTwice", false)]
+    public void ATestThatStoresTheRecordOnlyByItself_IsTold(string script, bool only)
+    {
+        Assert.Equal(only, StoringCall.OnlyWritesItself(script, "Order"));
+        Assert.Equal(only, StoringCall.OnlyWritesItself(script, "dbo.Order"));
+    }
+
+    [Theory]
     [InlineData("- row: Kim  3\n- row: Kim 3", true, true, "Kim 3")]
     [InlineData("- row: Kim 3", false, true, "Kim 3")]
     [InlineData("- row [ref=e1]:\n- gridcell \"Kim\" [ref=e2]\n- gridcell \"3\" [ref=e3]\n- row [ref=e4]:\n- gridcell \"Kim\" [ref=e5]\n- gridcell \"3\" [ref=e6]", true, true, "Kim | 3")]

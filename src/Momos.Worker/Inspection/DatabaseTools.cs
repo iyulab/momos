@@ -46,7 +46,7 @@ public sealed partial class DatabaseTools(
     public IReadOnlyList<AIFunction> ForTest() => [AIFunctionFactory.Create(RecordDatabaseTest), AIFunctionFactory.Create(GiveUpDatabase)];
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
-    public string? RefuseCommand(CommandKind kind) =>
+    public string? RefuseCommand(CommandKind kind, string line = "") =>
         kind == CommandKind.Reads && outputs.ReadsInARow >= MaxReadsInARow
             ? $"Not run: {MaxReadsInARow} commands in a row only read files. Write the {(Prepared is null ? "program that creates the database" : "test")} with what you know and run it; its errors will tell you what is missing."
             : null;
