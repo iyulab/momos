@@ -63,6 +63,7 @@ public sealed class Inspector(
 
         // On its own, not as part of the survey: a survey with this among its tasks left it for last and gave it up.
         PreparedDatabase? database = null;
+        string? withoutDatabase = null;
         IReadOnlyList<string> loaders = [];
         if (services is not null)
         {
@@ -72,6 +73,7 @@ public sealed class Inspector(
             await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup(), loaders),
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
                 missing: tools.OwedDatabase);
+            await tools.TakeWhatAppliedAsync(cancellationToken);
             database = tools.Prepared;
             if (database is not null)
             {
@@ -82,6 +84,7 @@ public sealed class Inspector(
 
             record.RefuseCommand = null;
             database = tools.HandedOver();
+            withoutDatabase = tools.LeftWithoutDatabase;
             logger.LogInformation(
                 "Database for the testers: {Database}, test {Test}; {Reason}", database is null ? "none" : "ready", database?.Test?.Path ?? "none", tools.Without ?? "not given up");
         }
@@ -221,7 +224,9 @@ public sealed class Inspector(
 
         SandboxSetup? Setup()
         {
-            var setup = database is null ? survey.Setup : new SandboxSetup(survey.Setup?.Notes ?? string.Empty, survey.Setup?.Example, database, [.. loaders.Select(SchemaLoader.QueryBeside)]);
+            var setup = database is null && withoutDatabase is { } why
+                ? new SandboxSetup($"{survey.Setup?.Notes}\n\n{InspectionPrompts.WithoutDatabase(why, loaders)}".TrimStart(), survey.Setup?.Example)
+                : database is null ? survey.Setup : new SandboxSetup(survey.Setup?.Notes ?? string.Empty, survey.Setup?.Example, database, [.. loaders.Select(SchemaLoader.QueryBeside)]);
             return services is null ? setup : services.Describe(setup);
         }
 

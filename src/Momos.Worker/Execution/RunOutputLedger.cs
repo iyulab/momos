@@ -46,6 +46,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         _entries.Add(new Entry(Clip(line), Normalize(Keep($"{error}\n{output}")), IsCommand: true, kind <= CommandKind.Writes));
     }
 
+    /// <summary>The commands so far with what each returned, the latest first.</summary>
+    public IEnumerable<(string Line, string Output)> Commands => _entries.Where(e => e.IsCommand).Reverse().Select(e => (e.Source, e.Output));
+
     /// <summary>Whether the agent's own commands and browser scripts contain <paramref name="text"/>, such as a call in the test it wrote.</summary>
     public bool Typed(string text) => Unescaped(Normalize(text)) is { Length: > 0 } sought && _typed.Exists(t => Unescaped(t).Contains(sought, StringComparison.Ordinal));
 

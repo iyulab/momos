@@ -61,6 +61,13 @@ public static partial class SchemaLoader
     /// <summary>The command that runs one piece of SQL, next to the one at <paramref name="loader"/>. The database's own client is not in the sandbox, and testers wrote one each time.</summary>
     internal static string QueryBeside(string loader) => loader.Replace("/apply-", "/query-", StringComparison.Ordinal);
 
+    /// <summary>Whether <paramref name="output"/> is that of a run that got everything in it was given.</summary>
+    internal static bool AppliedAll(string output) => Applied().Matches(output) is { Count: > 0 } runs && runs[^1] is var last && last.Groups["done"].Value == last.Groups["all"].Value;
+
+    /// <summary>The call of the program that applies SQL files in <paramref name="line"/>, without what stands around it.</summary>
+    internal static (string Command, string Connection)? CallIn(string line) =>
+        Call().Match(line) is { Success: true } call ? (call.Value, call.Groups["connection"].Value) : null;
+
     /// <summary>The first driver of each engine that is referenced with a plain version.</summary>
     internal static IEnumerable<(string Engine, string Package, string Version)> DriversIn(string references)
     {
@@ -291,6 +298,13 @@ public static partial class SchemaLoader
         }
 
         """;
+
+    [GeneratedRegex(@"(?<done>\d+) of (?<all>\d+) batches from \d+ files were applied", RegexOptions.CultureInvariant)]
+    private static partial Regex Applied();
+
+    // Up to where the shell would do something else with it: a pipe, a redirection, the next command.
+    [GeneratedRegex(@"/tmp/momos/apply-\w+\s+(?<quote>['""])(?<connection>[^'""]+)\k<quote>(?:\s+(?!\d?>)[^\s;&|<>()]+)+", RegexOptions.CultureInvariant)]
+    private static partial Regex Call();
 
     [GeneratedRegex(@"Include\s*=\s*""(?<id>[^""]+)""[^>]*?\bVersion\s*=\s*""(?<version>\d[\w.+-]*)""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PackageItem();

@@ -17,6 +17,7 @@ public sealed partial class DatabaseTools(
 {
     private const int MaxOutput = 3_000;
     private const int MaxReadsInARow = 12;
+    private const int MaxTakenUp = 4;
 
     // Starting the project and signing in is what makes the test long, and what the testers after this one copy.
     private const int MaxTest = 16_000;
@@ -36,6 +37,9 @@ public sealed partial class DatabaseTools(
 
     /// <summary>What the pass that writes a test for it still owes; null when nothing.</summary>
     public string? OwedTest() => Prepared is { Test: null } && Without is null ? HandOver.Owed(InspectionPrompts.DatabaseTestWrapUp, outputs, _testAnswer) : null;
+
+    /// <summary>What the testers after it should know when there is no database; null when there is one, or nothing was tried.</summary>
+    public string? LeftWithoutDatabase => Prepared is null ? Without ?? _databaseAnswer : null;
 
     /// <summary>The database for the testers. One without a test says how far that got, also when the pass ran out before it said so itself.</summary>
     public PreparedDatabase? HandedOver() => Prepared is { Test: null, WithoutTest: null } && _testAnswer is not null
@@ -148,6 +152,30 @@ public sealed partial class DatabaseTools(
         Prepared = Prepared with { Test = new DatabaseTest(test.Trim(), content, command.Trim(), notes?.Trim()) };
         // A test runner told to run a test it does not find often calls that a success.
         return $"It ran. Recorded. If this output does not show what your test printed, the test did not run: correct it and call this again. Otherwise finish now.\n{output}";
+    }
+
+    /// <summary>
+    /// Takes a command that applied the whole of what it was given, when the pass ends without handing one over. A tester
+    /// whose first try built the schema went on to old migrations that it already held, spent everything on them and gave up.
+    /// </summary>
+    public async Task TakeWhatAppliedAsync(CancellationToken cancellationToken)
+    {
+        if (Prepared is not null || services.Hosts.Count == 0)
+        {
+            return;
+        }
+
+        var applied = outputs.Commands.Where(c => SchemaLoader.AppliedAll(c.Output)).Select(c => SchemaLoader.CallIn(c.Line))
+            .OfType<(string Command, string Connection)>().Distinct().Take(MaxTakenUp).ToList();
+        foreach (var (command, connection) in applied)
+        {
+            await TakeDatabaseAsync(command, connection, cancellationToken);
+            if (Prepared is not null)
+            {
+                Without = null;
+                return;
+            }
+        }
     }
 
     [Description("Stop here: the project keeps no data in one of the services, or you could not get further.")]

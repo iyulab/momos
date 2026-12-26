@@ -181,6 +181,26 @@ public sealed class DatabaseToolsTests
         Assert.Equal([Reset, Reset], _ran);
     }
 
+    [Theory]
+    [InlineData("cd . && /tmp/momos/apply-postgres 'Host=postgres;Database=shop' db/tables db/views 2>&1 | tail -5", true)]
+    [InlineData("/tmp/momos/apply-postgres \"Host=postgres;Database=shop\" db/tables db/views", true)]
+    [InlineData("/tmp/momos/apply-postgres 'Host=postgres;Database=shop' db/tables db/views", false)]
+    public async Task WhatAppliedInFull_IsTaken_WhenTheTesterGivesUpAfterwards(string line, bool all)
+    {
+        var tools = await ToolsAsync();
+        _outputs.AddCommand("sh", ["-c", line], $"BASE TABLE: 9\n{(all ? 12 : 11)} of 12 batches from 12 files were applied to shop.", null);
+        _outputs.AddCommand("sh", ["-c", "/tmp/momos/apply-postgres 'Host=postgres;Database=shop' db old"], "12 of 14 batches from 13 files were applied to shop.", null);
+        tools.GiveUpBeforeDatabase("The old migrations are refused.");
+
+        await tools.TakeWhatAppliedAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(all ? "Host=postgres;Database=shop" : null, tools.Prepared?.Connection);
+        Assert.Equal(all ? null : "The old migrations are refused.", tools.Without);
+        Assert.Equal(all ? null : "The old migrations are refused.", tools.LeftWithoutDatabase);
+        Assert.All(_ran, r => Assert.Matches("^/tmp/momos/apply-postgres ['\"]Host=postgres;Database=shop['\"] db/tables db/views$", r));
+        Assert.Equal(all ? 2 : 0, _ran.Count);
+    }
+
     [Fact]
     public async Task ATesterWhoOnlyReads_IsStoppedReading()
     {

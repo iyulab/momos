@@ -509,6 +509,30 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task WhyThereIsNoDatabase_IsHandedOn()
+    {
+        _services = new Database();
+        _database = Pass(
+            Call("StartService", new() { ["service"] = "postgres" }), Call("GiveUpDatabase", new() { ["reason"] = "The view files are refused." }));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, Pass(Area("ordering")), Pass(Suspect("empty order")), check);
+
+        Assert.Contains("The view files are refused.", Prompt(check));
+    }
+
+    [Fact]
+    public async Task ATestThatStoresTheRecordByItself_IsNotRun_ButNotForEver()
+    {
+        _storedData = Pass(Records("Order"), Rule("r1", ordinary: true));
+        static ChatResponse Write() => Call("RunCommand", new() { ["command"] = "sh", ["args"] = new[] { "-c", "db-client 'INSERT INTO Order VALUES (1)'" } });
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Write(), Write(), Write(), Drop()));
+
+        Assert.Single(record.ToolCalls.Calls, c => c.Summary.Contains("INSERT INTO", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task HowFarTheTestForTheDatabaseGot_IsHandedOn_WhenThereIsNone()
     {
         _services = new Database();
