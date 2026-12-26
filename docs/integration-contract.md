@@ -204,6 +204,7 @@ Worker 전용 엔드포인트는 `Authorization: Bearer`로 보내는 그 Worker
   요청이 `Running`이 아니면 `409`, 모르는 요청이면 `404`, Worker 키가 없으면 `401`이다.
 - 검사를 마친 Worker는 결과서를 `POST /inspection-requests/{id}/report`로 제출한다(`{findings, toolCalls}`).
 
+- 분석하는 Worker는 앞 판의 모델을 `GET /projects/{id}/model`로 읽어, 여전히 맞는 항목을 같은 id와 `key`로 다시 낸다.
 - 분석을 마친 Worker는 모델을 `POST /analysis-requests/{id}/model`로 제출한다. 목록 필드(`components`·`relations`·
   `patterns`·`decisions`·`intents`·`flows`·`invariants`·`outline`·`claims`)나 `coverage` 객체(그 안의 세 목록 포함)를
   빠뜨리거나 `baseCommit`이 비어 있으면 `400`이고(보고할 것이 없으면 빈 목록을 보낸다), 진술의 `tier`·`confidence`·

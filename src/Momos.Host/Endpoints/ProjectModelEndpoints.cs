@@ -42,7 +42,7 @@ public static class ProjectModelEndpoints
                 : Results.Ok(ProjectModelResponse.FromEntity(model));
         })
             .WithName("GetProjectModel")
-            .RequireProjectAccess()
+            .RequireProjectAccess(allowWorker: true)
             .Produces<ProjectModelResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 

@@ -243,6 +243,24 @@ public sealed record ProjectModelPayload(
     CoveragePayload Coverage,
     IReadOnlyList<ClaimPayload> Claims);
 
+/// <summary>Mirrors <c>Momos.Host.Domain.ClaimStatus</c>'s wire shape.</summary>
+public enum ClaimStatus
+{
+    Proposed,
+    Confirmed,
+    Disputed,
+    Corrected,
+}
+
+/// <summary>What an analysis reads of a claim in Host's ClaimResponse wire shape.</summary>
+public sealed record EarlierClaimPayload(string Key, string Statement, ClaimStatus Status, string? Correction, ClaimOrigin Origin);
+
+/// <summary>What the next analysis reads of Host's ProjectModelResponse wire shape.</summary>
+public sealed record EarlierModelPayload(
+    IReadOnlyList<PatternPayload> Patterns, IReadOnlyList<DecisionPayload> Decisions, IReadOnlyList<IntentPayload> Intents,
+    IReadOnlyList<FlowPayload> Flows, IReadOnlyList<InvariantPayload> Invariants, IReadOnlyList<OutlineSectionPayload> Outline,
+    IReadOnlyList<EarlierClaimPayload> Claims);
+
 /// <summary>Mirrors <c>Momos.Host.Domain.ExamVerdict</c>'s wire shape.</summary>
 public enum ExamVerdict
 {

@@ -58,6 +58,14 @@ internal sealed class FakeHostApiClient(
             ? throw new InvalidOperationException("boom")
             : Task.FromResult(new ProjectInfo(projectId, "acme", repositoryUrl, DeploymentUrl, "purpose", "vision", "scope"));
 
+    /// <summary>The model Host already has; null has none.</summary>
+    public EarlierModelPayload? EarlierModel { get; init; }
+
+    public bool GetModelThrows { get; init; }
+
+    public Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken) =>
+        GetModelThrows ? throw new HttpRequestException("simulated Host failure") : Task.FromResult(EarlierModel);
+
     public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
     {
         SubmittedReports.Add(new SubmitReportRequest(findings, toolCalls));

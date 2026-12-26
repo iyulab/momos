@@ -203,6 +203,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
     [InlineData(typeof(Momos.Worker.Execution.ClaimOrigin), typeof(Momos.Host.Domain.ClaimOrigin))]
     [InlineData(typeof(Momos.Worker.Execution.OutlineBlockKind), typeof(Momos.Host.Domain.OutlineBlockKind))]
     [InlineData(typeof(Momos.Worker.Execution.ExamVerdict), typeof(Momos.Host.Domain.ExamVerdict))]
+    [InlineData(typeof(Momos.Worker.Execution.ClaimStatus), typeof(Momos.Host.Domain.ClaimStatus))]
     [InlineData(typeof(Momos.Worker.Execution.FollowUpSeverity), typeof(Momos.Host.Domain.FollowUpSeverity))]
     [InlineData(typeof(Momos.Worker.Execution.FollowUpGrade), typeof(Momos.Host.Domain.FollowUpGrade))]
     public void MirroredEnums_HaveTheHostsMembersInTheHostsOrder(Type workerEnum, Type hostEnum)
@@ -226,6 +227,10 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         Assert.Equal(Momos.Worker.Execution.InspectionRequestKind.Analysis, claimed.Kind);
         Assert.Equal("ko", claimed.Language);
     }
+
+    [Fact]
+    public async Task GetModelAsync_IsNull_ForAProjectWithoutAModel() =>
+        Assert.Null(await _client.GetModelAsync(Guid.NewGuid(), CancellationToken.None));
 
     [Fact]
     public async Task SubmitModelAsync_CompletesAClaimedAnalysisRequest()
@@ -320,6 +325,12 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
             ]);
 
         await _client.SubmitModelAsync(claimed, payload, CancellationToken.None);
+
+        var earlier = (await _client.GetModelAsync(projectId, CancellationToken.None))!;
+        Assert.Equal(["dec.split"], earlier.Decisions.Select(d => d.Id));
+        Assert.Equal("cmp.app", earlier.Flows.Single().Steps[1].ComponentId);
+        Assert.Equal((Momos.Worker.Execution.OutlineBlockKind.Claim, "clm.app"), (earlier.Outline[0].Blocks[0].Kind, earlier.Outline[0].Blocks[0].Ref));
+        Assert.Equal(5, earlier.Claims.Count(c => c.Status == Momos.Worker.Execution.ClaimStatus.Proposed && c.Origin == Momos.Worker.Execution.ClaimOrigin.Deterministic));
 
         // Compare JSON rather than records: the point is that the Worker's serialized shape is
         // exactly what the Host stores and serves back, field for field and enum name for enum name.

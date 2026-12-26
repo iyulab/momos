@@ -183,7 +183,7 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
         services.AddSingleton<IHostApiClient>(new NoKnowledgeHost());
         services.AddIronHiveAgentEngine();
         var loops = services.BuildServiceProvider().GetRequiredService<IAnalysisAgentLoopFactory>();
-        var synthesizer = new ManualSynthesizer(loops, _runtime, Options.Create(new AnalysisOptions()),
+        var synthesizer = new ManualSynthesizer(loops, _runtime, new NoKnowledgeHost(), Options.Create(new AnalysisOptions()),
             Options.Create(new GpuStackLlmOptions { Endpoint = "http://llm.invalid", ApiKey = "k", Model = "scripted-model" }),
             TimeProvider.System, NullLogger<ManualSynthesizer>.Instance);
         var analyzer = new ProjectAnalyzer(new ProjectModelExtractor(_runtime), synthesizer, Options.Create(new AnalysisOptions()), NullLogger<ProjectAnalyzer>.Instance);
@@ -218,6 +218,8 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
         public Task<ClaimNextResult> ClaimNextAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<ProjectInfo> GetProjectAsync(Guid projectId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken) => Task.FromResult<EarlierModelPayload?>(null);
 
         public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

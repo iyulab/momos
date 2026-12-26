@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -31,6 +32,18 @@ public sealed class HostApiClient(HttpClient httpClient, WorkerCapabilities capa
     {
         var project = await httpClient.GetFromJsonAsync<ProjectInfo>($"/projects/{projectId}", JsonOptions, cancellationToken);
         return project ?? throw new InvalidOperationException($"Host returned an empty body for project {projectId}.");
+    }
+
+    public async Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken)
+    {
+        using var response = await httpClient.GetAsync($"/projects/{projectId}/model", cancellationToken);
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<EarlierModelPayload>(JsonOptions, cancellationToken);
     }
 
     public async Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)

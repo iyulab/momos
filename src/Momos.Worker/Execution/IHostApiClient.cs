@@ -9,6 +9,9 @@ public interface IHostApiClient
 
     Task<ProjectInfo> GetProjectAsync(Guid projectId, CancellationToken cancellationToken);
 
+    /// <summary>The project's latest model, or null when it has none or this Host does not show it to Workers.</summary>
+    Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken);
+
     /// <exception cref="ClaimLostException">The request is no longer this Worker's; so for every completion.</exception>
     Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
 

@@ -26,6 +26,7 @@ public interface IManualSynthesizer
 public sealed class ManualSynthesizer(
     IAnalysisAgentLoopFactory loops,
     IExecutionRuntimeProvider runtime,
+    IHostApiClient host,
     IOptions<AnalysisOptions> options,
     IOptions<GpuStackLlmOptions> llm,
     TimeProvider time,
@@ -41,6 +42,7 @@ public sealed class ManualSynthesizer(
         var model = string.IsNullOrWhiteSpace(o.Model) ? null : o.Model;
         var generator = new CoverageGeneratorPayload(model ?? llm.Value.Model, AnalysisPrompts.Version);
         var draft = new SynthesisDraft(skeleton);
+        var earlier = await EarlierAsync(project.Id, cancellationToken);
         var verifier = new EvidenceVerifier(runtime, session, skeleton.BaseCommit);
         var total = new TokenBudget(o.MaxTotalTokens);
         var gaps = new List<CoverageGapPayload>();
@@ -49,9 +51,9 @@ public sealed class ManualSynthesizer(
         var runner = new AgentPassRunner(total, deadline.Token, cancellationToken, time, logger);
 
         var overview = draft.Stage(section: null);
-        var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger, language: language ?? "en");
+        var overviewTools = new SynthesisTools(overview, verifier, o.MaxChapters, logger, language: language ?? "en", earlier: earlier);
         var failure = await RunPassAsync("overview", overviewTools, overviewTools.ForOverview(),
-            AnalysisPrompts.Overview(project, skeleton, o.MaxChapters, o.MaxOverviewTokens), o.MaxOverviewTokens, AnalysisPrompts.OverviewWrapUp);
+            AnalysisPrompts.Overview(project, skeleton, o.MaxChapters, o.MaxOverviewTokens, earlier), o.MaxOverviewTokens, AnalysisPrompts.OverviewWrapUp);
         // Only planned chapters make a plan worth keeping; a claim the overview verified on its
         // own has no chapter to live in.
         if (failure is null || KeepsPartial(failure, overview.SectionCount > 0))
@@ -86,9 +88,9 @@ public sealed class ManualSynthesizer(
                 // settles cannot starve the ones after it.
                 var remaining = o.MaxDuration - (time.GetUtcNow() - started);
                 var share = remaining / (sections.Count - i);
-                var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger, language: language ?? "en");
+                var chapterTools = new SynthesisTools(stage, verifier, o.MaxChapters, logger, language: language ?? "en", earlier: earlier);
                 var chapterFailure = await RunPassAsync(section.Path, chapterTools, chapterTools.ForChapter(),
-                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens), o.MaxChapterTokens, AnalysisPrompts.ChapterWrapUp, share,
+                    AnalysisPrompts.Chapter(section, draft, share, o.MaxChapterTokens, earlier), o.MaxChapterTokens, AnalysisPrompts.ChapterWrapUp, share,
                     () => stage.LacksOwnerSummary ? AnalysisPrompts.SummaryMissing : null);
                 if (chapterFailure is null)
                 {
@@ -135,6 +137,20 @@ public sealed class ManualSynthesizer(
                     prompt,
                     new PassLimits(budget, slice, stuck.Token, () => tools.StuckReason!), missing)).Failure;
             }
+        }
+    }
+
+    // The earlier version helps to keep ids; it is not worth failing an analysis over.
+    private async Task<EarlierModel?> EarlierAsync(Guid projectId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await host.GetModelAsync(projectId, cancellationToken) is { } model ? new EarlierModel(model) : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The project's earlier model could not be read; everything in this one gets a new id");
+            return null;
         }
     }
 

@@ -36,7 +36,7 @@ public sealed partial class AccessTests(MomosHostFactory factory) : IClassFixtur
         ["POST /projects/{project}/analysis-requests"] = Integration,
         ["POST /projects/{project}/checkups"] = Integration,
         ["GET /projects/{project}/checkups"] = Integration,
-        ["GET /projects/{project}/model"] = Integration,
+        ["GET /projects/{project}/model"] = Integration | Callers.Worker,
         ["GET /projects/{project}/model/report"] = Integration,
         ["GET /projects/{project}/model/diff"] = Integration,
         ["POST /projects/{project}/model/claims/{claimKey}/corrections"] = Integration,

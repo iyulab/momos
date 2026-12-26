@@ -39,7 +39,7 @@ public sealed record ProposedFlowStep(
 /// Each rejection is logged by tool and reason (the coverage keeps only the counts) — the message
 /// itself only where it cannot echo repository text back into the Worker's log.
 /// </summary>
-public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, int maxChapters, ILogger? logger = null, int stuckAfter = SynthesisTools.DefaultStuckAfter, string language = "en")
+public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, int maxChapters, ILogger? logger = null, int stuckAfter = SynthesisTools.DefaultStuckAfter, string language = "en", EarlierModel? earlier = null)
 {
     /// <summary>Rejections in a row, from one tool for one reason, after which the pass is given up.</summary>
     public const int DefaultStuckAfter = 5;
@@ -130,7 +130,7 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         }
     }
 
-    [Description("Propose one claim. topic is a short, stable name for what it is about; reuse the topic a previous model used when you restate its claim. " +
+    [Description("Propose one claim. topic is a short, stable name for what it is about; when you restate a claim of the earlier version, its key (clm.…) is the topic. " +
         "Fact = read directly from code (cite Code). History = what the commit history shows (cite Commit, PullRequest or Issue). " +
         "Assessment = your interpretation; cite the claims it interprets and use Low confidence.")]
     public async Task<string> ProposeClaim(
@@ -146,7 +146,7 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return Reject(RejectionReason.InvalidElement, "A claim needs a topic.");
         }
 
-        var key = ModelIds.SynthesizedClaim(topic);
+        var key = earlier?.ClaimKey(topic, statement) ?? ModelIds.SynthesizedClaim(topic);
         if (stage.FindClaim(key) is not null)
         {
             return Reject(RejectionReason.DuplicateTopic, $"Topic '{topic}' is already used by {key}; cite it instead or choose another topic.");
@@ -356,7 +356,8 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
             return Reject(RejectionReason.InvalidElement, "A topic and a name or statement are required.", tool);
         }
 
-        var id = ModelIds.Element(prefix, topic);
+        var kept = earlier?.ElementId(kind, topic, text);
+        var id = kept ?? ModelIds.Element(prefix, topic);
         if (stage.HasElement(kind, id))
         {
             return Reject(RejectionReason.DuplicateTopic, $"Topic '{topic}' is already used by {id}.", tool);
@@ -375,6 +376,11 @@ public sealed class SynthesisTools(DraftStage stage, EvidenceVerifier verifier, 
         if (AskToRewrite(id, [text], tool) is { } rewrite)
         {
             return rewrite;
+        }
+
+        if (kept is null && earlier?.ElementsLeft(kind, stage.HasElement).ToList() is { Count: > 0 } left && _sentBack.Add($"{tool} earlier"))
+        {
+            return $"Not recorded yet: the earlier version has these. If this is one of them, propose it with that id as the topic; if it is a new one, propose it again as it is.\n{string.Join('\n', left)}";
         }
 
         add(id);

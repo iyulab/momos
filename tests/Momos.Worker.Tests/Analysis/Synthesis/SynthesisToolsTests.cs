@@ -104,6 +104,23 @@ public sealed class SynthesisToolsTests
     }
 
     [Fact]
+    public void AnElementUnderATopicOfItsOwn_IsAskedOnce_WhetherItIsAnEarlierOne()
+    {
+        var earlier = new EarlierModel(new([], [], [new("int.1", "Never lose work.", IntentSource.Document, []), new("int.2", "Stay small.", IntentSource.Document, [])], [], [], [], []));
+        var (_, stage) = Tools();
+        var tools = new SynthesisTools(stage, new EvidenceVerifier(new FakeExecutionRuntimeProvider(), new ExecutionSessionHandle("s"), Base), 12, earlier: earlier);
+        string Propose(string topic, string statement) => tools.ProposeIntent(topic, statement, IntentSource.Document, ["clm.fact"]);
+
+        Assert.Equal("Recorded as int.2.", Propose("size", "Stay small."));
+        var asked = Propose("durability", "No work is lost.");
+        Assert.Contains("int.1 intent: Never lose work.", asked);
+        Assert.DoesNotContain("int.2", asked);
+        Assert.Equal("Recorded as int.1.", Propose("int.1", "No work is lost."));
+        Assert.Equal($"Recorded as {ModelIds.Element(ModelIds.IntentPrefix, "speed")}.", Propose("speed", "Answer fast."));
+        Assert.Empty(stage.Draft.Rejections);
+    }
+
+    [Fact]
     public void AnElementThatSaysWhatAnotherSays_IsRejected()
     {
         var (tools, stage) = Tools();

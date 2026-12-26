@@ -56,19 +56,21 @@ public sealed class ManualSynthesizerTests
 
     private static ManualSynthesizer Build(AnalysisOptions? options, params FakeChatClient[] passes) => Build(options, null, passes);
 
+    private static ManualSynthesizer Build(AnalysisOptions? options, ILogger<ManualSynthesizer>? logger, params FakeChatClient[] passes) => Build(options, logger, new FakeHostApiClient([]), passes);
+
     /// <summary>On the clock of the first pass that has one.</summary>
 
-    private static ManualSynthesizer Build(AnalysisOptions? options, ILogger<ManualSynthesizer>? logger, params FakeChatClient[] passes)
+    private static ManualSynthesizer Build(AnalysisOptions? options, ILogger<ManualSynthesizer>? logger, IHostApiClient host, params FakeChatClient[] passes)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider(passes));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         var runtime = new FakeExecutionRuntimeProvider();
         services.AddSingleton<IExecutionRuntimeProvider>(runtime);
-        services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
+        services.AddSingleton<IHostApiClient>(host);
         services.AddIronHiveAgentEngine();
         var loops = services.BuildServiceProvider().GetRequiredService<IAnalysisAgentLoopFactory>();
-        return new ManualSynthesizer(loops, runtime, Options.Create(options ?? new AnalysisOptions()),
+        return new ManualSynthesizer(loops, runtime, host, Options.Create(options ?? new AnalysisOptions()),
             Options.Create(new GpuStackLlmOptions { Endpoint = "http://llm.invalid", ApiKey = "k", Model = "configured-model" }),
             passes.FirstOrDefault(p => p.Clock is not null)?.Clock ?? TimeProvider.System, logger ?? NullLogger<ManualSynthesizer>.Instance);
     }
@@ -87,6 +89,51 @@ public sealed class ManualSynthesizerTests
 
         Assert.Contains(overview.LastMessages!, m => m.Role == ChatRole.System && m.Text.Contains("Write in Korean", StringComparison.Ordinal));
         Assert.Contains(chapter.LastMessages!, m => m.Role == ChatRole.System && m.Text.Contains("Write in Korean", StringComparison.Ordinal));
+    }
+
+    private static EarlierModelPayload Earlier() => new(
+        [], [new DecisionPayload("dec.1", "A queue table instead of a broker.", [], "unrecorded", ["clm.1"])],
+        [new IntentPayload("int.1", "Never lose work.", IntentSource.Document, ["clm.1"])], [], [],
+        [new OutlineSectionPayload("sec.1", "risks.md", "Risks", "What can go wrong", [], [new OutlineBlockPayload(OutlineBlockKind.Claim, "clm.1")])],
+        [
+            new("clm.1", "Work is stored before it is answered.", ClaimStatus.Proposed, null, ClaimOrigin.Synthesized),
+            new("clm.2", "Retries are unlimited.", ClaimStatus.Corrected, "Three retries.", ClaimOrigin.Synthesized),
+            new("clm.3", "Said in a chapter that is gone.", ClaimStatus.Proposed, null, ClaimOrigin.Synthesized),
+            new("clm.fact", "Extracted.", ClaimStatus.Confirmed, null, ClaimOrigin.Deterministic),
+        ]);
+
+    [Fact]
+    public async Task WhatTheEarlierVersionSaid_IsShown_AndKeepsItsId_WhenItIsProposedAgain()
+    {
+        static Dictionary<string, object?> Intent(string topic) =>
+            new() { ["topic"] = topic, ["statement"] = "Never lose work.", ["source"] = IntentSource.Document, ["claimKeys"] = new[] { "clm.fact" } };
+        var overview = Pass(Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Call("ProposeIntent", Intent("int.1")), Done());
+        var chapter = Pass(Call("ProposeClaim", Assessment("clm.1")), Call("ProposeClaim", Assessment("clm.fact")), Done(), Done());
+        var synthesizer = Build(null, null, new FakeHostApiClient([]) { EarlierModel = Earlier() }, overview, chapter);
+
+        var model = await Run(synthesizer, TestContext.Current.CancellationToken);
+
+        Assert.Equal("int.1", Assert.Single(model.Intents).Id);
+        // What was read from the code keeps its own key, whatever topic an agent names.
+        Assert.Equal(["clm.1", ModelIds.SynthesizedClaim("clm.fact")], model.Claims.Where(c => c.Origin == ClaimOrigin.Synthesized).Select(c => c.Key));
+        var planning = string.Concat(overview.LastMessages!.Where(m => m.Role == ChatRole.User).Select(m => m.Text));
+        Assert.Contains("int.1 intent: Never lose work.", planning, StringComparison.Ordinal);
+        Assert.Contains("Keep the title of each one that still fits:", planning, StringComparison.Ordinal);
+        var writing = string.Concat(chapter.LastMessages!.Where(m => m.Role == ChatRole.User).Select(m => m.Text));
+        Assert.Contains("dec.1 decision: A queue table", writing, StringComparison.Ordinal);
+        Assert.Contains("clm.2 (Corrected by a developer): Retries are unlimited. — developer's correction: Three retries.", writing, StringComparison.Ordinal);
+        Assert.Contains("clm.1: Work is stored", writing, StringComparison.Ordinal);
+        Assert.DoesNotContain("clm.3", writing, StringComparison.Ordinal);
+        Assert.Single(writing.Split("int.1 intent").Skip(1));
+    }
+
+    [Fact]
+    public async Task AnEarlierVersionThatCannotBeRead_DoesNotStopTheAnalysis()
+    {
+        var synthesizer = Build(null, null, new FakeHostApiClient([]) { GetModelThrows = true },
+            Pass(Call("ProposeChapter", Chapter("Risks", "risks-and-debt")), Done()), Pass(Done()));
+
+        Assert.Single((await Run(synthesizer, TestContext.Current.CancellationToken)).Outline);
     }
 
     [Fact]
