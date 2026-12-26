@@ -26,17 +26,41 @@ internal sealed class FakeApp
     /// <summary>Whether it takes the records that somebody puts in.</summary>
     public bool TakesRecords { get; set; } = true;
 
-    public const string PutRecords = "sh /tmp/records.sh";
-    public const string ListRecords = "sh /tmp/list.sh";
+    public const string PutRecords = "async () => putRecords()";
+
+    /// <summary>One that returns something and stored nothing.</summary>
+    public const string OnlyReturns = "async () => 'done'";
 
     public List<string> Log { get; } = [];
 
     public FakeWebRuntimeProvider Browser() => new([
         AIFunctionFactory.Create((string url) => IsUp ? "### Page" : "### Error\nERR_CONNECTION_REFUSED", "browser_navigate"),
         AIFunctionFactory.Create(() => IsUp ? "- heading \"Orders of today\"" : "", "browser_snapshot"),
-        AIFunctionFactory.Create((string function) => IsUp ? $"### Result\n\"{OpenPage}\"" : "### Error", "browser_evaluate"),
+        AIFunctionFactory.Create(Evaluate, "browser_evaluate"),
         AIFunctionFactory.Create(() => "4. [GET] http://localhost:5173/$data/Customers => [200] OK\n5. [POST] http://localhost:5173/$data/Orders => [201] Created", "browser_network_requests"),
     ]);
+
+    private string Evaluate(string function)
+    {
+        if (!IsUp)
+        {
+            return "### Error\nno page";
+        }
+
+        if (function.Contains(OnlyReturns, StringComparison.Ordinal))
+        {
+            return "### Result\n\"0 done\"";
+        }
+
+        if (!function.Contains(PutRecords, StringComparison.Ordinal))
+        {
+            return $"### Result\n\"{OpenPage}\"";
+        }
+
+        Log.Add("put records");
+        Records = TakesRecords ? "[calendar 1]" : Records;
+        return TakesRecords ? $"### Result\n\"2 {Records}\"\n### Ran Playwright code\n{function}" : "### Error\nError: 400 Name is required\n### Ran Playwright code";
+    }
 
     public ExecutionCommandResult? Respond(ExecutionCommand command)
     {
@@ -50,16 +74,6 @@ internal sealed class FakeApp
             Log.Add($"start {command.Args[^1]}");
             IsUp = Starts;
             Records = "[]";
-        }
-        else if (script == PutRecords)
-        {
-            Log.Add("put records");
-            Records = TakesRecords ? "[calendar 1]" : Records;
-            return new ExecutionCommandResult(TakesRecords, null, TakesRecords ? null : "400 Name is required", 1);
-        }
-        else if (script == ListRecords)
-        {
-            return new ExecutionCommandResult(true, Records, null, 1);
         }
         else if (script.Contains("kill -$s", StringComparison.Ordinal))
         {

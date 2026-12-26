@@ -57,7 +57,7 @@ public sealed class EnclaveExecutionRuntimeProvider(
         ExecutionSessionHandle session, ExecutionCommand command, CancellationToken cancellationToken = default)
     {
         var enclave = Find(session);
-        var limit = options.Value.CommandTimeout;
+        var limit = command.Limit is { } most && most < options.Value.CommandTimeout ? most : options.Value.CommandTimeout;
         ExecResult result;
         try
         {

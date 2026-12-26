@@ -51,11 +51,10 @@ public sealed class AppToolsTests
         await tools.RecordApp("admin", Token);
         Assert.NotNull(tools.OwedRecords());
 
-        await tools.RecordRecords(FakeApp.PutRecords, FakeApp.ListRecords, "One calendar to order.", Token);
+        await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
 
         Assert.Null(tools.OwedRecords());
-        Assert.Contains("One calendar to order.", tools.App!.Records);
-        Assert.Contains("[calendar 1]", tools.App.Records);
+        Assert.Equal("One calendar to order.\nRead back, they are:\n[calendar 1]", tools.App!.Records!.Notes);
         _app.Log.Clear();
         Assert.True(await tools.RestartAsync(Token));
         Assert.Equal(["end", $"start {Run}", "put records"], _app.Log);
@@ -69,17 +68,16 @@ public sealed class AppToolsTests
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
 
-        // Something that works, but puts nothing in.
-        Assert.Contains("the same before and after", await tools.RecordRecords(FakeApp.ListRecords, FakeApp.ListRecords, "One calendar.", Token));
+        Assert.Contains("no request that stores something", await tools.RecordRecords(FakeApp.OnlyReturns, "One calendar.", cancellationToken: Token));
+        Assert.Contains("Command failed", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", "sqlcmd -i /tmp/none.sql", Token));
         _app.TakesRecords = false;
-        Assert.Contains("400 Name is required", await tools.RecordRecords(FakeApp.PutRecords, FakeApp.ListRecords, "One calendar.", Token));
+        Assert.Contains("400 Name is required", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token));
         Assert.Contains("400 Name is required", tools.OwedRecords());
-        Assert.Null(tools.App!.RecordsCommand);
+        Assert.Null(tools.App!.Records);
 
         tools.GiveUpRecords("Its orders come from another system.");
 
         Assert.Null(tools.OwedRecords());
-        Assert.Contains("Its orders come from another system.", tools.App.Records);
     }
 
     [Fact]
@@ -88,14 +86,13 @@ public sealed class AppToolsTests
         var tools = await ToolsAsync();
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
-        await tools.RecordRecords(FakeApp.PutRecords, FakeApp.ListRecords, "One calendar.", Token);
+        await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token);
 
         _app.TakesRecords = false;
-        await tools.RecordRecords(FakeApp.PutRecords, FakeApp.ListRecords, "Two calendars.", Token);
+        await tools.RecordRecords(FakeApp.PutRecords, "Two calendars.", cancellationToken: Token);
         tools.GiveUpRecords("No more go in.");
 
-        Assert.Equal(FakeApp.PutRecords, tools.App!.RecordsCommand);
-        Assert.Contains("One calendar.", tools.App.Records);
+        Assert.Contains("One calendar.", tools.App!.Records!.Notes);
     }
 
     [Fact]

@@ -35,11 +35,15 @@ public sealed class CodeExecutionTools(
     /// <summary>More characters than the note in a capped output takes.</summary>
     public const int TruncationNoteRoom = 400;
 
+    /// <summary>An agent started a server this way, and its pass waited for the end of it until its time was over.</summary>
+    private static readonly TimeSpan MaxRun = TimeSpan.FromMinutes(5);
+
     // The command runs as a program with an argument list, not as a shell line — said plainly,
     // because an agent otherwise puts a whole line, pipes included, into command and it fails.
     [Description("Run one program inside the sandboxed workspace and return its output. No shell reads the call: put the program in " +
         "command and each argument in args, e.g. command \"git\", args [\"log\", \"--oneline\", \"-40\"]. For pipes, redirection or wildcards, " +
-        "run a shell yourself: command \"sh\", args [\"-c\", \"grep -rn Foo src | head -20\"].")]
+        "run a shell yourself: command \"sh\", args [\"-c\", \"grep -rn Foo src | head -20\"]. It returns when the program ends, and ends it after five minutes: " +
+        "what goes on running, such as a server, belongs in the background with its output in a file.")]
     public async Task<string> RunCommand(
         [Description("The program alone, e.g. \"dotnet\", \"ls\" or \"sh\" — never a whole command line.")] string command,
         [Description("The program's arguments, one per element.")] string[]? args = null,
@@ -65,7 +69,7 @@ public sealed class CodeExecutionTools(
         {
             var result = await runtimeProvider.ExecuteAsync(
                 session,
-                new ExecutionCommand(command, args, workingDirectory),
+                new ExecutionCommand(command, args, workingDirectory, Limit: MaxRun),
                 cancellationToken);
 
             // Deliberately no output/error preview here — the inspected target is untrusted

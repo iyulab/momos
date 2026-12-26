@@ -569,7 +569,7 @@ public sealed class InspectorTests
         Call("RecordApp", new() { ["notes"] = "Sign in as admin." }));
 
     private static FakeChatClient PutRecords() => Pass(
-        Call("RecordRecords", new() { ["command"] = FakeApp.PutRecords, ["check"] = FakeApp.ListRecords, ["notes"] = "One calendar to order." }));
+        Call("RecordRecords", new() { ["script"] = FakeApp.PutRecords, ["notes"] = "One calendar to order." }));
 
     [Fact]
     public async Task WhatIsSuspectedOfAScreen_IsTriedInTheRunningApplication_AndTheRestWithoutIt()

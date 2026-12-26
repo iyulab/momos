@@ -71,6 +71,21 @@ public class CodeBeakerExecutionRuntimeProviderTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_EndsACommandThatWouldGoOnForever_AndSaysSo()
+    {
+        var sessionManager = new FakeSessionManager { NextResult = CommandResult.Fail("exit code 124", durationMs: 300_010) };
+        var provider = new CodeBeakerExecutionRuntimeProvider(sessionManager);
+
+        var result = await provider.ExecuteAsync(
+            new ExecutionSessionHandle("session-1"), new ExecutionCommand("dotnet", ["run"], Limit: TimeSpan.FromMinutes(5)), TestContext.Current.CancellationToken);
+
+        var command = Assert.IsType<ExecuteShellCommand>(sessionManager.LastExecuted!.Value.Command);
+        Assert.Contains("timeout -k 5 300", command.Args[1]);
+        Assert.Equal(["sh", "dotnet", "run"], command.Args[2..]);
+        Assert.Contains("stopped after 300 s", result.Error);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_MapsCommandResultFields()
     {
         var sessionManager = new FakeSessionManager

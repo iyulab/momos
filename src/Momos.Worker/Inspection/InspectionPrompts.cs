@@ -39,7 +39,7 @@ public static class InspectionPrompts
         "You are not done yet. If the application runs and you got inside, call RecordApp. If you cannot get further, call GiveUpApp and say what stopped you.";
 
     public const string RecordsWrapUp =
-        "You are not done yet. If a command of yours puts at least some of the records in, call RecordRecords; it runs your command and tells you what fails. " +
+        "You are not done yet. If requests of yours put at least some of the records in, call RecordRecords with them in one script; it runs it and tells you what fails. " +
         "If you cannot get further, call GiveUpRecords and say what stopped you.";
 
     public const string StoredRulesWrapUp = "Stop reading. Call RecordIdentity for the records that lack it and RecordRule for the rules you know of now, then finish.";
@@ -166,14 +166,13 @@ public static class InspectionPrompts
             .AppendLine("1. For everything on the list below, find what has to exist before a user can take its first step. Follow that back through what each")
             .AppendLine("   record belongs to, down to those that need nothing before them, and begin there. If somebody outside opens a page by a link, go on")
             .AppendLine("   until that link exists and opens.")
-            .AppendLine("2. Write one script that signs in and sends the application's own requests in that order, and that ends with an error as soon as one is")
-            .AppendLine("   refused. Which request a page sends you see by entering one in the browser and calling browser_network_requests. Look at the answer")
-            .AppendLine("   of each request before you write the next one.")
-            .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database directly, every field as the project")
+            .AppendLine("2. Send the application's own requests in that order from the page, with browser_evaluate and fetch, and look at the answer of each before")
+            .AppendLine("   the next. Which request a page sends you see by entering one on it and calling browser_network_requests.")
+            .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project")
             .AppendLine("   itself would write it.")
             .AppendLine("4. Two of each kind are enough. Of the records that the list says will be entered, leave the entering to the testers: they need what comes before.")
-            .AppendLine("5. Call RecordRecords as soon as the first of them go in, then add the rest and call it again. Keep the script out of the project's")
-            .AppendLine("   folders, in /tmp. RestartApp gives you the application as it starts, without what you entered.")
+            .AppendLine("5. Put what worked together in one script, that also signs in, and call RecordRecords with it: as soon as the first records go in, then again")
+            .AppendLine("   with the rest. RestartApp gives you the application as it starts, without what you entered.")
             .AppendLine()
             .AppendLine("What the testers will do:")
             .AppendLine("<data>");
@@ -203,9 +202,9 @@ public static class InspectionPrompts
         browser_navigate opens a page, browser_snapshot reads it, browser_resize sets the size of the window, browser_evaluate measures
         what is on it, and browser_console_messages and browser_network_requests tell what went on behind it. {InSandbox} What the tools
         return is evidence for a finding just as command output is: quote it, with the steps that led there. What the application prints
-        goes to /tmp/momos-app.log. If it stops answering, call RestartApp. From the tester who set it up:
+        goes to /tmp/momos-app.log. In a shell command, put an address that contains $ in single quotes. If it stops answering, call RestartApp. From the tester who set it up:
         <data>
-        {app.Notes}{(app.Records is null ? string.Empty : $"\n\nRecords put into it at every start: {app.Records}")}
+        {app.Notes}{(app.Records is null ? string.Empty : $"\n\nRecords put into it at every start: {app.Records.Notes}")}
         </data>
         """;
 
@@ -473,7 +472,7 @@ public static class InspectionPrompts
                 text.AppendLine("No test starts the project here yet, but the application itself starts. Call RestartApp: it resets the database, starts everything")
                     .AppendLine(CultureInfo.InvariantCulture, $"and then answers at {app.Address}. Let your script send it the requests that its client sends, instead of starting the project in a test of")
                     .AppendLine("your own. From the tester who set it up:")
-                    .AppendLine("<data>").AppendLine(app.Notes).AppendLine(app.Records ?? string.Empty).AppendLine("</data>")
+                    .AppendLine("<data>").AppendLine(app.Notes).AppendLine(app.Records?.Notes ?? string.Empty).AppendLine("</data>")
                     .AppendLine("The project's real database is ready, with its schema. How to connect and create");
             }
             else if (prepared.Test is null)

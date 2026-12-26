@@ -39,6 +39,8 @@ public sealed class CodeBeakerExecutionRuntimeProvider(ISessionManager sessionMa
     /// <summary>A server, the development server of its screens and a build at the same time filled 2 GB.</summary>
     public const long DefaultMemoryLimitMB = 4096;
 
+    private static readonly TimeSpan AfterLimit = TimeSpan.FromSeconds(15);
+
     public async Task<ExecutionSessionHandle> CreateSessionAsync(
         ExecutionSessionRequest request,
         CancellationToken cancellationToken = default)
@@ -60,22 +62,52 @@ public sealed class CodeBeakerExecutionRuntimeProvider(ISessionManager sessionMa
         ExecutionCommand command,
         CancellationToken cancellationToken = default)
     {
+        // Ended inside the sandbox: a call given up from outside leaves the process running there.
+        var limited = command.Limit is not { } most ? command : command with
+        {
+            Name = "sh",
+            Args = ["-c", $"command -v timeout > /dev/null || exec \"$@\"; exec timeout -k 5 {(int)Math.Ceiling(most.TotalSeconds)} \"$@\"", "sh", command.Name, .. command.Args],
+        };
         var shellCommand = new ExecuteShellCommand
         {
-            CommandName = command.Name,
-            Args = [.. command.Args],
+            CommandName = limited.Name,
+            Args = [.. limited.Args],
             WorkingDirectory = command.WorkingDirectory,
             Environment = Merge(command.Environment),
         };
 
-        var result = await sessionManager.ExecuteInSessionAsync(session.SessionId, shellCommand, cancellationToken);
+        // A process it left in the background may hold its output open after it ended itself.
+        using var late = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (command.Limit is { } limit)
+        {
+            late.CancelAfter(limit + AfterLimit);
+        }
+
+        CommandResult result;
+        try
+        {
+            result = await sessionManager.ExecuteInSessionAsync(session.SessionId, shellCommand, late.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new ExecutionCommandResult(false, null, Stopped(command.Limit!.Value), (int)(command.Limit.Value + AfterLimit).TotalMilliseconds);
+        }
 
         // Null when the command never finished (it timed out, or could not be started). A command that
         // succeeded may still have written to stderr, which the result's own error leaves out.
         var output = result.Result as ShellCommandOutput;
         var error = string.IsNullOrEmpty(output?.Stderr) ? result.Error : output.Stderr;
-        return new ExecutionCommandResult(result.Success, output?.Stdout, error, result.DurationMs);
+        // Whatever it ended with: not every timeout program says by its exit code that it had to act.
+        var stopped = command.Limit is { } allowed && result.DurationMs >= allowed.TotalMilliseconds;
+        if (stopped)
+        {
+            error = string.Join('\n', new[] { Stopped(command.Limit!.Value), output?.Stderr }.Where(t => !string.IsNullOrEmpty(t)));
+        }
+
+        return new ExecutionCommandResult(result.Success && !stopped, output?.Stdout, error, result.DurationMs);
     }
+
+    private static string Stopped(TimeSpan limit) => $"the command was stopped after {limit.TotalSeconds:0} s, the longest one may run here";
 
     public async Task UploadAsync(ExecutionSessionHandle session, string path, Stream content, CancellationToken cancellationToken = default)
     {

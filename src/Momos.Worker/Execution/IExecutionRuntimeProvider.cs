@@ -36,11 +36,13 @@ public sealed record ExecutionSessionHandle(string SessionId);
 /// only — it may carry a secret, so <see cref="ToString"/> names its variables and never
 /// their values.
 /// </summary>
+/// <param name="Limit">How long it may run before it is ended; null when the runtime alone decides.</param>
 public sealed record ExecutionCommand(
     string Name,
     IReadOnlyList<string> Args,
     string? WorkingDirectory = null,
-    IReadOnlyDictionary<string, string>? Environment = null)
+    IReadOnlyDictionary<string, string>? Environment = null,
+    TimeSpan? Limit = null)
 {
     private bool PrintMembers(System.Text.StringBuilder builder)
     {

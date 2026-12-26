@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Momos.Worker.Execution;
@@ -59,6 +60,10 @@ public sealed partial class AppTools(
     [GeneratedRegex(@"open page (?<host>[^\s']+) with (?<fields>\d+)", RegexOptions.CultureInvariant)]
     private static partial Regex OpenPage();
 
+    // The code that ran follows in the same answer, but not as a string of its own after the heading.
+    [GeneratedRegex(@"### Result\s+(?<text>""\d+ (?:[^""\\]|\\.)*"")", RegexOptions.CultureInvariant)]
+    private static partial Regex Returned();
+
     /// <summary>How long it may take until its page opens.</summary>
     private static readonly TimeSpan MaxStart = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(2);
@@ -83,7 +88,7 @@ public sealed partial class AppTools(
     public string? WithoutRecords { get; private set; }
 
     /// <summary>The same for the pass that puts records into it.</summary>
-    public string? OwedRecords() => App is { RecordsCommand: null } && WithoutRecords is null ? HandOver.Owed(InspectionPrompts.RecordsWrapUp, outputs, _answer) : null;
+    public string? OwedRecords() => App is { Records: null } && WithoutRecords is null ? HandOver.Owed(InspectionPrompts.RecordsWrapUp, outputs, _answer) : null;
 
     public IReadOnlyList<AIFunction> ForRecords() => [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(GiveUpRecords), AIFunctionFactory.Create(RestartApp)];
 
@@ -178,12 +183,13 @@ public sealed partial class AppTools(
 
     private static bool IsLoopback(string host) => host is "localhost" or "127.0.0.1" or "[::1]" || host.EndsWith(".localhost", StringComparison.Ordinal);
 
-    [Description("Hand over the command that puts records into the application. The application is started anew, then Check, Command and Check again are run: " +
-        "what Check prints must have changed. Call it as soon as part of the records go in, and again when there are more.")]
+    [Description("Hand over the script that puts records into the application. The application is started anew and the script is run in its first page before it is taken. " +
+        "Call it as soon as part of the records go in, and again when there are more.")]
     public async Task<string> RecordRecords(
-        [Description("One shell line, run from the workspace root after every start of the application, that puts the records in and fails if one of them is refused.")] string command,
-        [Description("One shell line that asks the application, or its database, for these records and prints them, with the ids, numbers and links the testers need.")] string check,
-        [Description("Which records there are and what can be done with them, which of them you wrote to the database directly, and what you could not put in.")] string notes,
+        [Description("A JavaScript function as browser_evaluate takes it, async () => { ... }, that begins at the application's first page: it signs in with fetch, sends the application's own requests, " +
+            "throws when one is refused, and returns the records with the ids, numbers and links the testers need, as they are read back.")] string script,
+        [Description("Which records there are and what can be done with them, which of them were written to the database directly, and what you could not put in.")] string notes,
+        [Description("One shell line that is run before the script, only for what no request creates. Leave out if there is none.")] string? command = null,
         CancellationToken cancellationToken = default)
     {
         if (App is not { } app)
@@ -191,9 +197,9 @@ public sealed partial class AppTools(
             return "Rejected: there is no application.";
         }
 
-        if (string.IsNullOrWhiteSpace(command) || string.IsNullOrWhiteSpace(check) || string.IsNullOrWhiteSpace(notes))
+        if (string.IsNullOrWhiteSpace(script) || string.IsNullOrWhiteSpace(notes))
         {
-            return "Rejected: Command, Check and Notes must not be empty.";
+            return "Rejected: Script and Notes must not be empty.";
         }
 
         await EndAsync(cancellationToken);
@@ -202,28 +208,68 @@ public sealed partial class AppTools(
             return Refuse($"Rejected: the application did not start.\n{failed.Problem}");
         }
 
-        var before = await ShellAsync(check, null, cancellationToken);
-        var put = await ShellAsync(command, null, cancellationToken);
-        if (!put.Success)
+        var records = new AppRecords(script.Trim(), string.IsNullOrWhiteSpace(command) ? null : command.Trim(), notes.Trim());
+        var (put, said) = await PutAsync(records, cancellationToken);
+        if (!put)
         {
-            return Refuse($"Rejected: Command failed right after a new start. It printed:\n{Printed(put)}\nWhat the application printed is in /tmp/momos-app.log.");
+            return Refuse($"Rejected right after a new start: {said}\nWhat the application printed is in /tmp/momos-app.log.");
         }
 
-        var after = await ShellAsync(check, null, cancellationToken);
-        if (!after.Success || string.IsNullOrWhiteSpace(after.Output))
-        {
-            return Refuse($"Rejected: Check failed or printed nothing after Command had run:\n{Printed(after)}");
-        }
-
-        if (before.Success && string.Equals(before.Output?.Trim(), after.Output.Trim(), StringComparison.Ordinal))
-        {
-            return Refuse($"Rejected: Check prints the same before and after Command, so Command put nothing in that it shows:\n{Printed(after)}");
-        }
-
-        App = app with { RecordsCommand = command.Trim(), Records = $"{notes.Trim()}\nAsked for them, it answers:\n{Printed(after)}" };
+        App = app with { Records = records with { Notes = $"{records.Notes}\nRead back, they are:\n{said}" } };
         _answer = null;
         return "Recorded: they are put in after every start. If the steps of something on your list still cannot be begun, add what is missing and record it once more; otherwise finish now.";
     }
+
+    /// <summary>Puts them into the application, which has just been started and shows its first page.</summary>
+    private async Task<(bool Put, string Said)> PutAsync(AppRecords records, CancellationToken cancellationToken)
+    {
+        if (records.Command is { } command && await ShellAsync(command, null, cancellationToken) is { Success: false } failed)
+        {
+            return (false, $"Command failed. It printed:\n{Clip($"{failed.Output}\n{failed.Error}".Trim())}");
+        }
+
+        string answer;
+        try
+        {
+            answer = await CallAsync("browser_evaluate", new() { ["function"] = Counting(records.Script) }, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (false, $"the script failed: {Clip(ex.Message)}");
+        }
+
+        if (Returned().Match(answer) is not { Success: true } returned)
+        {
+            return (false, $"the script failed:\n{Clip(answer.Split("### Ran Playwright code")[0].Trim())}");
+        }
+
+        var said = JsonSerializer.Deserialize<string>(returned.Groups["text"].Value)!;
+        var (stored, back) = (said[..said.IndexOf(' ', StringComparison.Ordinal)], said[(said.IndexOf(' ', StringComparison.Ordinal) + 1)..]);
+        return stored == "0" && records.Command is null ? (false, "the script sent no request that stores something and was accepted.")
+            : back is "" or "undefined" or "null" or "[]" or "{}" ? (false, "the script returned nothing. Let it read the records back and return them.")
+            : (true, Clip(back));
+    }
+
+    // Counts what the application accepted, so that a script that only returns something is told apart.
+    private static string Counting(string script) =>
+        $$"""
+        async () => {
+          let stored = 0;
+          const send = window.fetch;
+          window.fetch = async (...args) => {
+            const answer = await send(...args);
+            const method = args[1]?.method ?? args[0]?.method ?? 'GET';
+            if (answer.ok && !['GET', 'HEAD'].includes(method.toUpperCase())) stored++;
+            return answer;
+          };
+          try {
+            const back = await ({{script}})();
+            return stored + ' ' + (typeof back === 'string' ? back : JSON.stringify(back));
+          } finally {
+            window.fetch = send;
+          }
+        }
+        """;
 
     [Description("Stop here: you cannot get records into this application, or it needs none.")]
     public string GiveUpRecords([Description("Why, and what you tried.")] string reason)
@@ -234,19 +280,11 @@ public sealed partial class AppTools(
         }
 
         WithoutRecords = reason.Trim();
-        if (App is { RecordsCommand: null } app)
-        {
-            App = app with { Records = $"Nobody got records in: {WithoutRecords}" };
-        }
-
         return "Noted. Finish now.";
     }
 
-    private static string Printed(ExecutionCommandResult result)
-    {
-        var text = $"{result.Output}\n{result.Error}".Trim();
-        return text.Length <= MaxPrinted ? text : $"{text[..(MaxPrinted / 2)]}\n...\n{text[^(MaxPrinted / 2)..]}";
-    }
+    private static string Clip(string text) =>
+        text.Length <= MaxPrinted ? text : $"{text[..(MaxPrinted / 2)]}\n...\n{text[^(MaxPrinted / 2)..]}";
 
     /// <summary>Holds a tester who reads the whole project first to what counts: what is missing is said by trying.</summary>
     public string? RefuseCommand(CommandKind kind) =>
@@ -285,11 +323,11 @@ public sealed partial class AppTools(
             return false;
         }
 
-        if (app.RecordsCommand is { } records)
+        if (app.Records is { } records)
         {
             var watch = Stopwatch.StartNew();
-            var put = await ShellAsync(records, null, cancellationToken);
-            trace.Add(new ToolCallEntry("PutRecords", app.Address, put.Success, (int)watch.ElapsedMilliseconds));
+            var (put, _) = await PutAsync(records, cancellationToken);
+            trace.Add(new ToolCallEntry("PutRecords", app.Address, put, (int)watch.ElapsedMilliseconds));
         }
 
         return true;

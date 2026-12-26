@@ -64,17 +64,21 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         await app.RecordApp("Nobody signs in.", token);
         Assert.NotNull(app.App);
 
-        const string put = "echo calendar > /usr/share/nginx/html/records.txt";
-        const string list = "cat /usr/share/nginx/html/records.txt";
-        Assert.Contains("put in after every start", await app.RecordRecords(put, list, "One calendar.", token));
-        await _sandbox.ExecAsync(["rm", "/usr/share/nginx/html/records.txt"], token);
+        // nginx takes a PUT once that is switched on for a folder.
+        await _sandbox.ExecAsync(["sh", "-c", "mkdir -p /srv/records && chmod 777 /srv/records && sed -i 's#location / {#location /records/ { root /srv; client_body_temp_path /tmp/body; dav_methods PUT; }\\n    location / {#' /etc/nginx/conf.d/default.conf"], token);
+        Assert.Contains("405", await app.RecordRecords("async () => { const r = await fetch('/', { method: 'PUT', body: 'x' }); if (!r.ok) throw new Error(r.status); }", "None.", cancellationToken: token));
+        Assert.Contains("no request that stores something", await app.RecordRecords("async () => (await fetch('/')).text()", "None.", cancellationToken: token));
+        const string put = "async () => { await fetch('/records/1', { method: 'PUT', body: 'say \"calendar\"' }); return [await (await fetch('/records/1')).text()]; }";
+        Assert.Contains("put in after every start", await app.RecordRecords(put, "One calendar.", cancellationToken: token));
+        Assert.EndsWith("""["say \"calendar\""]""", app.App!.Records!.Notes, StringComparison.Ordinal);
+        await _sandbox.ExecAsync(["rm", "/srv/records/1"], token);
 
         await app.EndAsync(token);
         var left = await _sandbox.ExecAsync(["ps", "-o", "args"], token);
         Assert.DoesNotContain("daemon off", left.Stdout);
         Assert.DoesNotContain("sleep 600", left.Stdout);
         Assert.True(await app.RestartAsync(token));
-        Assert.Equal("calendar\n", (await _sandbox.ExecAsync(["sh", "-c", list], token)).Stdout);
+        Assert.Equal("say \"calendar\"", (await _sandbox.ExecAsync(["cat", "/srv/records/1"], token)).Stdout);
 
         async Task OpenAsync(string url) => await browser.Tools.Single(t => t.Name == "browser_navigate")
             .InvokeAsync(new Microsoft.Extensions.AI.AIFunctionArguments { ["url"] = url }, token);

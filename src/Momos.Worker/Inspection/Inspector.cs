@@ -131,7 +131,7 @@ public sealed class Inspector(
                 o.MaxRecordsTokens, InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
             record.RefuseCommand = null;
             await app.EndAsync(cancellationToken);
-            logger.LogInformation("Records for the testers: {Records}; {Reason}", app.App?.RecordsCommand is null ? "none" : "put in at every start", app.WithoutRecords ?? "not given up");
+            logger.LogInformation("Records for the testers: {Records}; {Reason}", app.App?.Records is null ? "none" : "put in at every start", app.WithoutRecords ?? "not given up");
         }
 
         if (app is not null)
