@@ -153,11 +153,14 @@ public sealed class Inspector(
             }
 
             var share = left / (suspicions.Count - i);
-            var (web, webText, webTools) = await ScreensAsync(suspicions[i].OnScreen);
+
+            // What must not be stored is tried where users enter it: testers without the screen spent all they had on finding
+            // the address and the fields of the request that the page sends by itself.
+            var (web, webText, webTools) = await ScreensAsync(suspicions[i].OnScreen || suspicions[i].Stored);
 
             // Without a test to copy, the application that somebody already got to start and signed in to is the shortest way in.
-            var instead = web is null && database is { Test: null } ? app?.App : null;
-            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools, .. instead is null ? [] : app!.ForUse()],
+            var instead = (web is null && database is { Test: null }) || suspicions[i].Stored ? app?.App : null;
+            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools, .. instead is null || web is not null ? [] : app!.ForUse()],
                 InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText, instead),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
                 missing: () => tools is { Outcome: SuspicionOutcome.Unsettled, Reason: null } ? InspectionPrompts.CheckUnsettled : null, web: web);

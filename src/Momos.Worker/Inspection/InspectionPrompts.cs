@@ -330,9 +330,28 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
+    private const string WhatDecides =
+        """
+        Only what your test returned decides. A test that fails because it expects something nobody promised is not a defect:
+        if the project's purpose or documents say the behavior is intended, or a caller relies on it, drop it. That the code
+        works this way does not show that it was meant to. When two parts disagree about a value, what the real sender sends
+        decides: open the code that sends it. It is not a defect when
+        - it only happens because your test replaces a part that the real system has, such as an in-memory database without
+          the real one's constraints, transactions or locks: look at what the real part would do;
+        - the wrong part is only what you conclude would follow. The output must show the project's own code doing it: that a
+          database or a script of yours refused or accepted something says nothing about what the project does then;
+        - all you can show is that a constraint, an attribute or a check is not there. Show what goes wrong for want of it: store the
+          data the way a user does, then read it back where a user sees or counts it;
+        - you had to call inside the project past a check that every real caller goes through;
+        - no user, caller or stored record is worse off for it.
+
+
+        """;
+
     public static string Check(ProjectInfo project, Suspicion suspicion, SandboxSetup? setup, IReadOnlyList<FindingPayload> reported, IReadOnlyList<string> services, string? browser, RunningApp? app = null)
     {
         var onScreen = suspicion.OnScreen && browser is not null;
+        var entered = suspicion.Stored && browser is not null && app is not null;
         var text = HasCode(project) && onScreen ? new StringBuilder()
             .AppendLine("Try one suspicion about the project's screens. It may well be wrong: your task is to find out, not to confirm it.")
             .AppendLine()
@@ -349,6 +368,21 @@ public static class InspectionPrompts
             .AppendLine("- it is a matter of taste, or an improvement nobody promised;")
             .AppendLine("- no user is worse off for it.")
             .AppendLine()
+            : entered ? new StringBuilder()
+            .AppendLine("Try one rule for stored data that nothing seems to enforce. It may well be wrong: your task is to find out, not to confirm it.")
+            .AppendLine()
+            .AppendLine("1. The application runs with the project's real database behind it. Open the screen where its users enter this record and enter")
+            .AppendLine("   it there, first with everything right. The page sends the right request with the right fields: do not look for either in the")
+            .AppendLine("   code, only for the screen if you do not find it. Create on the screens too what the record has to belong to.")
+            .AppendLine("2. Then enter there what should not be possible. browser_network_requests shows the request that stored it and the answer.")
+            .AppendLine("   If the screen holds it back or does not offer it, send that same request from a script with what should not be possible:")
+            .AppendLine("   a check on the screen alone does not hold for the other ways in.")
+            .AppendLine("3. Read back, where users see or count it, what is stored now.")
+            .AppendLine("4. If the project stored what it must not, call ReportFinding: quote the output that shows it, and give the address of the")
+            .AppendLine("   request as StoredBy. If it was refused, call DropSuspicion with the output that shows the right one being stored. Then finish.")
+            .AppendLine("Only if no screen and no request gets you there, write a test as the notes below show.")
+            .AppendLine()
+            .Append(WhatDecides)
             : HasCode(project) ? new StringBuilder()
             .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
             .AppendLine()
@@ -366,19 +400,7 @@ public static class InspectionPrompts
             .AppendLine("4. If the project did the wrong thing, call ReportFinding and quote the output that shows it. If it did the right thing,")
             .AppendLine("   or it cannot be run here, call DropSuspicion. Remove your test, then finish.")
             .AppendLine()
-            .AppendLine("Only what your test returned decides. A test that fails because it expects something nobody promised is not a defect:")
-            .AppendLine("if the project's purpose or documents say the behavior is intended, or a caller relies on it, drop it. That the code")
-            .AppendLine("works this way does not show that it was meant to. When two parts disagree about a value, what the real sender sends")
-            .AppendLine("decides: open the code that sends it. It is not a defect when")
-            .AppendLine("- it only happens because your test replaces a part that the real system has, such as an in-memory database without")
-            .AppendLine("  the real one's constraints, transactions or locks: look at what the real part would do;")
-            .AppendLine("- the wrong part is only what you conclude would follow. The output must show the project's own code doing it: that a")
-            .AppendLine("  database or a script of yours refused or accepted something says nothing about what the project does then;")
-            .AppendLine("- all you can show is that a constraint, an attribute or a check is not there. Show what goes wrong for want of it: store the")
-            .AppendLine("  data the way a user does, then read it back where a user sees or counts it;")
-            .AppendLine("- you had to call inside the project past a check that every real caller goes through;")
-            .AppendLine("- no user, caller or stored record is worse off for it.")
-            .AppendLine()
+            .Append(WhatDecides)
             : new StringBuilder()
             .AppendLine("Try one suspicion. It may well be wrong: your task is to find out, not to confirm it.")
             .AppendLine()
@@ -395,6 +417,12 @@ public static class InspectionPrompts
         {
             // It runs already, with its data; how to build it and how to reset its database is in the way here.
             setup = null;
+        }
+        else if (entered && setup?.Database is not null)
+        {
+            text.AppendLine("How to connect to the database is below, for a look at what is stored. Do not run its reset command: the application is using it,")
+                .AppendLine("and RestartApp resets it.")
+                .AppendLine();
         }
         else if (setup?.Database is { } prepared)
         {
@@ -441,8 +469,9 @@ public static class InspectionPrompts
         text.AppendLine("</data>");
         if (suspicion.Stored)
         {
-            text.AppendLine().AppendLine("Here it is the project that must store it. First find how the project itself writes this record: the request its client sends, or")
-                .AppendLine("the function behind it. Your test may write what has to be there beforehand into the database, but not the record in question. If")
+            text.AppendLine().AppendLine(entered ? "Here it is the project that must store it, through its screen or the request behind it." :
+                    "Here it is the project that must store it. First find how the project itself writes this record: the request its client sends, or the function behind it.")
+                .AppendLine("Your test may write what has to be there beforehand into the database, but not the record in question. If")
                 .AppendLine("the project has no way to write it, drop the suspicion.");
         }
 

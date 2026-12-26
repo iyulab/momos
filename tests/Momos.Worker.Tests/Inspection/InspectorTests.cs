@@ -611,6 +611,32 @@ public sealed class InspectorTests
         Assert.False(app.IsUp);
     }
 
+    [Theory]
+    [InlineData("POST http://localhost:5173/$data/Orders", 1)]
+    [InlineData("/$data/Orders", 1)]
+    [InlineData("GET /$data/Customers", 0)]
+    public async Task ARuleForStoredData_IsTriedOnTheScreen_AndTheRequestThatThePageSentCounts(string storedBy, int findings)
+    {
+        HasScreens();
+        _application = Application();
+        _storedData = Pass(Records("Order"), Rule("a number exists once", ordinary: true));
+        var check = Pass(Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
+        {
+            ["category"] = FindingCategory.FunctionalDefect,
+            ["description"] = "The order is stored twice",
+            ["steps"] = "Enter it twice",
+            ["output"] = "Orders of today",
+            ["storedBy"] = storedBy,
+        }));
+
+        var record = await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(), Pass(), check);
+
+        Assert.Equal(findings, record.Findings.Findings.Count);
+        Assert.Contains("Open the screen where its users enter this record", Prompt(check));
+        Assert.Contains("Sign in as admin.", Prompt(check));
+        Assert.Single(check.LastOptions!.Tools!, t => t.Name == "RestartApp");
+    }
+
     [Fact]
     public async Task PartOfTheAreas_IsKeptForTheScreens()
     {

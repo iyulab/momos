@@ -22,6 +22,7 @@ internal sealed class FakeApp
     public FakeWebRuntimeProvider Browser() => new([
         AIFunctionFactory.Create((string url) => IsUp ? "### Page" : "### Error\nERR_CONNECTION_REFUSED", "browser_navigate"),
         AIFunctionFactory.Create(() => IsUp ? "- heading \"Orders of today\"" : "", "browser_snapshot"),
+        AIFunctionFactory.Create(() => "4. [GET] http://localhost:5173/$data/Customers => [200] OK\n5. [POST] http://localhost:5173/$data/Orders => [201] Created", "browser_network_requests"),
     ]);
 
     public ExecutionCommandResult? Respond(ExecutionCommand command)

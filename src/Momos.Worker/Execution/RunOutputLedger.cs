@@ -47,7 +47,17 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     }
 
     /// <summary>Whether the agent's own commands contain <paramref name="text"/>, such as a call in the test it wrote.</summary>
-    public bool Typed(string text) => Normalize(text) is { Length: > 0 } sought && _typed.Exists(t => t.Contains(sought, StringComparison.Ordinal));
+    public bool Typed(string text) => Unescaped(Normalize(text)) is { Length: > 0 } sought && _typed.Exists(t => Unescaped(t).Contains(sought, StringComparison.Ordinal));
+
+    /// <summary>Whether a page in the browser sent a request that writes to <paramref name="address"/>, as the browser's own list of requests tells.</summary>
+    public bool Sent(string address) => address.StartsWith('/') && _entries.Exists(e => !e.IsCommand && e.Source.StartsWith("browser_network_request", StringComparison.Ordinal)
+        && WritingRequest().Matches(e.Output).Any(m => m.Groups[1].Value.Contains(address, StringComparison.Ordinal)));
+
+    // A "$" in an address is written "\$" inside a quoted shell string.
+    private static string Unescaped(string text) => text.Replace("\\", string.Empty, StringComparison.Ordinal);
+
+    [GeneratedRegex(@"\[(?:POST|PUT|PATCH)\]\s+(\S+)", RegexOptions.CultureInvariant)]
+    private static partial Regex WritingRequest();
 
     /// <summary>Records what a browser showed. A page's text may well be in the repository too; that it was on the screen is what counts.</summary>
     public void AddBrowserCall(string tool, string summary, string output)

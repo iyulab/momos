@@ -179,8 +179,8 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         [Description("The defect: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
-        [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test. " +
-            "Empty if your test wrote to the database itself, through SQL or through the project's data context.")] string? storedBy = null,
+        [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test " +
+            "or in what browser_network_requests returned. Empty if your test wrote to the database itself, through SQL or through the project's data context.")] string? storedBy = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(storedBy) || StoringCall.WritesItself(storedBy))
@@ -189,9 +189,9 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
                 + "function that handles it, twice if it is about a second one, and quote what is stored then. If no way into the project stores it, call DropSuspicion.");
         }
 
-        return outputs.Typed(StoringCall.InTest(storedBy))
+        return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
             ? await _reporting.ReportFinding(category, description, steps, output, cancellationToken)
-            : _reporting.Refuse("what StoredBy names stands in none of your commands. Copy it from the test you ran.");
+            : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it and copy the address.");
     }
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>

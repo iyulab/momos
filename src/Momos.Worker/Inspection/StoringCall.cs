@@ -12,7 +12,11 @@ public static partial class StoringCall
     /// The part of it that stands in a test: "POST /orders (the intake endpoint)" is written there as a method call and
     /// "/orders". Compared whole, the usual way to name a request refused findings that showed the project storing it.
     /// </summary>
-    public static string InTest(string storedBy) => Address().Match(storedBy) is { Success: true } address ? address.Value.TrimEnd('.', ';', ':') : storedBy.Trim();
+    public static string InTest(string storedBy) => Address().Match(Host().Replace(storedBy, string.Empty)) is { Success: true } address ? address.Value.TrimEnd('.', ';', ':') : storedBy.Trim();
+
+    // A script may put the address together from the host and the rest.
+    [GeneratedRegex(@"https?://[^\s/""'`]+(?=/)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Host();
 
     [GeneratedRegex(@"\bINSERT\s+INTO\b|SaveChanges|ExecuteSql|\.Add(?:Range)?(?:Async)?\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex OwnWrite();
