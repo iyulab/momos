@@ -56,6 +56,7 @@ public sealed class AppToolsTests
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
         Assert.NotNull(tools.OwedRecords());
         Assert.Contains("1 of them have no entry", tools.FinishRecords(["calendar 1"]));
+        Assert.Contains("for line 2 was not read back", tools.FinishRecords(["calendar 1", "order 77"]));
         tools.FinishRecords(["calendar 1", "calendar 1 too"]);
 
         Assert.Null(tools.OwedRecords());

@@ -170,14 +170,14 @@ public static class InspectionPrompts
             .AppendLine("   the next. Which request a page sends you see by entering one on it and calling browser_network_requests.")
             .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project")
             .AppendLine("   itself would write it.")
-            .AppendLine("4. Two of each kind are enough. Of the records that the list says will be entered, leave the entering to the testers: they need what comes before.")
+            .AppendLine("4. Where a line of the list is about a kind of record, put one of that very kind in, with everything it belongs to; one of each is enough.")
             .AppendLine("5. Put what worked together in one script, that also signs in, and call RecordRecords with it: as soon as the first records go in, then again")
             .AppendLine("   with the rest. RestartApp gives you the application as it starts, without what you entered. End with FinishRecords.")
             .AppendLine()
             .AppendLine("What the testers will do:")
             .AppendLine("<data>");
         var line = 0;
-        foreach (var entry in areas.Select(a => $"{a.Name}: {a.Files}").Concat(stored.Select(r => $"enter twice, or wrongly: {r}")))
+        foreach (var entry in areas.Select(a => $"{a.Name}: {a.Files}").Concat(stored.Select(r => $"a second one, or a wrong one, of this record: {r}")))
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"{++line}. {entry}");
         }

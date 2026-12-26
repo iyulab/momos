@@ -281,7 +281,7 @@ public sealed partial class AppTools(
 
     [Description("Finish: say with which record each line of your list begins, or that you cannot get records in.")]
     public string FinishRecords(
-        [Description("One entry for each line of the list, in its order: the record a tester begins with, by the id or number that was read back, " +
+        [Description("One entry for each line of the list, in its order: the record it is about, its kind and the id or number that your script read back, " +
             "or \"none: \" and why it cannot be put in.")] string[] beginnings)
     {
         var missing = _listed - (beginnings ?? []).Count(b => !string.IsNullOrWhiteSpace(b));
@@ -290,8 +290,17 @@ public sealed partial class AppTools(
             return _answer = $"Rejected: the list has {_listed} lines, and {missing} of them have no entry.";
         }
 
+        // Whoever had put in customers and products alone said that every line had its record.
+        var readBack = App?.Records?.Notes ?? string.Empty;
+        var unknown = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => !IsNone(b.Text) && !Marks().Matches(b.Text).Any(m => readBack.Contains(m.Value, StringComparison.OrdinalIgnoreCase)))
+            .Select(b => b.Line).ToList();
+        if (unknown.Count > 0)
+        {
+            return _answer = $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.";
+        }
+
         // Said once: with a customer and a product in place the first one stopped, and nobody could begin with an order.
-        var without = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => b.Text.StartsWith("none", StringComparison.OrdinalIgnoreCase)).ToList();
+        var without = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => IsNone(b.Text)).ToList();
         if (without.Count > 0 && !_askedForTheRest)
         {
             _askedForTheRest = true;
@@ -308,6 +317,12 @@ public sealed partial class AppTools(
 
         return "Noted. Finish now.";
     }
+
+    private static bool IsNone(string entry) => entry.StartsWith("none", StringComparison.OrdinalIgnoreCase);
+
+    // An id, a number or a code: a word with a digit in it.
+    [GeneratedRegex(@"[\w-]*\d[\w-]*", RegexOptions.CultureInvariant)]
+    private static partial Regex Marks();
 
     private static string Clip(string text) =>
         text.Length <= MaxPrinted ? text : $"{text[..(MaxPrinted / 2)]}\n...\n{text[^(MaxPrinted / 2)..]}";
