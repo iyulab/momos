@@ -18,6 +18,8 @@ public sealed class StoringCallTests
     [Theory]
     [InlineData("- row: Kim  3\n- row: Kim 3", true, true, "Kim 3")]
     [InlineData("- row: Kim 3", false, true, "Kim 3")]
+    [InlineData("- row [ref=e1]:\n- gridcell \"Kim\" [ref=e2]\n- gridcell \"3\" [ref=e3]\n- row [ref=e4]:\n- gridcell \"Kim\" [ref=e5]\n- gridcell \"3\" [ref=e6]", true, true, "Kim | 3")]
+    [InlineData("- gridcell \"Kim\"\n- gridcell \"3\"\n- gridcell \"Kim\"\n- gridcell \"4\"", false, true, "Kim 3")]
     [InlineData("{\"ids\":[\"a1\",\"b2\"]}", true, true, "a1", "b2")]
     [InlineData("{\"ids\":[\"a1\",\"b2\"]}", false, true, "a1", "c3")]
     [InlineData("{\"ids\":[\"a1\"]}", false, true, "a1", " a1 ")]
