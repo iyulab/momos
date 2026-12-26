@@ -73,7 +73,7 @@ public sealed class Inspector(
             if (database is not null)
             {
                 await RunAsync("database test", tools.ForTest(), InspectionPrompts.DatabaseTest(project, Setup()),
-                    o.MaxDatabaseTokens, InspectionPrompts.DatabaseTestWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
+                    o.MaxDatabaseTestTokens, InspectionPrompts.DatabaseTestWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
                     missing: () => tools.Prepared!.Test is null && tools.Without is null ? InspectionPrompts.DatabaseTestWrapUp : null);
             }
 

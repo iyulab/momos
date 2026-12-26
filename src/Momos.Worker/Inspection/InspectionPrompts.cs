@@ -375,6 +375,11 @@ public static class InspectionPrompts
                 text.AppendLine("The notes above were written before it was there: where they say that something cannot run for want of it, it can now.");
             }
 
+            if (setup.Database is { Test: null, WithoutTest: { } stopped })
+            {
+                text.AppendLine().AppendLine("No test runs the project against it yet. The tester who tried left this:").AppendLine(stopped);
+            }
+
             if (setup.Database?.Test is { } test)
             {
                 if (test.Notes is not null)

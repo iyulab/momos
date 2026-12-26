@@ -131,6 +131,7 @@ public sealed class DatabaseToolsTests
 
         Assert.NotNull(tools.Prepared);
         Assert.Null(tools.Prepared.Test);
+        Assert.Equal("The sign-in service is missing.", tools.Prepared.WithoutTest);
     }
 
     [Theory]

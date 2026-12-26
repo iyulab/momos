@@ -463,6 +463,24 @@ public sealed class InspectorTests
         Assert.DoesNotContain("cannot start their own", prompt);
     }
 
+    [Fact]
+    public async Task HowFarTheTestForTheDatabaseGot_IsHandedOn_WhenThereIsNone()
+    {
+        _services = new Database();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c.Name == "sh" ? new ExecutionCommandResult(true, "ok", null, 1) : respond(c);
+        _database = Pass(
+            Call("StartService", new() { ["service"] = "postgres" }),
+            Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }));
+        _databaseTest = Pass(Call("GiveUpDatabase", new() { ["reason"] = "Only the first user is missing." }));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, Pass(Setup("dotnet build"), Area("ordering")), Pass(Suspect("empty order")), check);
+
+        Assert.Contains("Only the first user is missing.", Prompt(check));
+        Assert.Contains("tests/ExampleTest.cs", Prompt(check));
+    }
+
     [Theory]
     [InlineData("Id")]
     [InlineData("ProofId")]

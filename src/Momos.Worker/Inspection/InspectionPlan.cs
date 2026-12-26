@@ -8,7 +8,8 @@ public sealed record SandboxSetup(string Notes, string? Example, PreparedDatabas
 /// <summary>The project's own database in a service next to the sandbox, handed on after its commands ran.</summary>
 /// <param name="ResetCommand">Makes it clean again, with the schema.</param>
 /// <param name="Test">Runs the project against it; null when none could be made to run.</param>
-public sealed record PreparedDatabase(string ResetCommand, string Connection, DatabaseTest? Test);
+/// <param name="WithoutTest">How far the tester got who could not make one run, in its own words.</param>
+public sealed record PreparedDatabase(string ResetCommand, string Connection, DatabaseTest? Test, string? WithoutTest = null);
 
 public sealed record DatabaseTest(string Path, string Content, string Command, string? Notes);
 

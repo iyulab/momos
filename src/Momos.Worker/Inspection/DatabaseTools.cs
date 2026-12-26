@@ -146,6 +146,13 @@ public sealed partial class DatabaseTools(
         }
 
         Without = reason.Trim();
+
+        // How far it got is worth handing on even without a test: the file it leaves and the one thing that was missing.
+        if (Prepared is { Test: null })
+        {
+            Prepared = Prepared with { WithoutTest = Without };
+        }
+
         return "Noted. Finish now.";
     }
 
