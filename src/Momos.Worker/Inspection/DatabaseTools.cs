@@ -22,12 +22,20 @@ public sealed partial class DatabaseTools(
     private const int MaxTest = 16_000;
 
     private bool _refusalSaid;
+    private string? _databaseAnswer;
+    private string? _testAnswer;
 
     /// <summary>The database as it was proved to work, with the test once that ran too; null until then.</summary>
     public PreparedDatabase? Prepared { get; private set; }
 
     /// <summary>Why there is none, or no test for it, in the tester's own words; null when it gave no reason.</summary>
     public string? Without { get; private set; }
+
+    /// <summary>What the pass that sets the database up still owes; null when nothing.</summary>
+    public string? OwedDatabase() => Prepared is null && Without is null ? HandOver.Owed(InspectionPrompts.DatabaseWrapUp, outputs, _databaseAnswer) : null;
+
+    /// <summary>What the pass that writes a test for it still owes; null when nothing.</summary>
+    public string? OwedTest() => Prepared is { Test: null } && Without is null ? HandOver.Owed(InspectionPrompts.DatabaseTestWrapUp, outputs, _testAnswer) : null;
 
     public IReadOnlyList<AIFunction> ForDatabase() => [AIFunctionFactory.Create(RecordDatabase), AIFunctionFactory.Create(GiveUpBeforeDatabase, nameof(GiveUpDatabase))];
 
@@ -43,7 +51,10 @@ public sealed partial class DatabaseTools(
     public async Task<string> RecordDatabase(
         [Description("One shell line that drops the project's database in the service if it is there and creates it again with the whole schema.")] string resetCommand,
         [Description("How to connect to that database, as the project's setting for it wants it.")] string connection,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        _databaseAnswer = await TakeDatabaseAsync(resetCommand, connection, cancellationToken);
+
+    private async Task<string> TakeDatabaseAsync(string resetCommand, string connection, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(resetCommand) || string.IsNullOrWhiteSpace(connection))
         {
@@ -76,7 +87,10 @@ public sealed partial class DatabaseTools(
         [Description("What of the project stored the record: the address of the request, or the name of the project's own function that the test calls, exactly as it stands in the test. " +
             "Not SQL, and not the project's data context.")] string storedBy,
         [Description("What a tester needs to know to write another one: the records it needs first, how it signs in, what does not work.")] string? notes = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        _testAnswer = await TakeTestAsync(test, command, storedBy, notes, cancellationToken);
+
+    private async Task<string> TakeTestAsync(string test, string command, string storedBy, string? notes, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(test) || string.IsNullOrWhiteSpace(command))
         {

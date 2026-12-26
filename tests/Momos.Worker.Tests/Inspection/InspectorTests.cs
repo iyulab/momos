@@ -464,6 +464,39 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task ATesterWhoGetsOnWithTheTest_IsAskedForItAgain_AndOneWhoDoesNothingIsLetGo()
+    {
+        _services = new Database();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c.Name == "sh" ? new ExecutionCommandResult(true, "stored 1", null, 1) : respond(c);
+        static FakeChatClient Prepare() => Pass(
+            Call("StartService", new() { ["service"] = "postgres" }),
+            Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }));
+        ChatResponse HandOver(string storedBy) => Call("RecordDatabaseTest", new()
+        {
+            ["test"] = "tests/OrderOnDatabase.cs",
+            ["command"] = "DB=Host=postgres dotnet test --filter OrderOnDatabase",
+            ["storedBy"] = storedBy,
+        });
+        _database = Prepare();
+        _databaseTest = Pass(HandOver("INSERT INTO orders"), Done(), Try(), Done(), HandOver("Submit"));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, Pass(Area("ordering")), Pass(Suspect("empty order")), check);
+
+        Assert.Contains("The example test, tests/OrderOnDatabase.cs", Prompt(check));
+        Assert.Contains("the answer was:\nRejected: StoredBy must name", Prompt(_databaseTest));
+
+        _database = Prepare();
+        _databaseTest = Pass(Try(), Done(), Done(), HandOver("Submit"));
+        check = Pass(Try(), Drop());
+
+        await InspectAsync(null, Pass(Area("ordering")), Pass(Suspect("empty order")), check);
+
+        Assert.DoesNotContain("tests/OrderOnDatabase.cs", Prompt(check));
+    }
+
+    [Fact]
     public async Task HowFarTheTestForTheDatabaseGot_IsHandedOn_WhenThereIsNone()
     {
         _services = new Database();
