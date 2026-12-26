@@ -95,7 +95,9 @@ public sealed class Inspector(
         if (app is not null)
         {
             await RunAsync("application", [.. app.ForSetup(), .. startService], InspectionPrompts.App(project, areas, Setup()),
-                o.MaxAppTokens, InspectionPrompts.AppWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.Owed, web: beside!.Tools);
+                o.MaxAppTokens, InspectionPrompts.AppWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.Owed, web: beside!.Tools,
+                // Whoever has to start it again has to sign in again too, or it cannot be handed over.
+                neededToFinish: tool => tool.StartsWith("browser_", StringComparison.Ordinal));
             await app.EndAsync(cancellationToken);
             logger.LogInformation("Application for the testers: {Address}; {Reason}", app.App?.Address ?? "none", app.Without ?? "not given up");
         }
@@ -226,11 +228,12 @@ public sealed class Inspector(
         TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
 
         async Task<PassOutcome> RunAsync(
-            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null, IReadOnlyList<AIFunction>? web = null)
+            string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null, IReadOnlyList<AIFunction>? web = null,
+            Func<string, bool>? neededToFinish = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice)));
+            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice), neededToFinish));
             var outcome = await runner.RunAsync(
                 token => loops.CreateInspectionLoopAsync(session, project.Id, tools, web ?? browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
                 prompt, new PassLimits(budget, slice), missing);

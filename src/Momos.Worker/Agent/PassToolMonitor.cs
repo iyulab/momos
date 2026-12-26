@@ -20,7 +20,8 @@ namespace Momos.Worker.Agent;
 public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null, PassToolMonitor.WrapUp? wrapUp = null)
 {
     /// <summary>What to tell the agent when <paramref name="Budget"/> or <paramref name="Time"/> is nearly spent.</summary>
-    public sealed record WrapUp(TokenBudget Budget, string Instruction, PassTime? Time = null);
+    /// <param name="IsNeeded">The reading tools that still run then, because the pass cannot be finished without them.</param>
+    public sealed record WrapUp(TokenBudget Budget, string Instruction, PassTime? Time = null, Func<string, bool>? IsNeeded = null);
 
     /// <summary>The time a pass has, counted from when this was made.</summary>
     public sealed class PassTime(TimeProvider clock, TimeSpan limit)
@@ -82,7 +83,7 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
     /// when the call may run.</summary>
     private string? RefusedRead(string tool)
     {
-        if (!IsReading(tool) || WrapUpNotice() is not { } notice)
+        if (!IsReading(tool) || wrapUp?.IsNeeded?.Invoke(tool) == true || WrapUpNotice() is not { } notice)
         {
             return null;
         }

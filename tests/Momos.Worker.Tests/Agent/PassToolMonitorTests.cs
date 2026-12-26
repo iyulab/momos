@@ -132,6 +132,19 @@ public sealed class PassToolMonitorTests
     }
 
     [Fact]
+    public async Task WhatThePassCannotBeFinishedWithout_StillRuns()
+    {
+        var budget = new TokenBudget(1_000);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10, wrapUp: new(budget, "Finish now.", IsNeeded: tool => tool == "RunCommand"));
+        var (read, _) = Tools(monitor);
+        budget.Charge(900);
+
+        Assert.StartsWith("ran a", await Text(read, Read("a")), StringComparison.Ordinal);
+        Assert.Equal("ran b", await Text(read, Read("b")));
+        Assert.Equal(0, monitor.RefusedReads);
+    }
+
+    [Fact]
     public async Task TimeNearlyUp_IsAnnounced_AndReadingStops()
     {
         var clock = new FakeTimeProvider();
