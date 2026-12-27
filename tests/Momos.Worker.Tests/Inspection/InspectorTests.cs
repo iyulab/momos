@@ -394,6 +394,21 @@ public sealed class InspectorTests
         Assert.Equal(tried, Outcomes(await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()))).Length);
     }
 
+    [Theory]
+    [InlineData("CREATE NONCLUSTERED INDEX IX_Item ON Proof (ItemId);\nCREATE UNIQUE INDEX UK_Token ON Proof (Token);", 1)]
+    [InlineData("CREATE TABLE Proof (\n Id INT PRIMARY KEY,\n ItemId INT,\n Round INT\n);", 1)]
+    [InlineData("CREATE TABLE Proof (\n ItemId INT,\n Round INT,\n CONSTRAINT UK_Proof UNIQUE\n (\n  [ItemId] ASC,\n  [Round] ASC\n )\n);", 0)]
+    [InlineData("CREATE TRIGGER OneRound ON Proof AFTER INSERT AS\nIF EXISTS (SELECT 1) ROLLBACK;", 0)]
+    public async Task ACheckCitedInSql_HasToStandThere(string sql, int tried)
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c is { Name: "git", Args: ["show", "HEAD:Proof.sql"] } ? new ExecutionCommandResult(true, sql, null, 1) : respond(c);
+        static ChatResponse Cited() => Identity("Proof", ["ItemId", "Round"], checkedAt: "Proof.sql 1-9");
+        _storedData = Pass(Records("Proof"), Cited(), Cited(), Identity("Proof", ["ItemId", "Round"]));
+
+        Assert.Equal(tried, Outcomes(await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()))).Length);
+    }
+
     [Fact]
     public async Task AnIdentityWithoutAnActionOrHarm_IsNotTried()
     {

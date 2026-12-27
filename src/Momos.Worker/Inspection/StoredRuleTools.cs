@@ -221,8 +221,16 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
                     + "Leave CheckedAt empty and say in TwiceBy and Harm what happens — or send the same again if those lines do refuse it.");
             }
 
-            return await sources.ReadAsync(PlaceOf(checkedAt).File, PlaceOf(checkedAt).Lines, cancellationToken) is null
-                ? Again($"Rejected: there is no file '{PlaceOf(checkedAt).File}' in the repository. Give the file and lines of the check, or leave CheckedAt empty if there is none.")
+            if (await sources.ReadAsync(PlaceOf(checkedAt).File, PlaceOf(checkedAt).Lines, cancellationToken) is not { } check)
+            {
+                return Again($"Rejected: there is no file '{PlaceOf(checkedAt).File}' in the repository. Give the file and lines of the check, or leave CheckedAt empty if there is none.");
+            }
+
+            // Asked whether those lines do refuse it, a tester sent them again, and the rule passed for one that holds. In SQL
+            // it can be read off: only code needs a reader.
+            return PlaceOf(checkedAt).File.EndsWith(".sql", StringComparison.OrdinalIgnoreCase) && !RefusesInSql(check, columns)
+                ? Again($"Rejected: nothing in those lines makes {string.Join(" and ", columns)} unique. An index that is not UNIQUE, a foreign key or a CHECK of one value refuses no second one. "
+                    + "Leave CheckedAt empty and say in TwiceBy and Harm what happens, or give the lines of the code that refuses it.")
                 : Hold($"{record}: {rule} — {checkedAt.Trim()}");
         }
 
@@ -252,11 +260,21 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
     private static string NoSuchFile(string file) => $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
 
+    private static bool RefusesInSql(string numberedLines, string[] columns)
+    {
+        var sql = LineNumber().Replace(numberedLines, string.Empty);
+        return Trigger().IsMatch(sql) || UniqueInSql().Matches(sql).Any(m => ColumnsIn(m.Groups["columns"].Value) is { Count: > 0 } over
+            && over.All(o => columns.Contains(o, StringComparer.OrdinalIgnoreCase)));
+    }
+
+    private static List<string> ColumnsIn(string list) => [.. Name().Matches(list).Select(m => m.Value)
+        .Where(n => !n.Equals("ASC", StringComparison.OrdinalIgnoreCase) && !n.Equals("DESC", StringComparison.OrdinalIgnoreCase))];
+
     // A unique index over some of the columns that tell two apart refuses the second one all the more. One that
     // skips some rows may hold for a token that is often empty and say nothing about the record: a reader decides.
     private static bool HoldsApart(string constraint, string[] columns) =>
         UniqueOver().Match(constraint) is { Success: true } unique
-        && Name().Matches(unique.Groups["columns"].Value).Select(m => m.Value).Where(n => !n.Equals("ASC", StringComparison.OrdinalIgnoreCase) && !n.Equals("DESC", StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } over
+        && ColumnsIn(unique.Groups["columns"].Value) is { Count: > 0 } over
         && over.All(o => columns.Contains(o, StringComparer.OrdinalIgnoreCase))
         && !Filtered().IsMatch(constraint);
 
@@ -356,6 +374,15 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     // "CONSTRAINT UK_No UNIQUE (OrderId, No)", "CREATE UNIQUE INDEX UK_No ON dbo.Line ([OrderId] ASC)", "HasIndex(l => new { l.OrderId, l.No }).IsUnique()".
     [GeneratedRegex(@"\bunique\b[^(]*\((?<columns>[^)]*)\)|HasIndex\s*\(\s*\w+\s*=>\s*(?:new\s*\{)?(?<columns>[^)}]*)[)}].*IsUnique\(\s*(?:true\s*)?\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UniqueOver();
+
+    [GeneratedRegex(@"\b(?:unique|primary\s+key)\b[^(;]*\((?<columns>[^)]*)\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UniqueInSql();
+
+    [GeneratedRegex(@"\bcreate\s+(?:or\s+(?:alter|replace)\s+)?trigger\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Trigger();
+
+    [GeneratedRegex(@"^\d+: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex LineNumber();
 
     [GeneratedRegex(@"\)\s*where\b|HasFilter\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Filtered();
