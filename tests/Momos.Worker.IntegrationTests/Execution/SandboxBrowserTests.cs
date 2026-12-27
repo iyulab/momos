@@ -71,7 +71,7 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         Assert.Contains("no request that stores something", await app.RecordRecords("async () => (await fetch('/')).text()", "None.", cancellationToken: token));
         Assert.Contains("no request that stores something", await app.RecordRecords("async () => { await fetch('/records/login', { method: 'PUT', body: 'user-1' }); return 'order-1'; }", "None.", cancellationToken: token));
         Assert.Contains("stood in an answer of the application", await app.RecordRecords("async () => { await fetch('/records/2', { method: 'PUT', body: 'x' }); await fetch('/records/2'); return 'order-1'; }", "None.", cancellationToken: token));
-        app.ForRecords(["the calendar"]);
+        await app.ForRecordsAsync(["the calendar"], token);
         const string put = "async () => { await fetch('/records/1', { method: 'PUT', body: 'say \"calendar c-17\"' }); return [await (await fetch('/records/1')).text()]; }";
         var recorded = await app.RecordRecords(put, "One calendar.", cancellationToken: token);
         Assert.Contains("put in after every start", recorded);

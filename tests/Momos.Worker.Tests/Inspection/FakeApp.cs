@@ -35,6 +35,12 @@ internal sealed class FakeApp
     /// <summary>What makes its database clean.</summary>
     public const string Reset = "reset the database";
 
+    /// <summary>The program that reads, keeps and brings back its database.</summary>
+    public const string Loader = "/tmp/momos/apply-postgres";
+
+    /// <summary>What that program says the tables hold.</summary>
+    public string Rows { get; set; } = "Order\t0\nLog\t0";
+
     public const string PutRecords = "async () => putRecords()";
 
     /// <summary>One that returns something and stored nothing.</summary>
@@ -81,6 +87,15 @@ internal sealed class FakeApp
         if (script == Reset)
         {
             Log.Add(script);
+        }
+        else if (script.StartsWith(Loader, StringComparison.Ordinal))
+        {
+            if (script.Contains("--bring-back", StringComparison.Ordinal))
+            {
+                Log.Add("bring back");
+            }
+
+            return new ExecutionCommandResult(true, Rows, null, 1);
         }
         else if (script.Contains("setsid", StringComparison.Ordinal))
         {

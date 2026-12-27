@@ -56,6 +56,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     public bool Sent(string address) => address.StartsWith('/') && _entries.Exists(e => !e.IsCommand && e.Source.StartsWith("browser_network_request", StringComparison.Ordinal)
         && WritingRequest().Matches(e.Output).Any(m => m.Groups[1].Value.Contains(address, StringComparison.Ordinal)));
 
+    /// <summary>Whether any call that did more than read files returned <paramref name="text"/>.</summary>
+    public bool Returned(string text) => _entries.Exists(e => !e.OnlyReads && e.Output.Contains(text, StringComparison.Ordinal));
+
     // A "$" in an address is written "\$" inside a quoted shell string.
     private static string Unescaped(string text) => text.Replace("\\", string.Empty, StringComparison.Ordinal);
 

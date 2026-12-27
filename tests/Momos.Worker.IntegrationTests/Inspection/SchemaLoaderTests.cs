@@ -53,6 +53,17 @@ public sealed class SchemaLoaderTests : IAsyncLifetime
         Assert.Equal("id\tnothing\n7\tNULL", (await ShAsync(session, $"{query} 'SELECT id, NULL AS nothing FROM b_order'")).Trim());
         Assert.Contains("nowhere", (await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{query} 'SELECT 1 FROM nowhere'"]), token)).Error);
 
+        // Kept with what is in it, and brought back also after somebody built it anew.
+        var database = new AppDatabase(_sandbox, session,
+            new PreparedDatabase("true", new NpgsqlConnectionStringBuilder(_server.GetConnectionString()) { Database = "it's new" }.ConnectionString, null), loaders);
+        Assert.Equal(new Dictionary<string, long> { ["a_line"] = 0, ["b_order"] = 1 }, await database.RowsAsync(token));
+        Assert.Null((await database.KeepAsync(token)).Problem);
+        await ShAsync(session, $"{loader} '{connection}' schema/tables");
+        Assert.Equal(0, (await database.RowsAsync(token))!["b_order"]);
+        Assert.Null(await database.ResetAsync(token));
+        Assert.Equal(1, (await database.RowsAsync(token))!["b_order"]);
+        Assert.Null(await database.ResetAsync(token));
+
         var refused = await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{loader} '{connection}' schema"]), token);
         Assert.False(refused.Success);
         Assert.Contains("Refused: schema/other/x.sql", refused.Error);

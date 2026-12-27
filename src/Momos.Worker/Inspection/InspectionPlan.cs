@@ -25,10 +25,10 @@ public sealed record InspectionArea(string Name, string Files, string ExpectedBe
 public sealed record RunningApp(string Command, string Address, string Notes, AppRecords? Records = null);
 
 /// <summary>The records that testers find in the application.</summary>
-/// <param name="Script">Puts them in from the page that opens first.</param>
+/// <param name="Script">Puts them in from the page that opens first; null when the database is kept with them in it.</param>
 /// <param name="Command">Run before it, for what the application itself does not create.</param>
 /// <param name="Notes">What they are, with what was read back.</param>
-public sealed record AppRecords(string Script, string? Command, string Notes);
+public sealed record AppRecords(string? Script, string? Command, string Notes);
 
 /// <summary>Something that may be wrong and has not been tried yet.</summary>
 /// <param name="Title">The suspected defect in one line.</param>

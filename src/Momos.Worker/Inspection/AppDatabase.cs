@@ -1,0 +1,65 @@
+using System.Globalization;
+using Momos.Worker.Execution;
+
+namespace Momos.Worker.Inspection;
+
+/// <summary>
+/// The database behind the application in the sandbox: clean before every start, or, once somebody put records into it, as
+/// they left it. Whatever way the records went in, they are kept. Asked to write a script that puts them in again, testers
+/// spent more on the script than on the records, and some had none when their tokens were gone.
+/// </summary>
+/// <param name="loaders">The programs of <see cref="SchemaLoader"/> that were built in this sandbox.</param>
+public sealed class AppDatabase(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, PreparedDatabase database, IReadOnlyList<string> loaders)
+{
+    private string? _loader;
+
+    /// <summary>Whether records are kept, which every start then brings back.</summary>
+    public bool IsKept { get; private set; }
+
+    /// <summary>How many rows each table has; null when the database cannot be read, and so not be kept either.</summary>
+    public async Task<IReadOnlyDictionary<string, long>?> RowsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var loader in _loader is null ? loaders : [_loader])
+        {
+            if (await RunAsync(loader, "--rows", cancellationToken) is { Success: true } answer)
+            {
+                _loader = loader;
+                return Rows(answer.Output);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Keeps it as it is now; what it holds, or null and why it could not be kept.</summary>
+    public async Task<(IReadOnlyDictionary<string, long>? Rows, string? Problem)> KeepAsync(CancellationToken cancellationToken)
+    {
+        if (_loader is null)
+        {
+            return (null, "nothing here can read it");
+        }
+
+        var answer = await RunAsync(_loader, "--keep", cancellationToken);
+        IsKept = answer.Success;
+        return answer.Success ? (Rows(answer.Output), null) : (null, $"{answer.Output}\n{answer.Error}".Trim());
+    }
+
+    public void Forget() => IsKept = false;
+
+    /// <summary>Makes it what every tester begins with; why that failed, or null.</summary>
+    public async Task<string?> ResetAsync(CancellationToken cancellationToken)
+    {
+        var answer = IsKept ? await RunAsync(_loader!, "--bring-back", cancellationToken)
+            : await runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", database.ResetCommand]), cancellationToken);
+        return answer.Success ? null : $"{answer.Output}\n{answer.Error}".Trim();
+    }
+
+    private Task<ExecutionCommandResult> RunAsync(string loader, string mode, CancellationToken cancellationToken) =>
+        runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{loader} {mode} \"$1\"", "sh", database.Connection]), cancellationToken);
+
+    private static Dictionary<string, long> Rows(string? output) =>
+        (output ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim().Split('\t'))
+            .Where(p => p.Length == 2 && long.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            .GroupBy(p => p[0], StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Sum(p => long.Parse(p[1], CultureInfo.InvariantCulture)), StringComparer.Ordinal);
+}

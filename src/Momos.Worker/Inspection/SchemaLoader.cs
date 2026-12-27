@@ -144,6 +144,64 @@ public static partial class SchemaLoader
             }
         }
 
+        if (args is [_, "--rows" or "--keep" or "--bring-back", var whole])
+        {
+            try
+            {
+                var at = new DbConnectionStringBuilder { ConnectionString = whole };
+                var name = new[] { "Database", "Initial Catalog" }.Where(at.ContainsKey).Select(k => (string)at[k]).FirstOrDefault() ?? "";
+                var original = sqlServer ? $"[{name.Replace("]", "]]")}]" : $"\"{name.Replace("\"", "\"\"")}\"";
+                if (args[1] != "--bring-back")
+                {
+                    using var inside = new __CONNECTION__(whole);
+                    inside.Open();
+                    using var tables = inside.CreateCommand();
+                    tables.CommandText = sqlServer
+                        ? "SELECT t.name, SUM(p.rows) FROM sys.tables t JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1) GROUP BY t.name ORDER BY t.name"
+                        : "SELECT table_name, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text "
+                            + "FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1";
+                    using var counted = tables.ExecuteReader();
+                    while (counted.Read())
+                    {
+                        Console.WriteLine($"{counted.GetValue(0)}\t{counted.GetValue(1)}");
+                    }
+                }
+
+                if (args[1] == "--rows")
+                {
+                    return 0;
+                }
+
+                __CONNECTION__.ClearAllPools();
+                at.Remove("Initial Catalog");
+                at["Database"] = sqlServer ? "master" : "postgres";
+                using var outside = new __CONNECTION__(at.ConnectionString);
+                outside.Open();
+                var literal = name.Replace("'", "''");
+                string[] steps = (args[1], sqlServer) switch
+                {
+                    ("--keep", true) => [$"BACKUP DATABASE {original} TO DISK = N'momos-kept.bak' WITH INIT, COPY_ONLY"],
+                    ("--keep", false) => ["DROP DATABASE IF EXISTS momos_kept WITH (FORCE)",
+                        $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{literal}' AND pid <> pg_backend_pid()",
+                        $"CREATE DATABASE momos_kept TEMPLATE {original}"],
+                    (_, true) => [$"IF DB_ID(N'{literal}') IS NOT NULL ALTER DATABASE {original} SET SINGLE_USER WITH ROLLBACK IMMEDIATE",
+                        $"RESTORE DATABASE {original} FROM DISK = N'momos-kept.bak' WITH REPLACE"],
+                    _ => [$"DROP DATABASE IF EXISTS {original} WITH (FORCE)", $"CREATE DATABASE {original} TEMPLATE momos_kept"],
+                };
+                foreach (var step in steps)
+                {
+                    Run(outside, null, step);
+                }
+
+                return 0;
+            }
+            catch (DbException e)
+            {
+                Console.Error.WriteLine(e.Message);
+                return 1;
+            }
+        }
+
         if (args.Length < 3)
         {
             Console.Error.WriteLine("Usage: <connection with Database=...> <file or folder> ...");

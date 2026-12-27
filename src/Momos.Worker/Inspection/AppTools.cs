@@ -11,11 +11,11 @@ namespace Momos.Worker.Inspection;
 /// Runs the project's application in the sandbox for the testers who use its screens. The Worker starts and ends it, so
 /// each of them begins with the same data, and it does not hold on to the database while others reset it.
 /// </summary>
-/// <param name="resetDatabase">Makes the project's database clean; run before every start. Left to the command that starts the
-/// application, it was forgotten: the records then stood in the way of themselves, and were refused at every start but the first.</param>
+/// <param name="database">The project's database, if it was set up; made ready before every start. Left to the command that starts
+/// the application, that was forgotten: the records then stood in the way of themselves, and were refused at every start but the first.</param>
 public sealed partial class AppTools(
     IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, IWebRuntimeSession browser, RunOutputLedger outputs, ToolCallTraceSink trace, TimeProvider time,
-    string? resetDatabase = null)
+    AppDatabase? database = null)
 {
     // In a session of its own, so that everything it starts can be ended together. A process group is written "-123" without
     // "--" before it: not every sh takes that.
@@ -78,6 +78,8 @@ public sealed partial class AppTools(
     private bool _askedForTheRest;
     private HashSet<string> _kindsStored = [];
     private bool _toldWhatIsLeftOut;
+    private IReadOnlyDictionary<string, long>? _rowsBefore;
+    private string? _beginnings;
     private bool _finished;
     private readonly List<string> _refusals = [];
 
@@ -100,13 +102,19 @@ public sealed partial class AppTools(
     public string? WithoutRecords { get; private set; }
 
     /// <summary>The same for the pass that puts records into it.</summary>
-    public string? OwedRecords() => App is not null && !_finished ? HandOver.Owed($"{InspectionPrompts.RecordsWrapUp}\n{Lines(Enumerable.Range(1, _listed.Count))}", outputs, _answer) : null;
+    public string? OwedRecords() => App is null || _finished ? null
+        : FillsDatabase ? $"{InspectionPrompts.KeptRecordsWrapUp}\n{Lines(Enumerable.Range(1, _listed.Count))}\nYou have run {outputs.Runs} command(s) so far.{(_answer is null ? "" : $" The last answer was:\n{Clip(_answer)}")}"
+        : HandOver.Owed($"{InspectionPrompts.RecordsWrapUp}\n{Lines(Enumerable.Range(1, _listed.Count))}", outputs, _answer);
+
+    /// <summary>Whether a tester is putting records into a database that is kept as it leaves it, and so writes no script.</summary>
+    public bool FillsDatabase => _rowsBefore is not null;
 
     /// <param name="listed">What the pass was told that testers will do, line by line.</param>
-    public IReadOnlyList<AIFunction> ForRecords(IReadOnlyList<string> listed)
+    public async Task<IReadOnlyList<AIFunction>> ForRecordsAsync(IReadOnlyList<string> listed, CancellationToken cancellationToken)
     {
         _listed = listed;
-        return [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
+        _rowsBefore = database is null ? null : await database.RowsAsync(cancellationToken);
+        return FillsDatabase ? [AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)] : [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
     }
 
     public IReadOnlyList<AIFunction> ForSetup() => [AIFunctionFactory.Create(StartApp), AIFunctionFactory.Create(RecordApp), AIFunctionFactory.Create(GiveUpApp)];
@@ -200,6 +208,40 @@ public sealed partial class AppTools(
 
     private static bool IsLoopback(string host) => host is "localhost" or "127.0.0.1" or "[::1]" || host.EndsWith(".localhost", StringComparison.Ordinal);
 
+    /// <summary>Ends the pass that put records in: keeps the database as it is now, for every start after. Also when that pass ran out.</summary>
+    public async Task KeepRecordsAsync(CancellationToken cancellationToken)
+    {
+        if (_rowsBefore is not { } before || App is not { } app)
+        {
+            return;
+        }
+
+        _rowsBefore = null;
+        await EndAsync(cancellationToken);
+        var (rows, problem) = await database!.KeepAsync(cancellationToken);
+        var added = rows?.Where(r => r.Value > before.GetValueOrDefault(r.Key)).Select(r => $"{r.Key} {r.Value}").ToList() ?? [];
+        if (added.Count == 0)
+        {
+            database.Forget();
+            WithoutRecords = problem is null ? "nothing was put into the database" : $"the database could not be kept: {problem}";
+            return;
+        }
+
+        App = app with
+        {
+            Records = new AppRecords(null, null, $"Rows by table: {string.Join(", ", added)}. Look them up on the screens or in the database."
+                + (_beginnings is null ? " The tester who entered them did not get to say what they are." : $"\nWhat testers begin with:\n{_beginnings}")),
+        };
+        if (!await RestartAsync(cancellationToken))
+        {
+            database.Forget();
+            App = app;
+            WithoutRecords = "the application did not start with them in the database";
+        }
+
+        await EndAsync(cancellationToken);
+    }
+
     [Description("Hand over the script that puts records into the application. The application is started anew and the script is run in its first page before it is taken. " +
         "Call it as soon as part of the records go in, and again when there are more.")]
     public async Task<string> RecordRecords(
@@ -226,7 +268,7 @@ public sealed partial class AppTools(
         }
 
         var records = new AppRecords(script.Trim(), string.IsNullOrWhiteSpace(command) ? null : command.Trim(), notes.Trim());
-        var (put, said, answered, sent) = await PutAsync(records, cancellationToken);
+        var (put, said, answered, sent) = await PutAsync(records.Script!, records.Command, cancellationToken);
         if (!put)
         {
             return Refuse($"Rejected right after a new start: {said}\nWhat the application printed is in /tmp/momos-app.log.");
@@ -249,9 +291,9 @@ public sealed partial class AppTools(
     }
 
     /// <summary>Puts them into the application, which has just been started and shows its first page.</summary>
-    private async Task<(bool Put, string Said, string[] Answered, Sent Sent)> PutAsync(AppRecords records, CancellationToken cancellationToken)
+    private async Task<(bool Put, string Said, string[] Answered, Sent Sent)> PutAsync(string script, string? before, CancellationToken cancellationToken)
     {
-        if (records.Command is { } command && await ShellAsync(command, null, cancellationToken) is { Success: false } failed)
+        if (before is { } command && await ShellAsync(command, null, cancellationToken) is { Success: false } failed)
         {
             return (false, $"Command failed. It printed:\n{Clip($"{failed.Output}\n{failed.Error}".Trim())}", [], Sent.Nothing);
         }
@@ -259,7 +301,7 @@ public sealed partial class AppTools(
         string answer;
         try
         {
-            answer = await CallAsync("browser_evaluate", new() { ["function"] = Counting(records.Script) }, cancellationToken);
+            answer = await CallAsync("browser_evaluate", new() { ["function"] = Counting(script) }, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -275,7 +317,7 @@ public sealed partial class AppTools(
         var parts = said.Split(' ', 4);
         var (stored, answered, back) = (parts[0], parts[1] == "-" ? [] : parts[1].Split(','), parts[3]);
         var sent = JsonSerializer.Deserialize<Sent>(Uri.UnescapeDataString(parts[2]), JsonSerializerOptions.Web)!;
-        return stored == "0" && records.Command is null ? (false, $"the script sent no request that stores something and was accepted. Signing in is none.\n{sent.Told()}", [], sent)
+        return stored == "0" && before is null ? (false, $"the script sent no request that stores something and was accepted. Signing in is none.\n{sent.Told()}", [], sent)
             : back is "" or "undefined" or "null" or "[]" or "{}" ? (false, $"the script returned nothing. Let it read the records back and return them.\n{sent.Told()}", [], sent)
             : answered.Length == 0 ? (false, $"what the script returned has no id or number that stood in an answer of the application. Let it read the records back with fetch and return their ids.\n{sent.Told()}", [], sent)
             : (true, Clip(back), answered, sent);
@@ -338,7 +380,7 @@ public sealed partial class AppTools(
 
     [Description("Finish: say with which record each line of your list begins, or that you cannot get records in.")]
     public string FinishRecords(
-        [Description("One entry for each line of the list, in its order: the record it is about, its kind and the id or number that your script read back, " +
+        [Description("One entry for each line of the list, in its order: the record it is about, its kind and the id or number that a request or a query of yours returned, " +
             "or \"none: \" and why it cannot be put in.")] string[] beginnings)
     {
         var given = (beginnings ?? []).Count(b => !string.IsNullOrWhiteSpace(b));
@@ -348,11 +390,13 @@ public sealed partial class AppTools(
         }
 
         // Whoever had put in customers and products alone said that every line had its record.
-        var unknown = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => !IsNone(b.Text) && !Marks().Matches(b.Text).Any(m => _answered.Contains(m.Value)))
+        var unknown = beginnings!.Select((b, i) => (Text: b.Trim(), Line: i + 1)).Where(b => !IsNone(b.Text) && !Marks().Matches(b.Text).Any(m => FillsDatabase ? outputs.Returned(m.Value) : _answered.Contains(m.Value)))
             .Select(b => b.Line).ToList();
         if (unknown.Count > 0)
         {
-            return _answer = $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back from the application by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.\n{Lines(unknown)}";
+            return _answer = FillsDatabase
+                ? $"Rejected: no request or query of yours returned the id or number you give for line {string.Join(", ", unknown)}. Look the record up and give the one it has.\n{Lines(unknown)}"
+                : $"Rejected: what you give for line {string.Join(", ", unknown)} was not read back from the application by the script. Give the id or number of a record that it returned, or let it return that record too and call RecordRecords again.\n{Lines(unknown)}";
         }
 
         // Said once: with a customer and a product in place the first one stopped, and nobody could begin with an order.
@@ -361,14 +405,15 @@ public sealed partial class AppTools(
         {
             _askedForTheRest = true;
             return _answer = $"Not yet: line {string.Join(", ", without.Select(b => b.Line))} cannot be begun. Try once more to put in what is missing, into the database directly if no request does it, "
-                + $"call RecordRecords with everything, and then this again.\n{Lines(without.Select(b => b.Line))}";
+                + $"{(FillsDatabase ? "and then call this again" : "call RecordRecords with everything, and then this again")}.\n{Lines(without.Select(b => b.Line))}";
         }
 
         WithoutRecords = without.Count == 0 ? "every line has its record" : string.Join("; ", without.Select(b => $"{b.Line} {b.Text}"));
         _finished = true;
+        _beginnings = string.Join('\n', beginnings!.Select(b => $"- {b.Trim()}"));
         if (App is { Records: { } records } app)
         {
-            App = app with { Records = records with { Notes = $"{records.Notes}\nWhat testers begin with:\n{string.Join('\n', beginnings!.Select(b => $"- {b.Trim()}"))}" } };
+            App = app with { Records = records with { Notes = $"{records.Notes}\nWhat testers begin with:\n{_beginnings}" } };
         }
 
         return "Noted. Finish now.";
@@ -424,10 +469,10 @@ public sealed partial class AppTools(
             return false;
         }
 
-        if (app.Records is { } records)
+        if (app.Records is { Script: { } script } records)
         {
             var watch = Stopwatch.StartNew();
-            var (put, said, _, _) = await PutAsync(records, cancellationToken);
+            var (put, said, _, _) = await PutAsync(script, records.Command, cancellationToken);
             NotPutIn = put ? null : said;
             trace.Add(new ToolCallEntry("PutRecords", app.Address, put, (int)watch.ElapsedMilliseconds));
         }
@@ -445,10 +490,13 @@ public sealed partial class AppTools(
     {
         var watch = Stopwatch.StartNew();
         var began = time.GetTimestamp();
-        if (resetDatabase is not null)
+
+        // Whoever is putting records in keeps what is there already.
+        if (database is not null && !FillsDatabase)
         {
-            var reset = await ShellAsync(resetDatabase, null, cancellationToken);
-            trace.Add(new ToolCallEntry("ResetDatabase", address.GetLeftPart(UriPartial.Path), reset.Success, (int)watch.ElapsedMilliseconds));
+            var why = await database.ResetAsync(cancellationToken);
+            NotPutIn = why is null || !database.IsKept ? null : $"the database could not be put back: {Clip(why)}";
+            trace.Add(new ToolCallEntry(database.IsKept ? "PutRecords" : "ResetDatabase", address.GetLeftPart(UriPartial.Path), why is null, (int)watch.ElapsedMilliseconds));
             watch.Restart();
         }
 

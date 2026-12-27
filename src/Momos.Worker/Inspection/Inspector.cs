@@ -95,7 +95,8 @@ public sealed class Inspector(
 
         // Its screens can only be judged by using them, so the application is started here when nobody runs it elsewhere.
         await using var beside = browser is null && sandboxBrowser is not null && areas.Any(a => a.OnScreen) ? await sandboxBrowser.OpenAsync(session, cancellationToken) : null;
-        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time, database?.ResetCommand);
+        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time,
+            database is null ? null : new AppDatabase(runtime, session, database, loaders));
         // Whoever has to start it again has to sign in again too, or it cannot be handed over.
         static bool InBrowser(string tool) => tool.StartsWith("browser_", StringComparison.Ordinal);
         if (app is not null)
@@ -131,11 +132,13 @@ public sealed class Inspector(
             await app.RestartAsync(cancellationToken);
             var tasks = InspectionPrompts.Tasks(areas, found.Select(f => f.Suspicion.Title));
             record.RefuseCommand = app.RefuseCommand;
-            await RunAsync("records", [.. app.ForRecords(tasks), .. startService], InspectionPrompts.Records(project, tasks, Setup(), empty),
-                o.MaxRecordsTokens, InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
+            var forRecords = await app.ForRecordsAsync(tasks, cancellationToken);
+            await RunAsync("records", [.. forRecords, .. startService], InspectionPrompts.Records(project, tasks, Setup(), empty, app.FillsDatabase),
+                o.MaxRecordsTokens, app.FillsDatabase ? InspectionPrompts.KeptRecordsWrapUp : InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
             record.RefuseCommand = null;
+            await app.KeepRecordsAsync(cancellationToken);
             await app.EndAsync(cancellationToken);
-            logger.LogInformation("Records for the testers: {Records}; {Reason}", app.App?.Records is null ? "none" : "put in at every start", app.WithoutRecords ?? "not given up");
+            logger.LogInformation("Records for the testers: {Records}; {Reason}", app.App?.Records switch { null => "none", { Script: null } kept => kept.Notes, _ => "put in at every start" }, app.WithoutRecords ?? "not given up");
         }
 
         if (app is not null)

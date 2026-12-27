@@ -38,6 +38,10 @@ public static class InspectionPrompts
     public const string AppWrapUp =
         "You are not done yet. If the application runs and you got inside, call RecordApp. If you cannot get further, call GiveUpApp and say what stopped you.";
 
+    public const string KeptRecordsWrapUp =
+        "You are not done yet. What the database holds when you stop is what the testers get. Put in what is still missing below, into the database directly if no request does it, " +
+        "then call FinishRecords with one entry for every line; if you cannot get further, the entries say what stopped you.";
+
     public const string RecordsWrapUp =
         "You are not done yet. If requests of yours put at least some of the records in, call RecordRecords with them in one script; it runs it and tells you what fails. " +
         "Then call FinishRecords with one entry for every line of what the testers will do; if you cannot get further, the entries say what stopped you.";
@@ -167,7 +171,8 @@ public static class InspectionPrompts
     public static IReadOnlyList<string> Tasks(IEnumerable<InspectionArea> areas, IEnumerable<string> stored) =>
         [.. areas.Select(a => $"{a.Name}: {a.Files}"), .. stored.Select(r => $"a second one, or a wrong one, of this record: {r}")];
 
-    public static string Records(ProjectInfo project, IReadOnlyList<string> tasks, SandboxSetup? setup, RunningApp app)
+    /// <param name="kept">Whether the database is kept as the pass leaves it, so that it writes no script.</param>
+    public static string Records(ProjectInfo project, IReadOnlyList<string> tasks, SandboxSetup? setup, RunningApp app, bool kept = false)
     {
         var text = new StringBuilder()
             .AppendLine("Put records into this project's application, so that the testers after you can begin where their task begins. That is your only task:")
@@ -181,8 +186,11 @@ public static class InspectionPrompts
             .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project")
             .AppendLine("   itself would write it.")
             .AppendLine("4. Where a line of the list is about a kind of record, put one of that very kind in, with everything it belongs to; one of each is enough.")
-            .AppendLine("5. Put what worked together in one script, that also signs in, and call RecordRecords with it: as soon as the first records go in, then again")
-            .AppendLine("   with the rest. RestartApp gives you the application as it starts, without what you entered. End with FinishRecords.")
+            .AppendLine(kept
+                ? "5. What the database holds when you are done is what every tester gets: it is kept, so enter each record once and write no script for it.\n"
+                    + "   RestartApp starts the application again with what you entered. End with FinishRecords."
+                : "5. Put what worked together in one script, that also signs in, and call RecordRecords with it: as soon as the first records go in, then again\n"
+                    + "   with the rest. RestartApp gives you the application as it starts, without what you entered. End with FinishRecords.")
             .AppendLine()
             .AppendLine("What the testers will do:")
             .AppendLine("<data>");

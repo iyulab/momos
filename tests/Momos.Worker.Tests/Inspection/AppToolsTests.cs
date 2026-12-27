@@ -14,18 +14,19 @@ public sealed class AppToolsTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private async Task<AppTools> ToolsAsync(string? resetDatabase = null)
+    private async Task<AppTools> ToolsAsync(params string[]? loaders)
     {
         var session = new ExecutionSessionHandle("s");
         var runtime = new FakeExecutionRuntimeProvider { Respond = c => _app.Respond(c) ?? new(false, null, "exit code 1", 1) };
         _outputs = new RunOutputLedger(runtime, session);
-        return new AppTools(runtime, session, (await _app.Browser().OpenAsync(session, Token))!, _outputs, _trace, TimeProvider.System, resetDatabase);
+        return new AppTools(runtime, session, (await _app.Browser().OpenAsync(session, Token))!, _outputs, _trace, TimeProvider.System,
+            loaders is null ? null : new AppDatabase(runtime, session, new PreparedDatabase(FakeApp.Reset, "Database=shop", null), loaders));
     }
 
     [Fact]
     public async Task AnApplication_IsTakenOnceSomebodyIsInside_AndItStartedAgain()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
 
         Assert.Contains("Orders of today", await tools.StartApp(Run, FakeApp.Address, Token));
         _app.OpenPage = "open page localhost with 1";
@@ -46,12 +47,12 @@ public sealed class AppToolsTests
     [Fact]
     public async Task RecordsThatWentIn_ArePutInAfterEveryStart()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
         Assert.NotNull(tools.OwedRecords());
 
-        tools.ForRecords(["the calendar", "a second one of this record: Order"]);
+        await tools.ForRecordsAsync(["the calendar", "a second one of this record: Order"], Token);
 
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
         Assert.NotNull(tools.OwedRecords());
@@ -74,7 +75,7 @@ public sealed class AppToolsTests
     [Fact]
     public async Task RecordsThatDidNotGoIn_AreNotTaken()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
 
@@ -89,7 +90,7 @@ public sealed class AppToolsTests
         Assert.Contains("400 Name is required", tools.OwedRecords());
         Assert.Null(tools.App!.Records);
 
-        tools.ForRecords(["orders"]);
+        await tools.ForRecordsAsync(["orders"], Token);
         Assert.Contains("line 1 cannot be begun", tools.FinishRecords(["none: its orders come from another system"]));
         Assert.NotNull(tools.OwedRecords());
         tools.FinishRecords(["none: its orders come from another system"]);
@@ -100,7 +101,7 @@ public sealed class AppToolsTests
     [Fact]
     public async Task RecordsAlreadyTaken_Stay_WhenALaterTryFails()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token);
@@ -114,7 +115,7 @@ public sealed class AppToolsTests
     [Fact]
     public async Task AScriptThatLeavesOutWhatTheOneBeforePutIn_IsTakenOnlyWhenItIsSentAgain()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
         Assert.Contains("2 x POST /calendars", await tools.RecordRecords(FakeApp.PutRecords, "Calendars.", cancellationToken: Token));
@@ -130,7 +131,7 @@ public sealed class AppToolsTests
     [Fact]
     public async Task TheDatabase_IsMadeCleanBeforeEveryStart()
     {
-        var tools = await ToolsAsync(FakeApp.Reset);
+        var tools = await ToolsAsync([]);
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token);
@@ -142,9 +143,50 @@ public sealed class AppToolsTests
     }
 
     [Fact]
+    public async Task ADatabaseThatCanBeKept_IsKeptAsTheTesterLeavesIt_AndBroughtBackAtEveryStart()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+
+        var offered = await tools.ForRecordsAsync(["the calendar"], Token);
+        Assert.DoesNotContain(offered, t => t.Name == "RecordRecords");
+        _app.Log.Clear();
+        await tools.RestartApp(Token);
+        Assert.DoesNotContain(FakeApp.Reset, _app.Log);
+
+        // The tester ran out before it said anything about them.
+        _app.Rows = "Order\t2\nLog\t0";
+        await tools.KeepRecordsAsync(Token);
+
+        Assert.Contains("Order 2", tools.App!.Records!.Notes);
+        Assert.DoesNotContain("Log", tools.App.Records.Notes);
+        _app.Log.Clear();
+        await tools.RestartAsync(Token);
+        Assert.Equal(["end", "bring back", $"start {Run}"], _app.Log);
+    }
+
+    [Fact]
+    public async Task ADatabaseIntoWhichNothingWasPut_IsNotKept()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        await tools.ForRecordsAsync(["the calendar"], Token);
+
+        Assert.Contains("no request or query", tools.FinishRecords(["order 77"]));
+        await tools.KeepRecordsAsync(Token);
+
+        Assert.Null(tools.App!.Records);
+        _app.Log.Clear();
+        await tools.RestartAsync(Token);
+        Assert.Contains(FakeApp.Reset, _app.Log);
+    }
+
+    [Fact]
     public async Task WhoOnlyReads_IsToldToTry()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
         for (var i = 0; i < 12; i++)
         {
             Assert.Null(tools.RefuseCommand(CommandKind.Reads));
@@ -159,7 +201,7 @@ public sealed class AppToolsTests
     public async Task WhatACommandPrinted_ComesBack_WhenNothingOpens()
     {
         _app.Starts = false;
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
 
         Assert.Contains("port 5432 refused", await tools.StartApp(Run, FakeApp.Address, Token));
         Assert.Contains("port 5432 refused", tools.Owed());
@@ -170,7 +212,7 @@ public sealed class AppToolsTests
     public async Task AnApplicationThatNeedsWhatItsCommandDoesNotStart_IsNotTaken()
     {
         _app.Detaches = true;
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
 
         await tools.StartApp(Run, FakeApp.Address, Token);
 
@@ -184,7 +226,7 @@ public sealed class AppToolsTests
     [InlineData("localhost:5173")]
     public async Task OnlyTheSandboxItself_IsOpened(string address)
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
 
         Assert.StartsWith("Rejected:", await tools.StartApp(Run, address, Token), StringComparison.Ordinal);
         Assert.Empty(_app.Log);
@@ -193,7 +235,7 @@ public sealed class AppToolsTests
     [Fact]
     public async Task GivingUp_LeavesNothingOwed()
     {
-        var tools = await ToolsAsync();
+        var tools = await ToolsAsync(null);
         Assert.NotNull(tools.Owed());
 
         tools.GiveUpApp("It is a desktop application.");
