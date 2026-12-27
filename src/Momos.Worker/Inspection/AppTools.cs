@@ -229,7 +229,8 @@ public sealed partial class AppTools(
 
         App = app with
         {
-            Records = new AppRecords(null, null, $"Rows by table: {string.Join(", ", added)}. Look them up on the screens or in the database."
+            Records = new AppRecords(null, null, $"Rows by table: {string.Join(", ", added)}. Look them up on the screens or in the database. "
+                + "A tester entered them, some past the application: that a value of theirs is odd is no defect of the project."
                 + (_beginnings is null ? " The tester who entered them did not get to say what they are." : $"\nWhat testers begin with:\n{_beginnings}")),
         };
         if (!await RestartAsync(cancellationToken))

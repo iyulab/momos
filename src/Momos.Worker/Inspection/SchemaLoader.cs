@@ -109,7 +109,10 @@ public static partial class SchemaLoader
                 using var on = new __CONNECTION__(target);
                 on.Open();
                 using var query = on.CreateCommand();
-                query.CommandText = asked;
+
+                // Without the N before it SQL Server stores '김' as '?', and the screens then seem to be what spoils it.
+                query.CommandText = !sqlServer ? asked : Regex.Replace(asked, @"--[^\n]*|/\*.*?\*/|\[[^\]]*\]|""[^""]*""|\w*'(?:[^']|'')*'",
+                    m => m.Value[0] == '\'' && m.Value.Any(c => c > 127) ? "N" + m.Value : m.Value, RegexOptions.Singleline);
                 using var rows = query.ExecuteReader();
                 do
                 {

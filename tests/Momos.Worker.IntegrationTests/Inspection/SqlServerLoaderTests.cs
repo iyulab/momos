@@ -1,0 +1,71 @@
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using Microsoft.Extensions.Logging.Abstractions;
+using Momos.Worker.Execution;
+using Momos.Worker.Inspection;
+using Momos.Worker.IntegrationTests.Execution;
+
+namespace Momos.Worker.IntegrationTests.Inspection;
+
+/// <summary>What <see cref="SchemaLoaderTests"/> shows, for what the program does otherwise on SQL Server.</summary>
+public sealed class SqlServerLoaderTests : IAsyncLifetime
+{
+    private const string Password = "Aa1!throwaway";
+
+    private readonly IContainer _server = new ContainerBuilder("mcr.microsoft.com/mssql/server:2022-latest")
+        .WithEnvironment("ACCEPT_EULA", "Y").WithEnvironment("MSSQL_PID", "Developer").WithEnvironment("MSSQL_SA_PASSWORD", Password)
+        .WithPortBinding(1433, assignRandomHostPort: true)
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("/opt/mssql-tools18/bin/sqlcmd", "-C", "-S", "127.0.0.1", "-U", "sa", "-P", Password, "-Q", "select 1"))
+        .Build();
+    private readonly LocalProcessExecutionRuntimeProvider _sandbox = new();
+
+    public async ValueTask InitializeAsync() => await _server.StartAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _sandbox.Dispose();
+        await _server.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ADatabase_IsKeptAndBroughtBack_WithItsTextAsItWasWritten()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The sandbox is a Linux one; the program is started by a shell script.");
+        var token = TestContext.Current.CancellationToken;
+        var session = await _sandbox.CreateSessionAsync(new ExecutionSessionRequest("dotnet"), token);
+        await ShAsync(session, """
+            git init -q . && mkdir schema
+            echo '<Project><ItemGroup><PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.1" /></ItemGroup></Project>' > app.csproj
+            echo 'CREATE TABLE a_customer (id int PRIMARY KEY, name nvarchar(20) NOT NULL);' > schema/a.sql
+            git add . && git commit -qm x
+            """);
+        var loaders = await SchemaLoader.PlaceAsync(_sandbox, session, NullLogger.Instance, token);
+        var loader = Assert.Single(loaders);
+        var connection = $"Server=127.0.0.1,{_server.GetMappedPublicPort(1433)};User Id=sa;Password={Password};TrustServerCertificate=True;Database=it's new";
+        var quoted = connection.Replace("'", "'\\''", StringComparison.Ordinal);
+        await ShAsync(session, $"{loader} '{quoted}' schema");
+
+        // An apostrophe in a comment or a name begins no text, and what has its N keeps just that one.
+        await ShAsync(session, $"""
+            {SchemaLoader.QueryBeside(loader)} '{quoted}' "-- doesn't matter
+            INSERT INTO a_customer VALUES (1, '김''s'), (2, N'이'), (3, 'plain')"
+            """);
+        var names = $"{SchemaLoader.QueryBeside(loader)} '{quoted}' \"SELECT name AS [it's] FROM a_customer WHERE name <> '박' ORDER BY id\"";
+        Assert.Equal("it's\n김's\n이\nplain", (await ShAsync(session, names)).Trim());
+
+        var database = new AppDatabase(_sandbox, session, new PreparedDatabase("true", connection, null), loaders);
+        Assert.Equal(new Dictionary<string, long> { ["a_customer"] = 3 }, await database.RowsAsync(token));
+        Assert.Null((await database.KeepAsync(token)).Problem);
+        await ShAsync(session, $"{loader} '{quoted}' schema");
+        Assert.Equal(0, (await database.RowsAsync(token))!["a_customer"]);
+        Assert.Null(await database.ResetAsync(token));
+        Assert.Equal("it's\n김's\n이\nplain", (await ShAsync(session, names)).Trim());
+    }
+
+    private async Task<string> ShAsync(ExecutionSessionHandle session, string line)
+    {
+        var result = await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", line]), TestContext.Current.CancellationToken);
+        Assert.True(result.Success, $"{result.Output}\n{result.Error}");
+        return result.Output!;
+    }
+}
