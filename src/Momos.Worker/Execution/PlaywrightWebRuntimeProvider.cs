@@ -77,7 +77,8 @@ public sealed class PlaywrightWebRuntimeProvider(
                 TimeoutMs = (int)StartTimeout.TotalMilliseconds,
                 AutoReconnect = false,
             }, cancellationToken);
-            var tools = (await manager.GetToolsAsync(name, cancellationToken)).OfType<AIFunction>().Where(t => !LeftOut.Contains(t.Name)).ToList();
+            var tools = (await manager.GetToolsAsync(name, cancellationToken)).OfType<AIFunction>().Where(t => !LeftOut.Contains(t.Name))
+                .Select(AIFunction (t) => new TimedBrowserTool(t, settings.CallTimeout)).ToList();
             if (tools.Count == 0)
             {
                 throw new InvalidOperationException("it offered no tools.");

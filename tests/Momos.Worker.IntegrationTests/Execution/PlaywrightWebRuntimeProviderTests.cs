@@ -93,6 +93,23 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ACallThatNeverComesBack_IsGivenUp_AndTheNextOneIsAnswered()
+    {
+        var provider = new PlaywrightWebRuntimeProvider(Options.Create(new WebRuntimeOptions
+        {
+            Targets = [new WebTarget { Origin = "http://orders" }],
+            Network = _network.Name,
+            CallTimeout = TimeSpan.FromSeconds(8),
+        }), NullLoggerFactory.Instance);
+        await using var session = await provider.OpenAsync("http://orders/", CancellationToken.None);
+        Assert.NotNull(session);
+        await CallAsync(session, "browser_navigate", new() { ["url"] = "http://orders/" });
+
+        Assert.Contains("Not finished within 8 seconds", await CallAsync(session, "browser_evaluate", new() { ["function"] = "() => new Promise(() => { })" }));
+        Assert.Contains("Password", await CallAsync(session, "browser_snapshot", []));
+    }
+
+    [Fact]
     public async Task ABrowserThatCannotStart_IsAnEnvironmentFailure_AndLeavesNothingBehind()
     {
         var provider = Provider(new WebTarget { Origin = "http://orders" }, network: "no-such-network-" + Guid.NewGuid().ToString("N"));
