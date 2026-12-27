@@ -168,6 +168,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
     private bool _askedWhetherItWentThrough;
     private bool _pointedToTheExample;
+    private bool _shownWhatIsSaid;
     private int _ownWritesRefused;
 
     public SuspicionOutcome Outcome =>
@@ -183,12 +184,40 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
 
     public IReadOnlyList<AIFunction> All() =>
     [
-        stored ? AIFunctionFactory.Create(ReportStored, nameof(FindingReportingTools.ReportFinding)) : AIFunctionFactory.Create(_reporting.ReportFinding),
+        stored ? AIFunctionFactory.Create(ReportStored, nameof(FindingReportingTools.ReportFinding)) : AIFunctionFactory.Create(ReportFinding),
         AIFunctionFactory.Create(DropSuspicion), AIFunctionFactory.Create(WithdrawFinding),
         // Offered as a choice of its own, and only when there is something to be the same as: as an argument of
         // the other one it was filled in for suspicions that were simply wrong.
         .. _before > 0 ? [AIFunctionFactory.Create(SameAsFinding)] : Array.Empty<AIFunction>(),
     ];
+
+    [Description("Report one defect that you reproduced. The quoted output is checked: it must be what a call that ran something returned. " +
+        "Do not call this to report that all is well.")]
+    private async Task<string> ReportFinding(
+        FindingCategory category,
+        [Description("The defect: what happens, when, and what should happen instead.")] string description,
+        [Description("How to reproduce it, step by step.")] string steps,
+        [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out, and separates what different browser calls returned.")] string output,
+        CancellationToken cancellationToken = default)
+    {
+        var answer = await _reporting.ReportFinding(category, description, steps, output, cancellationToken);
+        return findings.Findings.Count > _before ? answer + await SaidAboutItAsync($"{description} {steps}", cancellationToken) : answer;
+    }
+
+    // What was reported as a defect stood in a comment of the same file, in a test or in a document as what the project means to do.
+    // Told beforehand to look out for such a text, testers did not: they had their eyes on the steps.
+    private async Task<string> SaidAboutItAsync(string finding, CancellationToken cancellationToken)
+    {
+        if (_shownWhatIsSaid || sources is null || await sources.SaidAboutAsync(record is null ? finding : $"{finding} '{record}'", cancellationToken) is not { Count: > 0 } said)
+        {
+            return string.Empty;
+        }
+
+        _shownWhatIsSaid = true;
+        return $" Before you finish, read what the repository says near the names in it:\n{string.Join('\n', said)}\n"
+            + "Does one of these say that the project does this on purpose — that it allows, keeps or only warns of what you call wrong? Read around it if it is not clear. "
+            + "Then call WithdrawFinding with its file and words. A text that only describes the record, or a plan to mend it, is no such thing: then finish, and the finding stands.";
+    }
 
     // Told that a missing constraint alone is no defect, testers still wrote two rows into the table themselves and
     // reported that both were there: it shows what the database does, not that the project ever does it.
@@ -219,7 +248,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         }
 
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
-            ? await _reporting.ReportFinding(category, description, steps, output!, cancellationToken)
+            ? await ReportFinding(category, description, steps, output!, cancellationToken)
             : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it and copy the address.");
     }
 

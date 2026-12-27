@@ -47,10 +47,10 @@ public sealed class InspectorTests
 
     private static ChatResponse Try() => Call("RunCommand", new() { ["command"] = "dotnet", ["args"] = new[] { "test" } });
 
-    private static ChatResponse Report(string output = "Expected: 400\nActual: 200") => Call("ReportFinding", new()
+    private static ChatResponse Report(string output = "Expected: 400\nActual: 200", string description = "An empty order is accepted") => Call("ReportFinding", new()
     {
         ["category"] = FindingCategory.FunctionalDefect,
-        ["description"] = "An empty order is accepted",
+        ["description"] = description,
         ["steps"] = "Send one",
         ["output"] = output,
     });
@@ -224,6 +224,24 @@ public sealed class InspectorTests
         var record = await InspectAsync(new InspectionOptions { MaxStoredRulesTried = 1 }, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
 
         Assert.Equal(["SuspicionDropped Proof: nothing enforces that r3 True"], Outcomes(record));
+    }
+
+    [Fact]
+    public async Task WhoReportsADefect_IsShownWhatTheRepositorySaysAboutIt_AndMayTakeItBack()
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c switch
+        {
+            { Name: "git", Args: ["grep", "-o", ..] } => new ExecutionCommandResult(true, "HEAD:src/Order.cs:2:OrderState", null, 1),
+            { Name: "git", Args: ["show", "HEAD:src/Order.cs"] } => new ExecutionCommandResult(true, "// It stays settled on purpose.\nOrderState Next()", null, 1),
+            _ => respond(c),
+        };
+        var check = Pass(Try(), Report(description: "OrderState stays as it is"), Call("WithdrawFinding", new() { ["reason"] = "src/Order.cs:1 It stays settled on purpose." }));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("s")), check);
+
+        Assert.Empty(record.Findings.Findings);
+        Assert.Contains("src/Order.cs:1 // It stays settled on purpose.", string.Join('\n', check.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Select(r => r.Result?.ToString())));
     }
 
     private static ChatResponse Identity(string on, string[] by, string? checkedAt = null, string? twiceBy = "submit the form twice", string? harm = "it is counted twice") => Call("RecordIdentity", new()
