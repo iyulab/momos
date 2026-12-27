@@ -350,6 +350,22 @@ public sealed class InspectorTests
     }
 
     [Theory]
+    [InlineData("CREATE TABLE [dbo].[Proof] (\n [Id] INT IDENTITY,\n [ItemId] INT NOT NULL,\n [Round] INT NOT NULL,\n [Note] NVARCHAR(9)\n) ON [PRIMARY]\nCREATE TABLE Other (\n Size INT\n)", "Round")]
+    [InlineData("create table if not exists proof (\n  item_id uuid,\n  round smallint, weight integer,\n  printed text\n);", "round, weight")]
+    [InlineData("CREATE TABLE Proof (\n ItemId INT,\n Note TEXT\n);", null)]
+    public async Task ThatTwoAlikeMayStand_IsAskedAgain_WhenTheRecordHasANumberThatMayCountIt(string table, string? named)
+    {
+        Repository(table);
+        _storedData = Pass(Records("Proof"), Identity("Proof", []), Identity("Proof", []), Identity("Proof", []));
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Equal(named is null ? 0 : 1, Answers().Split("has these whole numbers").Length - 1);
+        Assert.Contains(named is null ? "Recorded." : $"Proof has these whole numbers: {named}. ", Answers());
+        Assert.EndsWith("Recorded.", Answers().TrimEnd());
+    }
+
+    [Theory]
     [InlineData("Order.cs 9", 1)]
     [InlineData("Guard.cs 9", 0)]
     public async Task AnIndexOverOtherColumns_IsNoCheck(string checkedAt, int tried)

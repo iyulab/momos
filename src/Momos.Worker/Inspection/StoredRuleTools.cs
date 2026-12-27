@@ -27,6 +27,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly List<string> _rules = [];
     private readonly HashSet<string> _constraintsShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _definitionsShown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _numbersShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _schemaCited = new(StringComparer.OrdinalIgnoreCase);
     private bool _tablesShown;
     private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, int Record, Suspicion Suspicion)> _unenforced = [];
@@ -156,11 +157,24 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         var definition = await sources.ReadAsync(file, lines, cancellationToken);
         if (columns.Length == 0)
         {
-            if (definition is not null && _definitionsShown.Add(record))
+            if (definition is null)
+            {
+                return NoSuchFile(file);
+            }
+
+            if (_definitionsShown.Add(record))
             {
                 return $"Not recorded yet. This is what you gave as {record}:\n{definition}\n"
                     + "By what would a person see that the second of two is the first one entered again: what it hangs on, and its number, round, kind or date? "
                     + "Send it again with those columns. Only if nobody would mind the second one, send the same again.";
+            }
+
+            // Said of many records in one go, this was also said of the lines of an order and of numbered rounds.
+            if (_numbersShown.Add(record) && await sources.WholeNumbersOfAsync(record, definition, cancellationToken) is { Count: > 0 } numbers)
+            {
+                return $"Not recorded yet. {record} has these whole numbers: {string.Join(", ", numbers)}. Does one of them count the records under the same parent — its first, second, third? "
+                    + "Then the same number twice under one parent is the same one entered twice: send it again with the column of the parent and that number. "
+                    + "If they are all amounts or settings, send the same again.";
             }
 
             _rules.Add($"{record}: two that are alike may stand side by side");
@@ -182,7 +196,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
         if (definition is null)
         {
-            return Again($"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.");
+            return Again(NoSuchFile(file));
         }
 
         // Asked once, with the definition at hand: a tester names what the record hangs on and leaves out what counts the
@@ -235,6 +249,8 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             return answer;
         }
     }
+
+    private static string NoSuchFile(string file) => $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
 
     // A unique index over some of the columns that tell two apart refuses the second one all the more. One that
     // skips some rows may hold for a token that is often empty and say nothing about the record: a reader decides.
@@ -317,7 +333,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         var code = await sources.ReadAsync(file, lines, cancellationToken);
         if (code is null)
         {
-            return $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
+            return NoSuchFile(file);
         }
 
         // Shown once for a record: a rule the schema holds all the time was written down as held by nothing, and a tester

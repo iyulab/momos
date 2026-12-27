@@ -71,6 +71,19 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
         return [.. Table().Matches(found ?? "").Select(m => m.Groups["name"].Value).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxTables)];
     }
 
+    /// <summary>The columns of <paramref name="record"/> that hold a whole number and point to no other record, from the statement
+    /// that creates its table, or from <paramref name="excerpt"/> when the commit has none.</summary>
+    public async Task<IReadOnlyList<string>> WholeNumbersOfAsync(string record, string excerpt, CancellationToken cancellationToken)
+    {
+        var word = RecordName().Match(record).Groups["name"].Value;
+        var found = await ContentAsync("git", ["grep", "-h", "-i", "-I", "-A", "80", "-E", $@"create[[:space:]]+table[^(]*\b{word}\b", "HEAD", "--", ":!*.md", ":!*test*", ":!*Test*"], cancellationToken) ?? "";
+        var from = Table().Matches(found).FirstOrDefault(m => m.Groups["name"].Value.Equals(word, StringComparison.OrdinalIgnoreCase))?.Index;
+        var definition = from is { } at ? found[at..] : excerpt;
+        var end = from is null ? null : TableEnd().Match(definition) is { Success: true } last ? last : null;
+        return [.. WholeNumber().Matches(end is null ? definition : definition[..end.Index]).Select(m => m.Groups["name"].Value)
+            .Where(n => !n.EndsWith("id", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
     private async Task<string?> ContentAsync(string command, string[] args, CancellationToken cancellationToken)
     {
         var result = await runtime.ExecuteAsync(session, new ExecutionCommand(command, args), cancellationToken);
@@ -91,6 +104,14 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
 
     [GeneratedRegex(@"create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[\[""`]?\w+[\]""`]?\.)*[\[""`]?(?<name>\w+)|\bDbSet<(?:\w+\.)*(?<name>\w+)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Table();
+
+    // The line that closes the statement: ");", ")" or ") ON [PRIMARY]".
+    [GeneratedRegex(@"^\s*\)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex TableEnd();
+
+    // "[Round] INT NOT NULL", "round integer", "public int Round { get; set; }", "round: number".
+    [GeneratedRegex(@"[\[""`]?\b(?<name>\w+)\b[\]""`]?\s+\[?(?:tiny|small|medium|big)?int(?:eger|[248])?\b(?!\s*\??\s+\w+\s*[{;=])|\b(?:int|long|short)\??\s+(?<name>\w+)\s*[{;=]|\b(?<name>\w+)\??:\s*number\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WholeNumber();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();
