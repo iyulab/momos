@@ -16,6 +16,10 @@ public sealed class AppDatabase(IExecutionRuntimeProvider runtime, ExecutionSess
     /// <summary>Whether records are kept, which every start then brings back.</summary>
     public bool IsKept { get; private set; }
 
+    /// <summary>Whether <paramref name="line"/> builds the database anew, and so takes away what is in it.</summary>
+    public bool IsReplacedBy(string line) =>
+        loaders.Any(l => line.Contains(l, StringComparison.Ordinal)) || line.Contains(database.ResetCommand.Trim(), StringComparison.Ordinal);
+
     /// <summary>How many rows each table has; null when the database cannot be read, and so not be kept either.</summary>
     public async Task<IReadOnlyDictionary<string, long>?> RowsAsync(CancellationToken cancellationToken)
     {

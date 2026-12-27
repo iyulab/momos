@@ -48,7 +48,9 @@ public sealed class SqlServerLoaderTests : IAsyncLifetime
         // An apostrophe in a comment or a name begins no text, and what has its N keeps just that one.
         await ShAsync(session, $"""
             {SchemaLoader.QueryBeside(loader)} '{quoted}' "-- doesn't matter
-            INSERT INTO a_customer VALUES (1, '김''s'), (2, N'이'), (3, 'plain')"
+            INSERT INTO a_customer VALUES (1, '김''s')"
+            printf '%s\n' "INSERT INTO a_customer VALUES (2, N'이');" GO "INSERT INTO a_customer VALUES (3, 'plain')" > more.sql
+            {SchemaLoader.QueryBeside(loader)} '{quoted}' more.sql
             """);
         var names = $"{SchemaLoader.QueryBeside(loader)} '{quoted}' \"SELECT name AS [it's] FROM a_customer WHERE name <> '박' ORDER BY id\"";
         Assert.Equal("it's\n김's\n이\nplain", (await ShAsync(session, names)).Trim());

@@ -577,7 +577,7 @@ public static class InspectionPrompts
                     .AppendLine("A clean one with the schema, from the workspace root:").AppendLine(database.ResetCommand);
                 foreach (var query in setup.Queries ?? [])
                 {
-                    text.AppendLine(CultureInfo.InvariantCulture, $"To look into it or write to it: {query} '{database.Connection}' '<SQL>'");
+                    text.AppendLine(CultureInfo.InvariantCulture, $"To look into it or write to it: {query} '{database.Connection}' '<SQL, or the path of a file with it>'");
                 }
 
                 text.AppendLine("The notes above were written before it was there: where they say that something cannot run for want of it, it can now.");

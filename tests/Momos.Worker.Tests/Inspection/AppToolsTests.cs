@@ -155,6 +155,11 @@ public sealed class AppToolsTests
         await tools.RestartApp(Token);
         Assert.DoesNotContain(FakeApp.Reset, _app.Log);
 
+        // The program that builds the schema takes SQL files, but not without taking everything else away.
+        Assert.Contains("drops the database", tools.RefuseCommand(CommandKind.Runs, $"cd /x && {FakeApp.Loader} 'Database=shop' seed.sql"));
+        Assert.Contains("drops the database", tools.RefuseCommand(CommandKind.Runs, FakeApp.Reset));
+        Assert.Null(tools.RefuseCommand(CommandKind.Runs, "/tmp/momos/query-postgres 'Database=shop' seed.sql"));
+
         // The tester ran out before it said anything about them.
         _app.Rows = "Order\t2\nLog\t0";
         await tools.KeepRecordsAsync(Token);
@@ -164,6 +169,7 @@ public sealed class AppToolsTests
         _app.Log.Clear();
         await tools.RestartAsync(Token);
         Assert.Equal(["end", "bring back", $"start {Run}"], _app.Log);
+        Assert.Null(tools.RefuseCommand(CommandKind.Runs, FakeApp.Reset));
     }
 
     [Fact]

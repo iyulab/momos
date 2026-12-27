@@ -102,40 +102,46 @@ public static partial class SchemaLoader
         using __NAMESPACE__;
 
         const bool sqlServer = __SQLSERVER__;
+        const string separator = @"^[ \t]*GO(?:[ \t]+\d+)?[ \t]*;?[ \t]*(?:--.*)?\r?$";
         if (args is [_, "--query", var target, var asked])
         {
             try
             {
                 using var on = new __CONNECTION__(target);
                 on.Open();
-                using var query = on.CreateCommand();
-
-                // Without the N before it SQL Server stores '김' as '?', and the screens then seem to be what spoils it.
-                query.CommandText = !sqlServer ? asked : Regex.Replace(asked, @"--[^\n]*|/\*.*?\*/|\[[^\]]*\]|""[^""]*""|\w*'(?:[^']|'')*'",
-                    m => m.Value[0] == '\'' && m.Value.Any(c => c > 127) ? "N" + m.Value : m.Value, RegexOptions.Singleline);
-                using var rows = query.ExecuteReader();
-                do
+                var given = Path.Combine(args[0], asked);
+                var text = File.Exists(given) ? File.ReadAllText(given) : asked;
+                foreach (var part in sqlServer ? Regex.Split(text, separator, RegexOptions.Multiline | RegexOptions.IgnoreCase).Where(p => !string.IsNullOrWhiteSpace(p)) : [text])
                 {
-                    if (rows.FieldCount > 0)
-                    {
-                        Console.WriteLine(string.Join('\t', Enumerable.Range(0, rows.FieldCount).Select(rows.GetName)));
-                    }
+                    using var query = on.CreateCommand();
 
-                    for (var row = 0; rows.Read(); row++)
+                    // Without the N before it SQL Server stores '김' as '?', and the screens then seem to be what spoils it.
+                    query.CommandText = !sqlServer ? part : Regex.Replace(part, @"--[^\n]*|/\*.*?\*/|\[[^\]]*\]|""[^""]*""|\w*'(?:[^']|'')*'",
+                        m => m.Value[0] == '\'' && m.Value.Any(c => c > 127) ? "N" + m.Value : m.Value, RegexOptions.Singleline);
+                    using var rows = query.ExecuteReader();
+                    do
                     {
-                        if (row == 200)
+                        if (rows.FieldCount > 0)
                         {
-                            Console.WriteLine("... more rows");
-                            break;
+                            Console.WriteLine(string.Join('\t', Enumerable.Range(0, rows.FieldCount).Select(rows.GetName)));
                         }
 
-                        Console.WriteLine(string.Join('\t', Enumerable.Range(0, rows.FieldCount).Select(i => rows.IsDBNull(i) ? "NULL" : rows.GetValue(i))));
+                        for (var row = 0; rows.Read(); row++)
+                        {
+                            if (row == 200)
+                            {
+                                Console.WriteLine("... more rows");
+                                break;
+                            }
+
+                            Console.WriteLine(string.Join('\t', Enumerable.Range(0, rows.FieldCount).Select(i => rows.IsDBNull(i) ? "NULL" : rows.GetValue(i))));
+                        }
                     }
-                }
-                while (rows.NextResult());
-                if (rows.RecordsAffected >= 0)
-                {
-                    Console.WriteLine($"{rows.RecordsAffected} row(s) written");
+                    while (rows.NextResult());
+                    if (rows.RecordsAffected >= 0)
+                    {
+                        Console.WriteLine($"{rows.RecordsAffected} row(s) written");
+                    }
                 }
 
                 return 0;
@@ -248,7 +254,7 @@ public static partial class SchemaLoader
                 text = Regex.Replace(text, @"^[ \t]*:.*$", "", RegexOptions.Multiline).Replace("$(DatabaseName)", database);
             }
 
-            batches.AddRange((sqlServer ? Regex.Split(text, @"^[ \t]*GO(?:[ \t]+\d+)?[ \t]*;?[ \t]*(?:--.*)?\r?$", RegexOptions.Multiline | RegexOptions.IgnoreCase) : [text])
+            batches.AddRange((sqlServer ? Regex.Split(text, separator, RegexOptions.Multiline | RegexOptions.IgnoreCase) : [text])
                 .Where(b => !string.IsNullOrWhiteSpace(b)).Select(b => (Path.GetRelativePath(args[0], file), b)));
         }
 

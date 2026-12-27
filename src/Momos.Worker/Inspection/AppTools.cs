@@ -435,7 +435,11 @@ public sealed partial class AppTools(
 
     /// <summary>Holds a tester who reads the whole project first to what counts: what is missing is said by trying.</summary>
     public string? RefuseCommand(CommandKind kind, string line = "") =>
-        kind != CommandKind.Reads || outputs.ReadsInARow < MaxReadsInARow ? null
+        // The program that builds the schema takes SQL files, and a tester ran its few INSERTs with it: every call left an empty database.
+        kind != CommandKind.Reads && FillsDatabase && database!.IsReplacedBy(line)
+            ? "Not run: this drops the database that the application is using and builds it anew, with all that you put in gone. Its schema is there already. "
+                + "Give your SQL, or the path of a file with it, to the command that writes to the database."
+        : kind != CommandKind.Reads || outputs.ReadsInARow < MaxReadsInARow ? null
         : App is null ? $"Not run: {MaxReadsInARow} commands in a row only read files. Install, build, or call StartApp with what you know now; its answer tells you what is missing."
         : $"Not run: {MaxReadsInARow} commands in a row only read files. Send the application a request with what you know now; its answer tells you what is missing.";
 
