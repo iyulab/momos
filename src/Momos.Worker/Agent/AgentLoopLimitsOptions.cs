@@ -6,10 +6,7 @@ namespace Momos.Worker.Agent;
 /// conversation can consume, and how much of its conversation it keeps sending. <see cref="MaxIterationsPerRequest"/> feeds
 /// <c>FunctionInvokingChatClient.MaximumIterationsPerRequest</c> (Microsoft.Extensions.AI's
 /// own tool-call loop breaker); <see cref="MaxSessionTokens"/> feeds
-/// <see cref="UsageLimitingChatClient"/>, since IronHive.Agent's own
-/// <c>AgentServicesOptions.UsageLimits</c> registers a <c>UsageLimiter</c> in DI that
-/// <c>AgentLoop</c> never actually consults (confirmed by reflection: no such field on the
-/// type) — the enforcement point has to live on the momos side of the chat client pipeline.
+/// <see cref="UsageLimitingChatClient"/>, which also knows a budget shared by several conversations.
 /// </summary>
 public sealed class AgentLoopLimitsOptions
 {

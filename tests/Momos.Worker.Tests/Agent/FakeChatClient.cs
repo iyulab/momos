@@ -46,6 +46,11 @@ public sealed class FakeChatClient : IChatClient
     /// <summary>The messages passed on the most recent call.</summary>
     public IReadOnlyList<ChatMessage>? LastMessages { get; private set; }
 
+    /// <summary>Thrown by the second call only, as a connection that drops once does.</summary>
+    public Exception? FailSecondCallWith { get; init; }
+
+    public int Calls { get; private set; }
+
     /// <summary>How long each call waits before answering — honouring cancellation, so a test can
     /// stand in for a slow model and observe a deadline or a shutdown cut it off.</summary>
     public TimeSpan Delay { get; init; }
@@ -60,6 +65,11 @@ public sealed class FakeChatClient : IChatClient
     {
         LastOptions = options;
         LastMessages = [.. messages];
+        if (++Calls == 2 && FailSecondCallWith is { } failure)
+        {
+            throw failure;
+        }
+
         // A real client stops on a cancelled token; so does this one.
         cancellationToken.ThrowIfCancellationRequested();
         if (Clock is not null)

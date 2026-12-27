@@ -21,7 +21,7 @@ namespace Momos.Worker.Agent;
 /// passes run against a session their caller owns (the repository is checked out into it before the first
 /// pass) and add their own tools; <see cref="CreateAsync(AgentLoopFactoryOptions,CancellationToken)"/>
 /// opens and owns one for a caller with no repository. A requested tool call is only ever invoked by the
-/// chat client's <c>UseFunctionInvocation()</c> (see
+/// chat client's function invocation (see
 /// <see cref="Momos.Worker.ServiceCollectionExtensions.AddIronHiveAgentEngine"/>).
 /// </summary>
 public sealed class MomosAgentLoopFactory(
@@ -126,7 +126,7 @@ public sealed class MomosAgentLoopFactory(
 
         if (roundLimitTrace is not null)
         {
-            chatClient = new RoundLimitNotingChatClient(chatClient, limits.MaxIterationsPerRequest, roundLimitTrace);
+            chatClient = new EarlyEndNotingChatClient(chatClient, limits.MaxIterationsPerRequest, roundLimitTrace);
         }
 
         var agentOptions = new AgentOptions

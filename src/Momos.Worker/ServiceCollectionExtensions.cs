@@ -7,6 +7,7 @@ using CodeBeaker.Core.Storage;
 using CodeBeaker.Runtimes.Docker;
 using IronHive.Agent.Context;
 using IronHive.Agent.Extensions;
+using IronHive.Agent.Invocation;
 using IronHive.Agent.Loop;
 using IronHive.Agent.Providers;
 using IronHive.Agent.Tracking;
@@ -221,11 +222,8 @@ public static partial class ServiceCollectionExtensions
 
         services.AddIronHiveAgent(o =>
         {
-            // AgentLoop never actually reads this (confirmed by reflection: no
-            // IUsageLimiter/UsageLimitsConfig field on the type) — set it anyway so the
-            // UsageLimiter this registers in DI (below) carries momos's real limit, and so
-            // a future IronHive.Agent version that does wire it through picks it up for
-            // free. MaxSessionCost is left at the library default: GPUStack's self-hosted
+            // The UsageLimiter this registers in DI carries momos's real limit to
+            // UsageLimitingChatClient. MaxSessionCost is left at the library default: GPUStack's self-hosted
             // model id has no pricing entry (confirmed: EstimatedCostUsd stays 0.00m), so a
             // cost cap would never trip for momos's current deployment — token count is the
             // real guard, see UsageLimitingChatClient.
@@ -237,7 +235,7 @@ public static partial class ServiceCollectionExtensions
         {
             var providers = sp.GetServices<IChatClientProvider>().ToDictionary(p => p.ProviderName);
 
-            // Without UseFunctionInvocation, AgentLoop.RunAsync only extracts a requested
+            // Without function invocation, AgentLoop.RunAsync only extracts a requested
             // FunctionCallContent into an unexecuted ToolCallResult — nothing ever calls
             // the AITool or reports its result back to the model. This decorator is what
             // actually runs CodeExecutionTools/FindingReportingTools and feeds their
@@ -248,15 +246,18 @@ public static partial class ServiceCollectionExtensions
             // empirically: reversing this once made UsageLimitingChatClient wrap the whole
             // multi-iteration FunctionInvokingChatClient call instead of each iteration of
             // it, so the pre-call check only ran once per RunAsync and never tripped).
-            // UseFunctionInvocation must therefore come *first* so
-            // UsageLimitingChatClient — registered last — ends up wrapping the raw
-            // provider client directly, called once per tool-call iteration rather than
+            // UseToolInvocationPipeline must therefore come *first* so
+            // UsageLimitingChatClient ends up inside it, called once per tool-call iteration rather than
             // once per top-level RunAsync; that's the only vantage point that can stop a
             // runaway loop mid-flight instead of after every iteration already ran.
             //
             // The tool-round reducer sits between the two for the same reason: inside function
             // invocation it sees every round's request, which re-sends the whole conversation;
             // outside it would run once per turn, before the rounds that grow the conversation.
+            //
+            // The retry is last, directly around the provider: one dropped connection or gateway error
+            // would otherwise end a pass and lose every tool call it had made. AgentLoop does not retry
+            // a request that offers tools, since from there it cannot tell whether one already ran.
             //
             // ConfigureOptions, outermost, pins reasoning off unless a caller asks for it.
             // Leaving ChatOptions.Reasoning unset no longer means "no thinking": the provider
@@ -265,17 +266,26 @@ public static partial class ServiceCollectionExtensions
             // an order of magnitude more output tokens per tool-call iteration. An explicit
             // ReasoningEffort.None keeps the agent's replies direct.
             var usageLimiter = sp.GetRequiredService<UsageLimiter>();
+            var guards = ToolInvocationPipeline.CreateDefault(new ToolInvocationOptions
+            {
+                // Commands and browser actions change what the next look shows, so the same output again after
+                // other calls (a test that still fails) is information and no reason to end a pass. The same call
+                // over and over with nothing in between still is.
+                MaxRepeatedResults = 0,
+                // PassToolMonitor answers those itself, and counts them.
+                RefuseInvalidArguments = false,
+            });
             return new MomosChatClientFactory(providers, (client, toolRoundContext) =>
             {
                 var builder = client.AsBuilder()
                     .ConfigureOptions(o => o.Reasoning ??= new ReasoningOptions { Effort = ReasoningEffort.None })
-                    .UseFunctionInvocation(configure: c => c.MaximumIterationsPerRequest = limits.MaxIterationsPerRequest);
+                    .UseToolInvocationPipeline(guards, c => c.MaximumIterationsPerRequest = limits.MaxIterationsPerRequest);
                 if (toolRoundContext is not null)
                 {
                     builder = builder.UseToolRoundContext(toolRoundContext);
                 }
 
-                return builder.Use(inner => new UsageLimitingChatClient(inner, usageLimiter)).Build(sp);
+                return builder.Use(inner => new UsageLimitingChatClient(inner, usageLimiter)).UseTransientRetry().Build(sp);
             });
         });
         // Kept for consumers that resolve the library's factory directly; same pipeline, no reducer.

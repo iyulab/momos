@@ -349,7 +349,7 @@ public class MomosAgentLoopFactoryTests
         var big = new string('x', 5_000);
         var turns = Enumerable.Range(0, 6)
             .Select(i => new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                [new FunctionCallContent($"c{i}", "Echo", new Dictionary<string, object?> { ["text"] = big })])))
+                [new FunctionCallContent($"c{i}", "Echo", new Dictionary<string, object?> { ["text"] = i + big[1..] })])))
             .ToList();
         var chat = new FakeChatClient(turns, new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
         var echo = AIFunctionFactory.Create((string text) => text, "Echo");
@@ -376,7 +376,7 @@ public class MomosAgentLoopFactoryTests
         const int outputs = 12;
         var turns = Enumerable.Range(0, outputs)
             .Select(i => new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                [new FunctionCallContent($"c{i}", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = "find", ["args"] = new[] { "." } })])))
+                [new FunctionCallContent($"c{i}", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = "find", ["args"] = new[] { $"src{i}" } })])))
             .ToList();
         var chat = new FakeChatClient(turns, new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
         var services = new ServiceCollection();
@@ -428,5 +428,67 @@ public class MomosAgentLoopFactoryTests
         await loop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
 
         Assert.Equal(expected, record.ToolCalls.Calls.Any(c => c.Tool == "RoundLimit" && !c.Success));
+    }
+
+    private static async Task<InspectionRecord> RunInspectionAsync(FakeChatClient chat)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IChatClientProvider>(new FakeChatClientProvider([chat]));
+        services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        var execution = new FakeExecutionRuntimeProvider { NextResult = new ExecutionCommandResult(true, "src", null, 1) };
+        services.AddSingleton<IExecutionRuntimeProvider>(execution);
+        services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
+        services.AddIronHiveAgentEngine();
+
+        var session = new ExecutionSessionHandle("s");
+        var record = new InspectionRecord(execution, session);
+        var loop = await services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>()
+            .CreateInspectionLoopAsync(session, Guid.NewGuid(), [], [], "Test it.", new PassToolMonitor(6), record, CancellationToken.None);
+        await loop.RunAsync("look for problems in this repository", TestContext.Current.CancellationToken);
+        return record;
+    }
+
+    private static ChatResponse Command(int id, string command) => new(new ChatMessage(ChatRole.Assistant,
+        [new FunctionCallContent($"c{id}", nameof(CodeExecutionTools.RunCommand), new Dictionary<string, object?> { ["command"] = command })]));
+
+    [Fact]
+    public async Task AnInspectionLoop_IsEnded_WhenItKeepsMakingTheSameCall()
+    {
+        var chat = new FakeChatClient(
+            Enumerable.Range(0, 20).Select(i => Command(i, "ls")), new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+
+        var record = await RunInspectionAsync(chat);
+
+        Assert.Equal(3, record.ToolCalls.Calls.Count(c => c.Tool == nameof(CodeExecutionTools.RunCommand)));
+        var note = Assert.Single(record.ToolCalls.Calls, c => c.Tool == "RepeatedCall");
+        Assert.False(note.Success);
+        Assert.Contains(nameof(CodeExecutionTools.RunCommand), note.Summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>A check that still fails after an edit gives the same output again; that is no reason to stop.</summary>
+    [Fact]
+    public async Task AnInspectionLoop_MayRunTheSameCommandAgain_AfterDoingSomethingElse()
+    {
+        var chat = new FakeChatClient(
+            Enumerable.Range(0, 12).Select(i => Command(i, i % 2 == 0 ? "test" : $"edit{i}")), new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+
+        var record = await RunInspectionAsync(chat);
+
+        Assert.Equal(12, record.ToolCalls.Calls.Count);
+        Assert.All(record.ToolCalls.Calls, c => Assert.Equal(nameof(CodeExecutionTools.RunCommand), c.Tool));
+    }
+
+    [Fact]
+    public async Task AnInspectionLoop_TriesAModelCallAgain_WhenTheConnectionDropped()
+    {
+        var chat = new FakeChatClient([Command(0, "ls")], new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")))
+        {
+            FailSecondCallWith = new HttpRequestException(HttpRequestError.ConnectionError, "connection reset"),
+        };
+
+        var record = await RunInspectionAsync(chat);
+
+        Assert.Equal(3, chat.Calls);
+        Assert.Single(record.ToolCalls.Calls);
     }
 }

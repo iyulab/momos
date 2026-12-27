@@ -4,10 +4,9 @@ using Microsoft.Extensions.AI;
 namespace Momos.Worker.Agent;
 
 /// <summary>
-/// Wraps the underlying provider chat client so <see cref="UsageLimiter"/> — an
-/// IronHive.Agent primitive that <c>AgentServicesOptions.UsageLimits</c> registers in DI but
-/// that <c>AgentLoop</c> never actually consults — is checked before, and updated after,
-/// every model call. Positioned inside <c>UseFunctionInvocation()</c> in the builder chain
+/// Wraps the underlying provider chat client so <see cref="UsageLimiter"/> is checked before, and updated
+/// after, every model call. IronHive.Agent's own <c>UseUsageLimit()</c> does the same for one conversation; this one
+/// exists for <see cref="TokenBudget"/>, which spans several. Positioned inside function invocation in the builder chain
 /// (see <c>ServiceCollectionExtensions.AddIronHiveAgentEngine</c>) so this runs once per
 /// tool-call iteration, not once per top-level <c>RunAsync</c> — the only vantage point that
 /// can stop a runaway loop mid-flight rather than after every iteration already ran.

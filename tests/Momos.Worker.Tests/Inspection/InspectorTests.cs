@@ -55,7 +55,7 @@ public sealed class InspectorTests
         ["output"] = output,
     });
 
-    private static ChatResponse Read() => Call("RunCommand", new() { ["command"] = "cat", ["args"] = new[] { "Order.cs" } });
+    private static ChatResponse Read(string file = "Order.cs") => Call("RunCommand", new() { ["command"] = "cat", ["args"] = new[] { file } });
 
     private static ChatResponse Drop(string? wentThrough = "Expected: 400") => Call("DropSuspicion", new() { ["reason"] = "It answered 400.", ["wentThrough"] = wentThrough });
 
@@ -896,11 +896,11 @@ public sealed class InspectorTests
     [Fact]
     public async Task ATesterWhoOnlyReads_IsStoppedReading_UntilSomethingRuns()
     {
-        var check = Pass([.. Enumerable.Range(0, 12).Select(_ => Read()), Try(), Read(), Drop()]);
+        var check = Pass([.. Enumerable.Range(0, 12).Select(i => Read($"Order{i}.cs")), Try(), Read(), Drop()]);
 
         await InspectAsync(null, Pass(Area("a")), Pass(Suspect("a1")), check);
 
-        Assert.Equal(11, _runtime.ExecutedCommands.Count(c => c.Command is { Name: "cat", Args: ["Order.cs"] }));
+        Assert.Equal(11, _runtime.ExecutedCommands.Count(c => c.Command is { Name: "cat", Args: [var file] } && file.StartsWith("Order", StringComparison.Ordinal)));
     }
 
     [Fact]
