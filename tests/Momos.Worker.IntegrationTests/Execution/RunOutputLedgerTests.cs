@@ -52,6 +52,7 @@ public sealed class RunOutputLedgerTests : IAsyncLifetime
         await Run("sh", "-c", "cat total.sh; sh total.sh 1");
 
         Assert.Null((await _outputs.FindAsync("amount=${1:-0}\necho \"total: $((amount * 2))\"", TestContext.Current.CancellationToken)).Found);
+        Assert.Null((await _outputs.FindAsync("echo  \\\"total: $(( amount*2 ))\\\"", TestContext.Current.CancellationToken)).Found);
         Assert.NotNull((await _outputs.FindAsync("echo \"total: $((amount * 2))\"\ntotal: 2", TestContext.Current.CancellationToken)).Found);
     }
 

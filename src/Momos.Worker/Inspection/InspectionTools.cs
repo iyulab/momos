@@ -249,7 +249,8 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
 
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
             ? await ReportFinding(category, description, steps, output!, cancellationToken)
-            : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it and copy the address.");
+            : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it, before you leave the page, and copy the address."
+                + (outputs.SentTo is { Count: > 0 } sent ? $"\nThe pages sent: {string.Join(", ", sent.Take(10))}" : string.Empty));
     }
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>

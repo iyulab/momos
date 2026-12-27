@@ -21,7 +21,8 @@ public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outp
 
     internal string Refuse(string why)
     {
-        _refusals.Add(why);
+        // What follows the first line can quote the project's output, which no log gets.
+        _refusals.Add(why.Split('\n')[0]);
         return $"Rejected: {why}";
     }
 

@@ -734,6 +734,7 @@ public sealed class InspectorTests
         var record = await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(), Pass(), check);
 
         Assert.Equal(findings, record.Findings.Findings.Count);
+        Assert.Equal(findings == 0, check.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Any(r => $"{r.Result}".EndsWith("The pages sent: /$data/Orders", StringComparison.Ordinal)));
         Assert.Contains("a number exists once", Prompt(_records));
         Assert.Contains("Open the screen where its users enter this record", Prompt(check));
         Assert.Contains("Sign in as admin.", Prompt(check));

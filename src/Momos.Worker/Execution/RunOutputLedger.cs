@@ -25,7 +25,10 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     private readonly List<Entry> _entries = [];
     private readonly List<string> _typed = [];
 
-    private sealed record Entry(string Source, string Output, bool IsCommand, bool OnlyReads, bool IsScript = false);
+    private sealed record Entry(string Source, string Output, bool IsCommand, bool OnlyReads, bool IsScript = false)
+    {
+        public string Bare { get; } = Bare(Output);
+    }
 
     /// <summary>Calls so far that may have run the project: commands other than reading, writing files and building, and browser calls.</summary>
     public int Runs { get; private set; }
@@ -55,6 +58,10 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     /// <summary>Whether a page in the browser sent a request that writes to <paramref name="address"/>, as the browser's own list of requests tells.</summary>
     public bool Sent(string address) => address.StartsWith('/') && _entries.Exists(e => !e.IsCommand && e.Source.StartsWith("browser_network_request", StringComparison.Ordinal)
         && WritingRequest().Matches(e.Output).Any(m => m.Groups[1].Value.Contains(address, StringComparison.Ordinal)));
+
+    /// <summary>The addresses that pages sent a writing request to, as far as the browser's list of requests was asked for.</summary>
+    public IReadOnlyList<string> SentTo => [.. _entries.Where(e => !e.IsCommand && e.Source.StartsWith("browser_network_request", StringComparison.Ordinal))
+        .SelectMany(e => WritingRequest().Matches(e.Output)).Select(m => Origin().Replace(m.Groups[1].Value, string.Empty)).Distinct(StringComparer.Ordinal)];
 
     /// <summary>Whether any call that did more than read files returned <paramref name="text"/>.</summary>
     public bool Returned(string text) => _entries.Exists(e => !e.OnlyReads && e.Output.Contains(text, StringComparison.Ordinal));
@@ -91,13 +98,31 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
             return (null, "Output must quote what the command or the browser returned, copied exactly, and enough of it to recognize.");
         }
 
-        var texts = parts.Select(p => string.Join(' ', p)).ToList();
-        var matches = _entries.Skip(since).Where(e => texts.TrueForAll(t => e.Output.Contains(t, StringComparison.Ordinal))).ToList();
+        var texts = parts.Select(p => Bare(string.Concat(p))).ToList();
+        var matches = _entries.Skip(since).Where(e => texts.TrueForAll(t => e.Bare.Contains(t, StringComparison.Ordinal))).ToList();
         if (matches.Count == 0)
         {
-            return AcrossBrowserCalls(parts, texts, since) is { } across ? (across, null)
-                : (null, "Output was not returned by any call of this run. Copy it exactly from one call's output, without your own words or changes; "
-                + "use a line with only ... where you leave something out, and between what different browser calls returned. If that output is no longer in front of you, make the call again and quote it.");
+            if (AcrossBrowserCalls(parts, texts, since) is { } across)
+            {
+                return (across, null);
+            }
+
+            // Every line stands there and in this order, only where something was left out is not marked: then it is marked here.
+            foreach (var entry in _entries.Skip(since).Where(e => !e.OnlyReads).Reverse())
+            {
+                if (WithGapsMarked(parts, entry.Bare) is { } marked)
+                {
+                    (parts, matches) = (marked, [entry]);
+                    break;
+                }
+            }
+        }
+
+        if (matches.Count == 0)
+        {
+            return (null, "Output was not returned by any call of this run. Copy it exactly from one call's output, without your own words or changes; "
+                + "use a line with only ... where you leave something out, and between what different browser calls returned. If that output is no longer in front of you, make the call again and quote it."
+                + Missing(parts, since));
         }
 
         // The latest one: after a correction the same text may come from a better reproduction.
@@ -116,7 +141,8 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
 
         foreach (var line in parts.SelectMany(p => p))
         {
-            if (!_typed.Exists(t => t.Contains(line, StringComparison.Ordinal)) && (match.IsScript || !await IsInRepositoryAsync(line, cancellationToken)))
+            var bare = Bare(line);
+            if (!_typed.Exists(t => Bare(t).Contains(bare, StringComparison.Ordinal)) && (match.IsScript || !await IsInRepositoryAsync(line, match.Output, cancellationToken)))
             {
                 return (new QuotedOutput(match.Source, kept), null);
             }
@@ -130,7 +156,7 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     /// Each part must then stand in a browser call of its own, and is shown under that call.</summary>
     private QuotedOutput? AcrossBrowserCalls(List<List<string>> parts, List<string> texts, int since)
     {
-        var sources = texts.ConvertAll(t => _entries.Skip(since).LastOrDefault(e => !e.IsCommand && e.Output.Contains(t, StringComparison.Ordinal))?.Source);
+        var sources = texts.ConvertAll(t => _entries.Skip(since).LastOrDefault(e => !e.IsCommand && e.Bare.Contains(t, StringComparison.Ordinal))?.Source);
         if (sources.Contains(null))
         {
             return null;
@@ -145,8 +171,58 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         return new QuotedOutput(sources[0]!, quote);
     }
 
-    private async Task<bool> IsInRepositoryAsync(string line, CancellationToken cancellationToken) =>
-        (await runtime.ExecuteAsync(session, new ExecutionCommand("git", ["grep", "-F", "-q", "-e", line, "HEAD"]), cancellationToken)).Success;
+    // The quote's parts, split where the output has something between two of its lines; null if a line is missing or out of order.
+    private static List<List<string>>? WithGapsMarked(List<List<string>> parts, string output)
+    {
+        var marked = new List<List<string>>();
+        var end = 0;
+        foreach (var part in parts)
+        {
+            for (var i = 0; i < part.Count; i++)
+            {
+                var line = Bare(part[i]);
+                var at = output.IndexOf(line, end, StringComparison.Ordinal);
+                if (at < 0)
+                {
+                    return null;
+                }
+
+                if (i == 0 || at != end)
+                {
+                    marked.Add([]);
+                }
+
+                marked[^1].Add(part[i]);
+                end = at + line.Length;
+            }
+        }
+
+        return marked;
+    }
+
+    // Told only that the quote is not there, a tester changed what was right and offered the wrong line again, seven times.
+    // On a line of its own: it goes to the agent and into no log.
+    private string Missing(List<List<string>> parts, int since)
+    {
+        var lines = parts.SelectMany(p => p).ToList();
+        var nearest = _entries.Skip(since).Where(e => !e.OnlyReads).Select(e => (e.Source, Absent: lines.FindAll(l => !e.Bare.Contains(Bare(l), StringComparison.Ordinal))))
+            .Reverse().OrderBy(e => e.Absent.Count).FirstOrDefault();
+        return nearest.Absent switch
+        {
+            null => string.Empty,
+            [] => $"\nEach line of it was returned by `{nearest.Source}`, but not in this order.",
+            var absent when absent.Count == lines.Count => "\nNone of its lines was returned by any call.",
+            var absent => $"\n`{nearest.Source}` returned all of it but this: {string.Join(" | ", absent.Take(3))}",
+        };
+    }
+
+    private async Task<bool> IsInRepositoryAsync(string line, string output, CancellationToken cancellationToken)
+    {
+        // Quoted with other blanks or escapes than it was printed with, it would not be found as it stands.
+        string[] how = output.Contains(line, StringComparison.Ordinal) ? ["-F", "-q", "-e", line]
+            : ["-E", "-q", "-e", string.Join(@"[[:space:]\\]*", Bare(line).Take(200).Select(c => char.IsLetterOrDigit(c) ? $"{c}" : $"[{c}]")).Replace("[^]", @"\^", StringComparison.Ordinal)];
+        return (await runtime.ExecuteAsync(session, new ExecutionCommand("git", ["grep", .. how, "HEAD"]), cancellationToken)).Success;
+    }
 
     // The quote's lines in runs that must each appear unbroken. Lines momos itself adds to an output are
     // dropped, and so are a pasted prompt line and code fences: none of them is the command's output.
@@ -171,11 +247,21 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         return parts;
     }
 
+    // Without blanks, line ends and escapes. JSON that a script in the page returns as text comes back as "{\"id\":1}", and is
+    // quoted as {"id": 1}: the same output, which was refused as one that no call returned.
+    private static string Bare(string text) => BlankOrEscape().Replace(text, string.Empty);
+
     private static string Normalize(string text) => Whitespace().Replace(text, " ").Trim();
 
     private static string Keep(string output) => output.Length <= MaxKeptChars ? output : output[^MaxKeptChars..];
 
     private static string Clip(string source) => source.Length <= MaxSource ? source : source[..MaxSource] + " …";
+
+    [GeneratedRegex(@"\\[nrt]|\s+|\\")]
+    private static partial Regex BlankOrEscape();
+
+    [GeneratedRegex(@"^https?://[^/]+", RegexOptions.CultureInvariant)]
+    private static partial Regex Origin();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();

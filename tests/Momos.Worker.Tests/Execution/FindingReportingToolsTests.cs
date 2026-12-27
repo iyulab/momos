@@ -128,6 +128,38 @@ public class FindingReportingToolsTests
     }
 
     [Fact]
+    public async Task JsonReturnedAsText_CanBeQuotedAsJson()
+    {
+        _outputs.AddBrowserCall("browser_evaluate", "", """
+            ### Result
+            "{\"value\":[{\"Id\":\"3b79-0\",\"Round\":1},{\"Id\":\"3b79-1\",\"Round\":1}]}"
+            """, "async () => JSON.stringify(await (await fetch('/rounds')).json())");
+
+        Assert.Equal("Recorded.", await Report("{\"Id\": \"3b79-0\", \"Round\": 1},\n{\n  \"Id\": \"3b79-1\",\n  \"Round\": 1\n}"));
+        Assert.StartsWith("Rejected", await Report("{\"Id\": \"3b79-0\", \"Round\": 2}"));
+    }
+
+    [Fact]
+    public async Task WhereLinesAreLeftOutWithoutAMark_TheMarkIsPutIn()
+    {
+        _outputs.AddBrowserCall("browser_snapshot", "", "- row:\n  - cell \"first\"\n  - cell \"Design\"\n- row:\n  - cell \"second\"\n  - cell \"Design\"");
+
+        Assert.Equal("Recorded.", await Report("- cell \"first\"\n- cell \"second\"\n- cell \"Design\""));
+        Assert.EndsWith("$ browser_snapshot\n- cell \"first\"\n...\n- cell \"second\"\n- cell \"Design\"", Assert.Single(_sink.Findings).Evidence);
+        Assert.Contains("not in this order", await Report("- cell \"second\"\n- cell \"first\""));
+    }
+
+    [Fact]
+    public async Task ARefusedQuote_IsAnsweredWithTheLineThatWasNotReturned_AndTheLogDoesNotGetIt()
+    {
+        _outputs.AddBrowserCall("browser_snapshot", "", "- cell \"1\"\n- cell \"Design\"\n- cell \"Open\"");
+
+        Assert.EndsWith("`browser_snapshot` returned all of it but this: - row \"1 Design\"", await Report("- cell \"Design\"\n- row \"1 Design\"\n- cell \"Open\""));
+        Assert.EndsWith("None of its lines was returned by any call.", await Report("two rounds are stored"));
+        Assert.DoesNotContain("Design", Assert.Single(_tools.Refusals));
+    }
+
+    [Fact]
     public async Task WhatTheBrowserShowed_IsEvidence_EvenWhenTheRepositoryHasTheText()
     {
         var result = JsonSerializer.SerializeToElement(new { content = new[] { new { type = "text", text = "- alert: quantity < 0" } } });
