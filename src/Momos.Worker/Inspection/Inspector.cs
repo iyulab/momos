@@ -164,7 +164,10 @@ public sealed class Inspector(
         }
 
         // The first ones of every pass before the next of any: if something is cut, it is what each area ranked last.
-        var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion).ToList();
+        // What an area of the code suspects of a screen is tried on that screen all the same: without one, a tester sent the request
+        // that the page's source seemed to send, and reported a failure that users never see, because the page changes it on the way.
+        var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion)
+            .Select(s => app?.App is not null && !s.Stored && SourceExcerpts.IsScreen(s.Location) ? s with { OnScreen = true } : s).ToList();
         for (var i = 0; i < suspicions.Count; i++)
         {
             var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record);

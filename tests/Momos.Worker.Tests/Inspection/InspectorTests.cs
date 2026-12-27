@@ -42,8 +42,8 @@ public sealed class InspectorTests
     private static ChatResponse Area(string name) =>
         Call("ProposeArea", new() { ["name"] = name, ["files"] = $"{name}.cs", ["expectedBehavior"] = "it works" });
 
-    private static ChatResponse Suspect(string title) =>
-        Call("ProposeSuspicion", new() { ["title"] = title, ["file"] = "Order.cs", ["lines"] = "3", ["trigger"] = "no items", ["expected"] = "400" });
+    private static ChatResponse Suspect(string title, string file = "Order.cs") =>
+        Call("ProposeSuspicion", new() { ["title"] = title, ["file"] = file, ["lines"] = "3", ["trigger"] = "no items", ["expected"] = "400" });
 
     private static ChatResponse Try() => Call("RunCommand", new() { ["command"] = "dotnet", ["args"] = new[] { "test" } });
 
@@ -686,6 +686,20 @@ public sealed class InspectorTests
         Assert.Equal(6, app.Log.Count(l => l.StartsWith("start", StringComparison.Ordinal)));
         Assert.False(app.IsUp);
         Assert.Equal(1, ((FakeWebRuntimeProvider)_sandboxBrowser!).Closed);
+    }
+
+    [Fact]
+    public async Task WhatTheCodeSuspectsOfAScreen_IsTriedOnThatScreen()
+    {
+        HasScreens();
+        _application = Application();
+        _records = PutRecords();
+        var check = Pass(Look(), Drop());
+
+        await InspectAsync(null, Pass(Area("filters"), Screen("order list")), Pass(Suspect("the count shows 0", "src/Orders.tsx")), Pass(), check);
+
+        Assert.Contains("Try one suspicion about the project's screens", Prompt(check));
+        Assert.Contains(check.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
     }
 
     [Fact]

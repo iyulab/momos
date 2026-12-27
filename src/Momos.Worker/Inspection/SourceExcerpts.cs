@@ -7,6 +7,11 @@ namespace Momos.Worker.Inspection;
 /// <summary>Reads what one pass points the next one at, so that the next one starts with it instead of looking for it again.</summary>
 public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, ExecutionSessionHandle session)
 {
+    private static readonly string[] ScreenFiles = [".tsx", ".jsx", ".vue", ".svelte", ".astro", ".razor", ".cshtml", ".component.html", ".erb", ".blade.php"];
+
+    /// <summary>Whether <paramref name="location"/>, a path that lines may follow, is the source of a screen.</summary>
+    public static bool IsScreen(string location) => Array.Exists(ScreenFiles, e => $"{location} ".Contains(e + ' ', StringComparison.OrdinalIgnoreCase));
+
     private const int LinesAround = 15;
     private const int MaxLines = 120;
     private const int MaxChars = 6_000;
@@ -66,7 +71,7 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
     /// <summary>Whether the checked-out commit holds the code of screens that open in a browser.</summary>
     public async Task<bool> HasScreensAsync(CancellationToken cancellationToken) =>
         !string.IsNullOrWhiteSpace(await ContentAsync("git",
-            ["ls-files", "--", "*.tsx", "*.jsx", "*.vue", "*.svelte", "*.astro", "*.razor", "*.cshtml", "*.component.html", "*.erb", "*.blade.php"], cancellationToken));
+            ["ls-files", "--", .. ScreenFiles.Select(e => "*" + e)], cancellationToken));
 
     /// <summary>The names of the tables the checked-out commit defines, in SQL or as sets of a data context.</summary>
     public async Task<IReadOnlyList<string>> TablesAsync(CancellationToken cancellationToken)
