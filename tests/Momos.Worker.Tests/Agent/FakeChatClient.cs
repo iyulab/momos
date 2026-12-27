@@ -87,7 +87,8 @@ public sealed class FakeChatClient : IChatClient
             return _scriptedResponses.Dequeue();
         }
 
-        return _finalException is not null ? throw _finalException : _finalResponse!;
+        // A new one each time: the tool-calling client puts the messages of its whole turn into the response it was given.
+        return _finalException is not null ? throw _finalException : new ChatResponse([.. _finalResponse!.Messages]) { Usage = _finalResponse.Usage, FinishReason = _finalResponse.FinishReason };
     }
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(

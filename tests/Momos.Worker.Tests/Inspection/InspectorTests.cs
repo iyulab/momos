@@ -261,6 +261,31 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task ATesterThatWritesNothingDownWhenAskedForAll_IsAskedForOneRecordAtATime_AndGoesOnFromThere()
+    {
+        _storedData = new FakeChatClient(
+            [Records("Order", "Proof"), Done(), Done(), Identity("Order", []), Identity("Order", []), Done(), Identity("Proof", []), Identity("Proof", [])], Done());
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Equal(["Order", "Proof"], AskedAlone());
+    }
+
+    [Fact]
+    public async Task ATesterThatNeverWritesAnythingDown_IsLetGoAfterThreeRecords()
+    {
+        _storedData = new FakeChatClient([Records("A", "B", "C", "D", "E")], Done());
+
+        await InspectAsync(null, Pass(Area("a")), Pass());
+
+        Assert.Equal(["A", "B", "C"], AskedAlone());
+    }
+
+    private IEnumerable<string> AskedAlone() =>
+        _storedData.LastMessages!.Where(m => m.Role == ChatRole.User && m.Text.StartsWith("Leave the other records", StringComparison.Ordinal))
+            .Select(m => m.Text.Split("only this one: ")[1].Split('.')[0]);
+
+    [Fact]
     public async Task ATesterThatGetsOnWithWhatItOwes_IsAskedForTheRest_AndLetGoOnceItDoesNot()
     {
         _storedData = new FakeChatClient(

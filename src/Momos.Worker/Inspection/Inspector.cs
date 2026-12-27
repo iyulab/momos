@@ -115,8 +115,7 @@ public sealed class Inspector(
             var rules = new StoredRuleTools(o.MaxStoredRulesTried, sources);
             await RunAsync("stored data", rules.All(), InspectionPrompts.StoredRules(project, focus, areas, o.MaxStoredRulesTried, browserText),
                 o.MaxStoredRulesTokens, InspectionPrompts.StoredRulesWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count + 1)),
-                missing: () => rules.NotToldApart is { Count: > 0 } open ? InspectionPrompts.StoredRulesUnfinished(open)
-                    : rules.Rules.Count == 0 ? InspectionPrompts.StoredRulesNotBegun : null);
+                missing: rules.Owed);
             logger.LogInformation(
                 "{Rules} rule(s) for stored data written down:\n{List}\n{Unenforced} to try, in this order:\n{Tried}",
                 rules.Rules.Count, string.Join('\n', rules.Rules), rules.Suspicions.Count, string.Join('\n', rules.Suspicions.Select(s => s.Title)));

@@ -55,7 +55,7 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
             using (TokenBudget.Enter(limits.Budget))
             {
                 var loop = await open(passDeadline.Token);
-                await loop.RunAsync(prompt, passDeadline.Token);
+                var answer = (await loop.RunAsync(prompt, passDeadline.Token)).Content;
                 string? said = null;
                 while (missing?.Invoke() is { } reminder && reminder != said)
                 {
@@ -68,10 +68,13 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
                     said = reminder;
                     using var followUp = new CancellationTokenSource(limits.Slice is null || left > MinFollowUp ? left : MinFollowUp, time);
                     using var followUpDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline, limits.GiveUp, followUp.Token);
-                    if (!await FollowUpAsync(loop, reminder, followUpDeadline.Token))
+                    logger.LogInformation("The pass stopped still owing something; asking for it. It had said: {Answer}", Short(answer));
+                    if (await FollowUpAsync(loop, reminder, followUpDeadline.Token) is not { } next)
                     {
                         break;
                     }
+
+                    answer = next;
                 }
             }
 
@@ -98,18 +101,20 @@ public sealed class AgentPassRunner(TokenBudget total, CancellationToken deadlin
         }
     }
 
-    private async Task<bool> FollowUpAsync(IAgentLoop loop, string reminder, CancellationToken cancellationToken)
+    private static string Short(string? answer) =>
+        string.IsNullOrWhiteSpace(answer) ? "nothing" : answer.Length <= 400 ? answer : answer[..400] + "…";
+
+    /// <returns>What the agent said, or null when it did not get to finish.</returns>
+    private async Task<string?> FollowUpAsync(IAgentLoop loop, string reminder, CancellationToken cancellationToken)
     {
-        logger.LogInformation("The pass stopped still owing something; asking for it");
         try
         {
-            await loop.RunAsync(reminder, cancellationToken);
-            return true;
+            return (await loop.RunAsync(reminder, cancellationToken)).Content ?? "";
         }
         catch (Exception ex) when (!shutdown.IsCancellationRequested)
         {
             logger.LogInformation("The pass finished, but not what it was reminded of: {Reason}", ex.Message);
-            return false;
+            return null;
         }
     }
 }

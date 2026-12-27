@@ -52,6 +52,10 @@ public static class InspectionPrompts
         $"Of these records it is not said yet what tells two of them apart: {string.Join(", ", records)}. For each, read its definition " +
         "and call RecordIdentity.";
 
+    public static string StoredRulesOneRecord(string record) =>
+        $"Leave the other records for later and do only this one: {record}. Read the one file that defines it, nothing else, and with your next " +
+        $"call after that call RecordIdentity for {record}. Then finish; you will be asked for the next record.";
+
     public const string AreaWrapUp = "Stop reading. Call ProposeSuspicion for what you have now, then finish.";
 
     public const string CheckWrapUp =

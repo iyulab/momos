@@ -31,6 +31,13 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private bool _tablesShown;
     private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, int Record, Suspicion Suspicion)> _unenforced = [];
 
+    // Of a tester that does nothing for this many records in a row, each asked for alone, nothing more is expected.
+    private const int MaxAskedInVain = 3;
+
+    private readonly HashSet<string> _askedAlone = new(StringComparer.OrdinalIgnoreCase);
+    private int? _openWhenAsked;
+    private int _askedInVain;
+
     /// <summary>The rules written down, each with what was named as enforcing it.</summary>
     public IReadOnlyList<string> Rules => _rules;
 
@@ -42,6 +49,34 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
     /// <summary>The records that were named and of which it is not said yet what tells two apart.</summary>
     public IReadOnlyList<string> NotToldApart => [.. _records.Where(r => !_toldApart.Contains(r))];
+
+    /// <summary>What a tester that stopped still has to write down, or null when nothing more is to be had from it.
+    /// It is asked for every record left at once while that gets it on. Once it does not, for one record at a time: a tester
+    /// that read many definitions in one go no longer has them in front of it, and reads them all again when asked for all.</summary>
+    public string? Owed()
+    {
+        var open = NotToldApart;
+        if (open.Count == 0)
+        {
+            return _rules.Count == 0 ? InspectionPrompts.StoredRulesNotBegun : null;
+        }
+
+        var gotOn = _openWhenAsked is not { } before || open.Count < before;
+        _openWhenAsked = open.Count;
+        if (gotOn && _askedAlone.Count == 0)
+        {
+            return InspectionPrompts.StoredRulesUnfinished(open);
+        }
+
+        _askedInVain = gotOn ? 0 : _askedInVain + 1;
+        if (_askedInVain > MaxAskedInVain || open.FirstOrDefault(r => !_askedAlone.Contains(r)) is not { } next)
+        {
+            return null;
+        }
+
+        _askedAlone.Add(next);
+        return InspectionPrompts.StoredRulesOneRecord(next);
+    }
 
     public IReadOnlyList<AIFunction> All() =>
         [AIFunctionFactory.Create(NameRecords), AIFunctionFactory.Create(RecordIdentity), AIFunctionFactory.Create(RecordRule)];
