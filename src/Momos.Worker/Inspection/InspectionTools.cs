@@ -169,6 +169,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private bool _askedWhetherItWentThrough;
     private bool _pointedToTheExample;
     private bool _shownWhatIsSaid;
+    private bool _askedBeforeWithdrawal;
     private int _ownWritesRefused;
 
     public SuspicionOutcome Outcome =>
@@ -295,6 +296,16 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         if (string.IsNullOrWhiteSpace(reason) || findings.Findings.Count == _before)
         {
             return findings.Findings.Count == _before ? "Rejected: you have not reported a finding for this suspicion." : "Rejected: Reason must not be empty.";
+        }
+
+        // Two records with the same number were stored and reported, and then taken back because a document says that an item has
+        // several, numbered 1, 2, 3: what the rule itself says was read as leave to break it.
+        if (stored && !_askedBeforeWithdrawal)
+        {
+            _askedBeforeWithdrawal = true;
+            return "Not withdrawn yet. Does what you name say that the project may store exactly this" + (twice ? " — two that are the same in what the suspicion names" : string.Empty)
+                + "? That there may be several that differ, that the right values are expected, or that nothing checks it is no such leave: it is why this is a defect. "
+                + "If it does say so, call WithdrawFinding again with its words. Otherwise finish now, and the finding stands.";
         }
 
         findings.KeepFirst(_before);

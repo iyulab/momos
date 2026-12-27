@@ -755,6 +755,30 @@ public sealed class InspectorTests
         Assert.Single(check.LastOptions!.Tools!, t => t.Name == "RestartApp");
     }
 
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 0)]
+    public async Task WhatWasStoredAgainstARule_IsTakenBackOnlyOnSecondThought(int withdrawals, int findings)
+    {
+        HasScreens();
+        _application = Application();
+        _records = PutRecords();
+        _storedData = Pass(Records("Order"), Rule("a number exists once", ordinary: true));
+        var check = Pass([Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
+        {
+            ["category"] = FindingCategory.FunctionalDefect,
+            ["description"] = "The order is stored twice",
+            ["steps"] = "Enter it twice",
+            ["output"] = "Orders of today",
+            ["storedBy"] = "/$data/Orders",
+            ["storedRecords"] = new[] { "today" },
+        }), .. Enumerable.Range(0, withdrawals).Select(_ => Call("WithdrawFinding", new() { ["reason"] = "A customer has several orders." }))]);
+
+        var record = await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(), Pass(), check);
+
+        Assert.Equal(findings, record.Findings.Findings.Count);
+    }
+
     [Fact]
     public async Task PartOfTheAreas_IsKeptForTheScreens()
     {
