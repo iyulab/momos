@@ -87,7 +87,7 @@ public sealed class KnowledgeUnavailableException(Exception inner)
     : Exception("The embedding service the knowledge index depends on does not answer.", inner);
 
 // The context is shared by every request and by the model projection service, which call in parallel.
-internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnowledgeIndex
+internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context, IOptions<KnowledgeOptions> options) : IKnowledgeIndex
 {
     public Task IndexAsync(string content, string documentId, Dictionary<string, object> metadata, CancellationToken cancellationToken) =>
         EmbeddingAsync(() => context.Indexer.IndexDocumentAsync(content, documentId, metadata, cancellationToken), cancellationToken);
@@ -105,8 +105,10 @@ internal sealed class FluxIndexKnowledgeIndex(IFluxIndexContext context) : IKnow
         // semantically meaningful and can miss an exact-term match entirely. HybridSearchAsync's
         // keyword leg is unaffected by embedding quality, so it catches what pure vector search
         // would drop while still counting toward relevance when a real embedding IS configured.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stop.CancelAfter(options.Value.SearchTimeout);
         var results = await EmbeddingAsync(
-            () => context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, cancellationToken), cancellationToken);
+            () => context.Retriever.HybridSearchAsync(query, query, maxResults, vectorWeight: 0.5, filter, stop.Token), cancellationToken);
         return results
             .OrderByDescending(r => r.Score)
             .Select(r => new KnowledgeSearchHit(r.DocumentChunk.Content, r.Score))

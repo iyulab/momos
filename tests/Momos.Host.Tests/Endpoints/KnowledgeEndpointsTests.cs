@@ -73,6 +73,26 @@ public sealed class KnowledgeEndpointsTests : IClassFixture<MomosHostFactory>
     }
 
     [Fact]
+    public async Task WhenTheEmbeddingServiceStaysSilent_ASearchIsAnsweredInTime()
+    {
+        // It takes the connection and says nothing.
+        using var silent = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        silent.Start();
+        await using var host = _factory.WithWebHostBuilder(b => b
+            .UseSetting("Momos:Host:Knowledge:EmbeddingEndpoint", $"http://{silent.LocalEndpoint}/v1")
+            .UseSetting("Momos:Host:Knowledge:EmbeddingApiKey", "key")
+            .UseSetting("Momos:Host:Knowledge:SearchTimeout", "00:00:01"));
+        using var client = host.CreateDefaultClient(new RoleKeyHandler());
+        var project = await client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-silence", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);
+        var created = await project.Content.ReadFromJsonAsync<ProjectResponse>(cancellationToken: TestContext.Current.CancellationToken);
+
+        var queried = await client.PostAsJsonAsync($"/projects/{created!.Id}/knowledge/query", new QueryKnowledgeRequest("sign-on", MaxResults: 5), cancellationToken: TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, queried.StatusCode);
+    }
+
+    [Fact]
     public async Task Query_AfterRegisteringADocument_ReturnsAMatchingSnippet()
     {
         var project = await _client.PostAsJsonAsync("/projects", new CreateProjectRequest("acme-query", null, null, "purpose", "vision", "scope"), cancellationToken: TestContext.Current.CancellationToken);

@@ -34,6 +34,12 @@ public sealed class KnowledgeOptions
     public int EmbeddingDimension { get; set; } = 1024;
 
     /// <summary>
+    /// How long a search may take before it is answered with 503. An embedding service that
+    /// accepts no connection is otherwise waited for longer than anyone who asks does.
+    /// </summary>
+    public TimeSpan SearchTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
     /// How long the model projection service waits before trying again after the index refused
     /// part of a model. Long enough that an index outage is not logged on every submit.
     /// </summary>
