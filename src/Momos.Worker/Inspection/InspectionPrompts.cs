@@ -142,8 +142,8 @@ public static class InspectionPrompts
             .AppendLine("   do not study the project first.")
             .AppendLine("   The screens and the server may run as two processes; the development server of the screens usually passes requests on.")
             .AppendLine("2. Call StartApp with one shell line that starts all of it and stays. If the application uses the database below, let the line")
-            .AppendLine("   reset it first and set the project's connection to it: every tester begins with a start of its own and needs the same data.")
-            .AppendLine("   Its answer tells you what is missing.")
+            .AppendLine("   set the project's connection to it. StartApp makes that database clean before every start, so the line does not reset it; what")
+            .AppendLine("   else the first start needs, such as a first user, the line has to put in each time. The answer tells you what is missing.")
             .AppendLine("3. Use the browser_* tools: sign in as somebody who may do everything. The first user comes from the project's own start or its")
             .AppendLine("   seeds. As soon as you see a page behind the sign-in, call RecordApp, then finish. That the screens are still empty is all right:")
             .AppendLine("   somebody else puts records in. Leave your files in place.")
@@ -202,7 +202,9 @@ public static class InspectionPrompts
         "The browser_* tools open what runs in this sandbox, at http://localhost and its port, and nothing else: fonts, pictures and maps from other hosts do not load, which is no defect.";
 
     /// <summary>What a tester is told for whom the application was started.</summary>
-    public static string Running(RunningApp app) =>
+    /// <param name="app">The application as it was handed over.</param>
+    /// <param name="notPutIn">Why its records are not in it this time; null when they are.</param>
+    public static string Running(RunningApp app, string? notPutIn = null) =>
         $"""
         The application runs at {app.Address}, started for you a moment ago with the data it begins with. Use it the way its users would:
         browser_navigate opens a page, browser_snapshot reads it, browser_resize sets the size of the window, browser_evaluate measures
@@ -210,7 +212,7 @@ public static class InspectionPrompts
         return is evidence for a finding just as command output is: quote it, with the steps that led there. What the application prints
         goes to /tmp/momos-app.log. In a shell command, put an address that contains $ in single quotes. If it stops answering, call RestartApp. From the tester who set it up:
         <data>
-        {app.Notes}{(app.Records is null ? string.Empty : $"\n\nRecords put into it at every start: {app.Records.Notes}")}
+        {app.Notes}{(app.Records is null ? string.Empty : $"\n\nRecords put into it at every start: {app.Records.Notes}")}{(notPutIn is null ? string.Empty : $"\n\nThis time not all of them went in, so look at what is there first: {notPutIn}")}
         </data>
         """;
 

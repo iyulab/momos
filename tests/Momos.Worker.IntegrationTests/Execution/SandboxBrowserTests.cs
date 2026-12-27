@@ -66,13 +66,16 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
 
         // nginx takes a PUT once that is switched on for a folder.
         await _sandbox.ExecAsync(["sh", "-c", "mkdir -p /srv/records && chmod 777 /srv/records && sed -i 's#location / {#location /records/ { root /srv; client_body_temp_path /tmp/body; dav_methods PUT; }\\n    location / {#' /etc/nginx/conf.d/default.conf"], token);
-        Assert.Contains("405", await app.RecordRecords("async () => { const r = await fetch('/', { method: 'PUT', body: 'x' }); if (!r.ok) throw new Error(r.status); }", "None.", cancellationToken: token));
+        Assert.Contains("405", await app.RecordRecords("async () => { const r = await fetch('/', { method: 'PUT', body: 'x' }); if (!r.ok) throw new Error('stopped'); }", "None.", cancellationToken: token));
+        Assert.Contains("PUT / 405 <html>", await app.RecordRecords("async () => { await fetch('/', { method: 'PUT', body: 'x' }); }", "None.", cancellationToken: token));
         Assert.Contains("no request that stores something", await app.RecordRecords("async () => (await fetch('/')).text()", "None.", cancellationToken: token));
         Assert.Contains("no request that stores something", await app.RecordRecords("async () => { await fetch('/records/login', { method: 'PUT', body: 'user-1' }); return 'order-1'; }", "None.", cancellationToken: token));
         Assert.Contains("stood in an answer of the application", await app.RecordRecords("async () => { await fetch('/records/2', { method: 'PUT', body: 'x' }); await fetch('/records/2'); return 'order-1'; }", "None.", cancellationToken: token));
         app.ForRecords(["the calendar"]);
         const string put = "async () => { await fetch('/records/1', { method: 'PUT', body: 'say \"calendar c-17\"' }); return [await (await fetch('/records/1')).text()]; }";
-        Assert.Contains("put in after every start", await app.RecordRecords(put, "One calendar.", cancellationToken: token));
+        var recorded = await app.RecordRecords(put, "One calendar.", cancellationToken: token);
+        Assert.Contains("put in after every start", recorded);
+        Assert.Contains("Accepted: 1 x PUT /records/*.", recorded);
         Assert.EndsWith("""["say \"calendar c-17\""]""", app.App!.Records!.Notes, StringComparison.Ordinal);
         await _sandbox.ExecAsync(["rm", "/srv/records/1"], token);
 

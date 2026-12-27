@@ -29,6 +29,12 @@ internal sealed class FakeApp
     /// <summary>The ids of what the script returned that the application itself had answered with.</summary>
     public string Answered { get; set; } = "1";
 
+    /// <summary>The kind of record that the script puts in.</summary>
+    public string Stores { get; set; } = "calendars";
+
+    /// <summary>What makes its database clean.</summary>
+    public const string Reset = "reset the database";
+
     public const string PutRecords = "async () => putRecords()";
 
     /// <summary>One that returns something and stored nothing.</summary>
@@ -52,7 +58,7 @@ internal sealed class FakeApp
 
         if (function.Contains(OnlyReturns, StringComparison.Ordinal))
         {
-            return "### Result\n\"0 - done\"";
+            return $"### Result\n\"0 - {Uri.EscapeDataString("""{"accepted":{},"refused":["POST /orders 400 Name is required"]}""")} done\"";
         }
 
         if (!function.Contains(PutRecords, StringComparison.Ordinal))
@@ -62,7 +68,7 @@ internal sealed class FakeApp
 
         Log.Add("put records");
         Records = TakesRecords ? "[calendar 1]" : Records;
-        return TakesRecords ? $"### Result\n\"2 {Answered} {Records}\"\n### Ran Playwright code\n{function}" : "### Error\nError: 400 Name is required\n### Ran Playwright code";
+        return TakesRecords ? $"### Result\n\"2 {Answered} {Uri.EscapeDataString($$"""{"accepted":{"POST /{{Stores}}":2},"refused":[]}""")} {Records}\"\n### Ran Playwright code\n{function}" : "### Error\nError: 400 Name is required\n### Ran Playwright code";
     }
 
     public ExecutionCommandResult? Respond(ExecutionCommand command)
@@ -72,7 +78,11 @@ internal sealed class FakeApp
             return null;
         }
 
-        if (script.Contains("setsid", StringComparison.Ordinal))
+        if (script == Reset)
+        {
+            Log.Add(script);
+        }
+        else if (script.Contains("setsid", StringComparison.Ordinal))
         {
             Log.Add($"start {command.Args[^1]}");
             IsUp = Starts;

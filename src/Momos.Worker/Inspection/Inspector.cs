@@ -95,7 +95,7 @@ public sealed class Inspector(
 
         // Its screens can only be judged by using them, so the application is started here when nobody runs it elsewhere.
         await using var beside = browser is null && sandboxBrowser is not null && areas.Any(a => a.OnScreen) ? await sandboxBrowser.OpenAsync(session, cancellationToken) : null;
-        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time);
+        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time, database?.ResetCommand);
         // Whoever has to start it again has to sign in again too, or it cannot be handed over.
         static bool InBrowser(string tool) => tool.StartsWith("browser_", StringComparison.Ordinal);
         if (app is not null)
@@ -246,7 +246,7 @@ public sealed class Inspector(
                 logger.LogWarning("The records did not go in for the next tester: {Why}", why);
             }
 
-            return (beside!.Tools, InspectionPrompts.Running(running), app.ForUse());
+            return (beside!.Tools, InspectionPrompts.Running(running, app.NotPutIn), app.ForUse());
         }
 
         async Task EndScreensAsync()

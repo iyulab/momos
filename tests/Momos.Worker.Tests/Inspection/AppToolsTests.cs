@@ -14,12 +14,12 @@ public sealed class AppToolsTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private async Task<AppTools> ToolsAsync()
+    private async Task<AppTools> ToolsAsync(string? resetDatabase = null)
     {
         var session = new ExecutionSessionHandle("s");
         var runtime = new FakeExecutionRuntimeProvider { Respond = c => _app.Respond(c) ?? new(false, null, "exit code 1", 1) };
         _outputs = new RunOutputLedger(runtime, session);
-        return new AppTools(runtime, session, (await _app.Browser().OpenAsync(session, Token))!, _outputs, _trace, TimeProvider.System);
+        return new AppTools(runtime, session, (await _app.Browser().OpenAsync(session, Token))!, _outputs, _trace, TimeProvider.System, resetDatabase);
     }
 
     [Fact]
@@ -78,7 +78,9 @@ public sealed class AppToolsTests
         await tools.StartApp(Run, FakeApp.Address, Token);
         await tools.RecordApp("admin", Token);
 
-        Assert.Contains("no request that stores something", await tools.RecordRecords(FakeApp.OnlyReturns, "One calendar.", cancellationToken: Token));
+        var nothingStored = await tools.RecordRecords(FakeApp.OnlyReturns, "One calendar.", cancellationToken: Token);
+        Assert.Contains("no request that stores something", nothingStored);
+        Assert.Contains("Refused:\nPOST /orders 400 Name is required", nothingStored);
         Assert.Contains("Command failed", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", "sqlcmd -i /tmp/none.sql", Token));
         _app.Answered = "-";
         Assert.Contains("stood in an answer of the application", await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token));
@@ -107,6 +109,36 @@ public sealed class AppToolsTests
         await tools.RecordRecords(FakeApp.PutRecords, "Two calendars.", cancellationToken: Token);
 
         Assert.Contains("One calendar.", tools.App!.Records!.Notes);
+    }
+
+    [Fact]
+    public async Task AScriptThatLeavesOutWhatTheOneBeforePutIn_IsTakenOnlyWhenItIsSentAgain()
+    {
+        var tools = await ToolsAsync();
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        Assert.Contains("2 x POST /calendars", await tools.RecordRecords(FakeApp.PutRecords, "Calendars.", cancellationToken: Token));
+
+        _app.Stores = "orders";
+        Assert.Contains("also stored something with POST /calendars", await tools.RecordRecords(FakeApp.PutRecords, "Orders.", cancellationToken: Token));
+        Assert.Contains("Calendars.", tools.App!.Records!.Notes);
+
+        await tools.RecordRecords(FakeApp.PutRecords, "Orders.", cancellationToken: Token);
+        Assert.Contains("Orders.", tools.App!.Records!.Notes);
+    }
+
+    [Fact]
+    public async Task TheDatabase_IsMadeCleanBeforeEveryStart()
+    {
+        var tools = await ToolsAsync(FakeApp.Reset);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        await tools.RecordRecords(FakeApp.PutRecords, "One calendar.", cancellationToken: Token);
+        _app.Log.Clear();
+
+        await tools.RestartAsync(Token);
+
+        Assert.Equal(["end", FakeApp.Reset, $"start {Run}", "put records"], _app.Log);
     }
 
     [Fact]

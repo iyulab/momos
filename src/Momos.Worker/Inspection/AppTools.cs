@@ -11,8 +11,11 @@ namespace Momos.Worker.Inspection;
 /// Runs the project's application in the sandbox for the testers who use its screens. The Worker starts and ends it, so
 /// each of them begins with the same data, and it does not hold on to the database while others reset it.
 /// </summary>
+/// <param name="resetDatabase">Makes the project's database clean; run before every start. Left to the command that starts the
+/// application, it was forgotten: the records then stood in the way of themselves, and were refused at every start but the first.</param>
 public sealed partial class AppTools(
-    IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, IWebRuntimeSession browser, RunOutputLedger outputs, ToolCallTraceSink trace, TimeProvider time)
+    IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, IWebRuntimeSession browser, RunOutputLedger outputs, ToolCallTraceSink trace, TimeProvider time,
+    string? resetDatabase = null)
 {
     // In a session of its own, so that everything it starts can be ended together. A process group is written "-123" without
     // "--" before it: not every sh takes that.
@@ -61,7 +64,7 @@ public sealed partial class AppTools(
     private static partial Regex OpenPage();
 
     // The code that ran follows in the same answer, but not as a string of its own after the heading.
-    [GeneratedRegex(@"### Result\s+(?<text>""\d+ \S+ (?:[^""\\]|\\.)*"")", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"### Result\s+(?<text>""\d+ \S+ \S+ (?:[^""\\]|\\.)*"")", RegexOptions.CultureInvariant)]
     private static partial Regex Returned();
 
     /// <summary>How long it may take until its page opens.</summary>
@@ -73,6 +76,8 @@ public sealed partial class AppTools(
     private IReadOnlyList<string> _listed = [];
     private HashSet<string> _answered = [];
     private bool _askedForTheRest;
+    private HashSet<string> _kindsStored = [];
+    private bool _toldWhatIsLeftOut;
     private bool _finished;
     private readonly List<string> _refusals = [];
 
@@ -221,24 +226,34 @@ public sealed partial class AppTools(
         }
 
         var records = new AppRecords(script.Trim(), string.IsNullOrWhiteSpace(command) ? null : command.Trim(), notes.Trim());
-        var (put, said, answered) = await PutAsync(records, cancellationToken);
+        var (put, said, answered, sent) = await PutAsync(records, cancellationToken);
         if (!put)
         {
             return Refuse($"Rejected right after a new start: {said}\nWhat the application printed is in /tmp/momos-app.log.");
         }
 
+        // Each script takes the place of the one before: one for the last lines of the list left out what the first had put in.
+        if (_kindsStored.Except(sent.Accepted.Keys).ToList() is { Count: > 0 } leftOut && !_toldWhatIsLeftOut)
+        {
+            _toldWhatIsLeftOut = true;
+            return Refuse($"Not taken: the script you recorded before also stored something with {string.Join(", ", leftOut)}, and this one does not. "
+                + $"Only one script is kept, so let it put in everything. The one before stays until then.\n{sent.Told()}");
+        }
+
+        _kindsStored = [.. sent.Accepted.Keys];
+
         App = app with { Records = records with { Notes = $"{records.Notes}\nRead back, they are:\n{said}" } };
         _answered = [.. answered];
         _answer = null;
-        return $"Recorded: they are put in after every start. What cannot be begun with these, add, and record it all once more. Then call FinishRecords. This is what the testers will do:\n{Lines(Enumerable.Range(1, _listed.Count))}";
+        return $"Recorded: they are put in after every start.\n{sent.Told()}\nWhat cannot be begun with these, add, and record it all once more. Then call FinishRecords. This is what the testers will do:\n{Lines(Enumerable.Range(1, _listed.Count))}";
     }
 
     /// <summary>Puts them into the application, which has just been started and shows its first page.</summary>
-    private async Task<(bool Put, string Said, string[] Answered)> PutAsync(AppRecords records, CancellationToken cancellationToken)
+    private async Task<(bool Put, string Said, string[] Answered, Sent Sent)> PutAsync(AppRecords records, CancellationToken cancellationToken)
     {
         if (records.Command is { } command && await ShellAsync(command, null, cancellationToken) is { Success: false } failed)
         {
-            return (false, $"Command failed. It printed:\n{Clip($"{failed.Output}\n{failed.Error}".Trim())}", []);
+            return (false, $"Command failed. It printed:\n{Clip($"{failed.Output}\n{failed.Error}".Trim())}", [], Sent.Nothing);
         }
 
         string answer;
@@ -248,37 +263,61 @@ public sealed partial class AppTools(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (false, $"the script failed: {Clip(ex.Message)}", []);
+            return (false, $"the script failed: {Clip(ex.Message)}", [], Sent.Nothing);
         }
 
         if (Returned().Match(answer) is not { Success: true } returned)
         {
-            return (false, $"the script failed:\n{Clip(answer.Split("### Ran Playwright code")[0].Trim())}", []);
+            return (false, $"the script failed:\n{Clip(answer.Split("### Ran Playwright code")[0].Trim())}", [], Sent.Nothing);
         }
 
         var said = JsonSerializer.Deserialize<string>(returned.Groups["text"].Value)!;
-        var parts = said.Split(' ', 3);
-        var (stored, answered, back) = (parts[0], parts[1] == "-" ? [] : parts[1].Split(','), parts[2]);
-        return stored == "0" && records.Command is null ? (false, "the script sent no request that stores something and was accepted. Signing in is none.", [])
-            : back is "" or "undefined" or "null" or "[]" or "{}" ? (false, "the script returned nothing. Let it read the records back and return them.", [])
-            : answered.Length == 0 ? (false, "what the script returned has no id or number that stood in an answer of the application. Let it read the records back with fetch and return their ids.", [])
-            : (true, Clip(back), answered);
+        var parts = said.Split(' ', 4);
+        var (stored, answered, back) = (parts[0], parts[1] == "-" ? [] : parts[1].Split(','), parts[3]);
+        var sent = JsonSerializer.Deserialize<Sent>(Uri.UnescapeDataString(parts[2]), JsonSerializerOptions.Web)!;
+        return stored == "0" && records.Command is null ? (false, $"the script sent no request that stores something and was accepted. Signing in is none.\n{sent.Told()}", [], sent)
+            : back is "" or "undefined" or "null" or "[]" or "{}" ? (false, $"the script returned nothing. Let it read the records back and return them.\n{sent.Told()}", [], sent)
+            : answered.Length == 0 ? (false, $"what the script returned has no id or number that stood in an answer of the application. Let it read the records back with fetch and return their ids.\n{sent.Told()}", [], sent)
+            : (true, Clip(back), answered, sent);
+    }
+
+    /// <summary>The requests of a script that store something: how many of each kind were accepted, and which were refused, with the answer.</summary>
+    private sealed record Sent(Dictionary<string, int> Accepted, string[] Refused)
+    {
+        public static readonly Sent Nothing = new([], []);
+
+        public string Told() =>
+            $"Accepted: {(Accepted.Count == 0 ? "none" : string.Join(", ", Accepted.Select(a => $"{a.Value} x {a.Key}")))}."
+            + (Refused.Length == 0 ? "" : $"\nRefused:\n{string.Join('\n', Refused)}");
     }
 
     // Counts what the application accepted, and tells which ids and numbers of what the script returned came from the application.
     // A script that had only signed in was taken for one that put the records in: its list of them was its own.
+    // What was refused is told with its answer: scripts pass over it in silence, and nobody then knew what was missing.
     private static string Counting(string script) =>
         $$"""
         async () => {
           let stored = 0;
           const heard = [];
+          const accepted = {};
+          const refused = [];
           const send = window.fetch;
           const signsIn = /(^|[\/._-])(log-?in|sign-?in|auth(enticate|entication)?|token)([\/?._-]|$)/i;
           window.fetch = async (...args) => {
             const answer = await send(...args);
-            if (!answer.ok || signsIn.test(new URL(answer.url || args[0]?.url || args[0], location.href).pathname)) return answer;
-            const method = args[1]?.method ?? args[0]?.method ?? 'GET';
-            if (!['GET', 'HEAD'].includes(method.toUpperCase())) stored++;
+            const path = new URL(answer.url || args[0]?.url || args[0], location.href).pathname;
+            const method = (args[1]?.method ?? args[0]?.method ?? 'GET').toUpperCase();
+            const stores = !['GET', 'HEAD'].includes(method);
+            if (!answer.ok && stores && refused.length < 10) {
+              const why = await answer.clone().text().catch(() => '');
+              refused.push(`${method} ${path} ${answer.status} ${why.replace(/\s+/g, ' ').slice(0, 300)}`);
+            }
+            if (!answer.ok || signsIn.test(path)) return answer;
+            if (stores) {
+              stored++;
+              const kind = `${method} ${path.replace(/\([^)]*\)/g, '').split('/').map(s => /\d/.test(s) ? '*' : s).join('/')}`;
+              accepted[kind] = (accepted[kind] ?? 0) + 1;
+            }
             heard.push(answer.clone().text().catch(() => ''));
             return answer;
           };
@@ -288,7 +327,9 @@ public sealed partial class AppTools(
             const ids = s => s.match(/[\w-]*\d[\w-]*/g) ?? [];
             const late = new Promise(done => setTimeout(() => done(''), 5000));
             const answers = new Set((await Promise.all(heard.map(h => Promise.race([h, late])))).flatMap(ids));
-            return stored + ' ' + ([...new Set(ids(text))].filter(i => answers.has(i)).join(',') || '-') + ' ' + text;
+            return stored + ' ' + ([...new Set(ids(text))].filter(i => answers.has(i)).join(',') || '-') + ' ' + encodeURIComponent(JSON.stringify({ accepted, refused })) + ' ' + text;
+          } catch (e) {
+            throw new Error([e?.message ?? e, ...(refused.length ? ['Refused:', ...refused] : [])].join('\n'));
           } finally {
             window.fetch = send;
           }
@@ -372,7 +413,7 @@ public sealed partial class AppTools(
 
     [Description("Start the application again as it was at the beginning of your task. Only when it no longer answers, or when you need its first data back.")]
     public async Task<string> RestartApp(CancellationToken cancellationToken = default) =>
-        await RestartAsync(cancellationToken) ? "It runs again." : "It did not start. Go on with what you have, or drop the suspicion with cannotBeRun.";
+        await RestartAsync(cancellationToken) ? NotPutIn is { } why ? $"It runs again, but the records did not go in: {why}" : "It runs again." : "It did not start. Go on with what you have, or drop the suspicion with cannotBeRun.";
 
     /// <summary>Starts it anew; false when it does not open.</summary>
     public async Task<bool> RestartAsync(CancellationToken cancellationToken)
@@ -386,8 +427,8 @@ public sealed partial class AppTools(
         if (app.Records is { } records)
         {
             var watch = Stopwatch.StartNew();
-            var (put, said, _) = await PutAsync(records, cancellationToken);
-            NotPutIn = put ? null : said.Split('\n')[0];
+            var (put, said, _, _) = await PutAsync(records, cancellationToken);
+            NotPutIn = put ? null : said;
             trace.Add(new ToolCallEntry("PutRecords", app.Address, put, (int)watch.ElapsedMilliseconds));
         }
 
@@ -404,6 +445,13 @@ public sealed partial class AppTools(
     {
         var watch = Stopwatch.StartNew();
         var began = time.GetTimestamp();
+        if (resetDatabase is not null)
+        {
+            var reset = await ShellAsync(resetDatabase, null, cancellationToken);
+            trace.Add(new ToolCallEntry("ResetDatabase", address.GetLeftPart(UriPartial.Path), reset.Success, (int)watch.ElapsedMilliseconds));
+            watch.Restart();
+        }
+
         await ShellAsync(Start, command, cancellationToken);
         string? page;
         string? problem = null;
