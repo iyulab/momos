@@ -20,6 +20,7 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
     // The columns come last, after the path and a name that often spells them out: cut short, a constraint no longer says what it is over.
     private const int MaxConstraint = 1000;
     private const int MaxTables = 80;
+    private const int MaxViewFolders = 5;
     private const int MaxNames = 12;
     private const int MaxFilesSearched = 25;
     private const int MaxSaid = 6;
@@ -69,6 +70,33 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
         return [.. (found ?? "").Split('\n').Where(l => inFile.IsMatch(l) || inLine.IsMatch(l))
             .OrderByDescending(l => l.Contains("unique", StringComparison.OrdinalIgnoreCase))
             .Select(l => l["HEAD:".Length..].Trim()).Select(l => l.Length > MaxConstraint ? l[..MaxConstraint] : l).Take(MaxConstraints)];
+    }
+
+    /// <summary>The folders of the checked-out commit with SQL files that define views, procedures, functions or triggers and that
+    /// are not among <paramref name="paths"/>, nor below one of them.</summary>
+    public async Task<IReadOnlyList<string>> ViewFoldersOutsideAsync(IEnumerable<string> paths, CancellationToken cancellationToken)
+    {
+        var found = await ContentAsync("git",
+            ["grep", "-l", "-i", "-I", "-E", @"^[[:space:]]*create[[:space:]]+(or[[:space:]]+(alter|replace)[[:space:]]+)?(view|proc|procedure|function|trigger)[[:space:]]", "HEAD", "--", "*.sql"], cancellationToken);
+        var given = paths.Select(p => Relative(p).TrimEnd('/')).ToList();
+        return [.. (found ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l["HEAD:".Length..].Trim())
+            .Where(f => !given.Exists(p => p is "." || f.Equals(p, StringComparison.Ordinal) || f.StartsWith(p + '/', StringComparison.Ordinal)
+                || p.EndsWith('/' + f, StringComparison.Ordinal) || IsBelowRooted(f, p)))
+            .Select(f => f.LastIndexOf('/') is >= 0 and var end ? f[..end] : f).Distinct(StringComparer.Ordinal).Take(MaxViewFolders)];
+    }
+
+    // "/workspace/db/views" holds "db/views/Orders.sql": the root that the sandbox gives the checkout is not known here.
+    private static bool IsBelowRooted(string file, string path)
+    {
+        for (var end = file.LastIndexOf('/'); path.StartsWith('/') && end > 0; end = file.LastIndexOf('/', end - 1))
+        {
+            if (path.EndsWith('/' + file[..end], StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the checked-out commit holds the code of screens that open in a browser.</summary>

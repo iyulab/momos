@@ -13,6 +13,7 @@ public sealed class DatabaseToolsTests
     private readonly List<string> _ran = [];
     private RunOutputLedger _outputs = null!;
     private string? _test = "var connection = \"Host=postgres\"; await client.PostAsync(\"/orders\", order);";
+    private string? _views;
     private Func<string, ExecutionCommandResult> _shell = _ => new(true, "stored 1", null, 1);
 
     private sealed class Postgres : ISessionServices
@@ -33,6 +34,11 @@ public sealed class DatabaseToolsTests
                 if (c.Name == "cat")
                 {
                     return new ExecutionCommandResult(_test is not null, _test, null, 1);
+                }
+
+                if (c.Name == "git")
+                {
+                    return new ExecutionCommandResult(_views is not null, _views, null, 1);
                 }
 
                 _ran.Add(c.Args[1]);
@@ -199,6 +205,42 @@ public sealed class DatabaseToolsTests
         Assert.Equal(all ? null : "The old migrations are refused.", tools.LeftWithoutDatabase);
         Assert.All(_ran, r => Assert.Matches("^/tmp/momos/apply-postgres ['\"]Host=postgres;Database=shop['\"] db/tables db/views$", r));
         Assert.Equal(all ? 2 : 0, _ran.Count);
+    }
+
+    [Theory]
+    [InlineData("db/tables", true)]
+    [InlineData("db/tables db/view", true)]
+    [InlineData("db/tables ./db/views/", false)]
+    [InlineData("/workspace/db/tables /workspace/db/views", false)]
+    [InlineData("/workspace/db", false)]
+    [InlineData("db", false)]
+    [InlineData(".", false)]
+    [InlineData("db/tables db/views/Orders.sql db/views/Lines.sql", false)]
+    public async Task ASchemaWithoutItsViews_IsAskedAboutOnce(string folders, bool asked)
+    {
+        _views = "HEAD:db/views/Orders.sql\nHEAD:db/views/Lines.sql\n";
+        var tools = await ToolsAsync();
+        Task<string> Again() => tools.RecordDatabase($"/tmp/momos/apply-postgres 'Host=postgres;Database=shop' {folders}", "Host=postgres;Database=shop", TestContext.Current.CancellationToken);
+
+        var answer = await Again();
+
+        Assert.Equal(asked, answer.StartsWith("Not recorded yet", StringComparison.Ordinal));
+        Assert.Equal(asked, answer.Contains("leaves out:\ndb/views\n", StringComparison.Ordinal));
+        Assert.Equal(asked, tools.Prepared is null);
+        await Again();
+        Assert.NotNull(tools.Prepared);
+    }
+
+    [Fact]
+    public async Task WhenNobodyIsLeftToAnswer_ASchemaWithoutItsViewsIsTaken()
+    {
+        _views = "HEAD:db/views/Orders.sql\n";
+        var tools = await ToolsAsync();
+        _outputs.AddCommand("sh", ["-c", "/tmp/momos/apply-postgres 'Host=postgres;Database=shop' db/tables"], "12 of 12 batches from 12 files were applied to shop.", null);
+
+        await tools.TakeWhatAppliedAsync(TestContext.Current.CancellationToken);
+
+        Assert.NotNull(tools.Prepared);
     }
 
     [Fact]

@@ -23,6 +23,7 @@ public sealed partial class DatabaseTools(
     private const int MaxTest = 16_000;
 
     private bool _refusalSaid;
+    private bool _viewsAsked;
     private string? _databaseAnswer;
     private string? _testAnswer;
 
@@ -82,6 +83,17 @@ public sealed partial class DatabaseTools(
             {
                 return $"Rejected: {name} failed.\n{output}";
             }
+        }
+
+        // One that held the tables alone passed for the whole schema. The project started on it, and half of its screens
+        // answered with an error to every tester after that, because the views they read were not there.
+        if (!_viewsAsked && SchemaLoader.CallIn(resetCommand) is { } call
+            && await sources.ViewFoldersOutsideAsync(call.Command.Split([' ', '\'', '"'], StringSplitOptions.RemoveEmptyEntries), cancellationToken) is { Count: > 0 } folders)
+        {
+            _viewsAsked = true;
+            return "Not recorded yet: it works, but the repository also defines views, procedures, functions or triggers in SQL files that it leaves out:\n"
+                + $"{string.Join('\n', folders)}\nIf the project's code reads or calls them, add those folders and call RecordDatabase again. "
+                + "If they are old migrations or belong to another database, call it again as it is.";
         }
 
         Prepared = new PreparedDatabase(resetCommand.Trim(), connection.Trim(), null);
@@ -165,6 +177,8 @@ public sealed partial class DatabaseTools(
             return;
         }
 
+        // Nobody is left to answer.
+        _viewsAsked = true;
         var applied = outputs.Commands.Where(c => SchemaLoader.AppliedAll(c.Output)).Select(c => SchemaLoader.CallIn(c.Line))
             .OfType<(string Command, string Connection)>().Distinct().Take(MaxTakenUp).ToList();
         foreach (var (command, connection) in applied)

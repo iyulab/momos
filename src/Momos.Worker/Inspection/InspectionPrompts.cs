@@ -103,8 +103,8 @@ public static class InspectionPrompts
                 .AppendLine("From the workspace root it drops that database, creates it again and applies the .sql files, folders with everything below them,")
                 .AppendLine("over and over until all are in or none of the refused ones goes in any more; it prints those and fails. Name the folders that")
                 .AppendLine("define the schema and leave out the files that keep being refused because they are not part of it. Old migrations are often")
-                .AppendLine("among those: files that define whole tables hold their changes already. Begin with the folder that defines the tables, and when")
-                .AppendLine("all of it went in, call RecordDatabase with that command at once.");
+                .AppendLine("among those: files that define whole tables hold their changes already. Begin with the folder that defines the tables, then add")
+                .AppendLine("those of the views, functions and procedures; when all of it went in, call RecordDatabase with that command at once.");
         }
 
         text.AppendLine()
