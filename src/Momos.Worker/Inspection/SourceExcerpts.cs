@@ -16,6 +16,9 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
     private const int MaxLines = 120;
     private const int MaxChars = 6_000;
     private const int MaxConstraints = 12;
+
+    // The columns come last, after the path and a name that often spells them out: cut short, a constraint no longer says what it is over.
+    private const int MaxConstraint = 1000;
     private const int MaxTables = 80;
     private const int MaxNames = 12;
     private const int MaxFilesSearched = 25;
@@ -65,7 +68,7 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
         var inLine = new Regex($@"^HEAD:[^:]+:\d+:.*(?<![\p{{L}}\d]){Regex.Escape(word)}(?![\p{{L}}\d])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return [.. (found ?? "").Split('\n').Where(l => inFile.IsMatch(l) || inLine.IsMatch(l))
             .OrderByDescending(l => l.Contains("unique", StringComparison.OrdinalIgnoreCase))
-            .Select(l => l["HEAD:".Length..].Trim()).Select(l => l.Length > 200 ? l[..200] : l).Take(MaxConstraints)];
+            .Select(l => l["HEAD:".Length..].Trim()).Select(l => l.Length > MaxConstraint ? l[..MaxConstraint] : l).Take(MaxConstraints)];
     }
 
     /// <summary>Whether the checked-out commit holds the code of screens that open in a browser.</summary>

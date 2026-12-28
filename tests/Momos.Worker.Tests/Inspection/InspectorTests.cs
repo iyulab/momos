@@ -336,6 +336,7 @@ public sealed class InspectorTests
     [Theory]
     [InlineData("HEAD:db/Proof.sql:9: CONSTRAINT UK UNIQUE NONCLUSTERED ([ItemId] ASC, [Round] ASC)", true)]
     [InlineData("HEAD:db/Proof.sql:9: CREATE UNIQUE INDEX UK_Round ON dbo.Proof (Round)", true)]
+    [InlineData("HEAD:src/a-database-project-with-a-long-path/of/several/folders/schema/tables/generated/Proof.sql:19:     CONSTRAINT [UK_Proof_WhichSpellsOutTheColumnsItIsOver_ItemId_Round] UNIQUE NONCLUSTERED ([ItemId] ASC, [Round] ASC)", true)]
     [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => new { p.ItemId, p.Round }).IsUnique()", true)]
     [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => p.Round).IsUnique()", true)]
     [InlineData("HEAD:src/Context.cs:9: Entity<Proof>().HasIndex(p => p.Round).IsUnique(false)", false)]
