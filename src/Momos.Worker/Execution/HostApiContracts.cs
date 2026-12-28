@@ -64,6 +64,7 @@ public enum FindingCategory
 {
     FunctionalDefect,
     UxConsistency,
+    OpenQuestion,
 }
 
 public sealed record FindingPayload(FindingCategory Category, string Description, string Evidence);

@@ -2,6 +2,14 @@ using System.ComponentModel;
 
 namespace Momos.Worker.Execution;
 
+/// <summary>What a tester may call a defect. That something is only a question is not its to choose: it would be the
+/// easy way out of every doubt.</summary>
+public enum DefectCategory
+{
+    FunctionalDefect,
+    UxConsistency,
+}
+
 /// <summary>
 /// Exposes finding submission as a native in-process agent tool (mirrors
 /// <see cref="CodeExecutionTools"/>'s <c>AIFunctionFactory.Create</c> wrapping) — the
@@ -31,12 +39,15 @@ public sealed class FindingReportingTools(FindingSink sink, RunOutputLedger outp
         "in this run with RunCommand or the browser tools. The quoted output is checked: it must be " +
         "what a call that ran something returned. Do not call this to report a clean " +
         "bill of health — if nothing was found, simply finish without calling it.")]
-    public async Task<string> ReportFinding(
-        FindingCategory category,
+    public Task<string> ReportFinding(
+        DefectCategory category,
         [Description("The defect: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out, and separates what different browser calls returned.")] string output,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReportAsync(category == DefectCategory.UxConsistency ? FindingCategory.UxConsistency : FindingCategory.FunctionalDefect, description, steps, output, cancellationToken);
+
+    internal async Task<string> ReportAsync(FindingCategory category, string description, string steps, string output, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(steps))
         {

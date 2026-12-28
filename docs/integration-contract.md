@@ -64,7 +64,7 @@
 
 Development 환경에서만 OpenAPI 문서(`/openapi/v1.json`)가 노출된다 — 계약의 일부가 아니며, 이 문서가 정본이다.
 
-검사 신청서 제출은 실행 노드(Worker)에 의해 실제로 처리된다 — 신청서는 대기 → 실행 중 → 완료(또는 실패)로 전환되며, 완료되면 결과서 조회가 실제 내용을 반환한다. Worker는 대상 리포를 체크아웃하고 실행 샌드박스 안에서 명령을 실제로 실행하며 재현한 결함만 보고한다 — 아무것도 재현하지 못하면 결과서는 정직하게 지적 0건으로 완료된다(근거 없는 지적을 내놓지 않는다는 원칙에 따른 결과이지, 검사 도구가 미연결된 상태의 placeholder가 아니다). 결과서는 실제로 무엇을 실행했는지 보여주는 `toolCalls` 트레이스도 함께 담아, 호출하는 쪽이 "정말 아무것도 발견하지 못함"과 "탐색이 코드에 도달조차 못함"을 구분할 수 있게 한다.
+검사 신청서 제출은 실행 노드(Worker)에 의해 실제로 처리된다 — 신청서는 대기 → 실행 중 → 완료(또는 실패)로 전환되며, 완료되면 결과서 조회가 실제 내용을 반환한다. Worker는 대상 리포를 체크아웃하고 실행 샌드박스 안에서 명령을 실제로 실행하며 재현한 것만 보고한다 — 아무것도 재현하지 못하면 결과서는 정직하게 지적 0건으로 완료된다(근거 없는 지적을 내놓지 않는다는 원칙에 따른 결과이지, 검사 도구가 미연결된 상태의 placeholder가 아니다). 결과서는 실제로 무엇을 실행했는지 보여주는 `toolCalls` 트레이스도 함께 담아, 호출하는 쪽이 "정말 아무것도 발견하지 못함"과 "탐색이 코드에 도달조차 못함"을 구분할 수 있게 한다.
 
 JSON 필드 이름은 camelCase이고, enum 값은 PascalCase 문자열로 오간다(예: `"Pending"`, `"Analysis"`, `"Fact"`,
 `"Corrected"`). 검사 신청서와 분석 요청의 응답은 같은 모양이며 `kind` 필드(`Inspection` 또는 `Analysis`)로
@@ -203,6 +203,8 @@ Worker 전용 엔드포인트는 `Authorization: Bearer`로 보내는 그 Worker
   `Momos:Worker:Pull:HeartbeatInterval`). `Running`인 요청이면 `204`와 함께 가져간 시각이 갱신되어 `ReclaimTimeout`이 그때부터 다시 센다.
   요청이 `Running`이 아니면 `409`, 모르는 요청이면 `404`, Worker 키가 없으면 `401`이다.
 - 검사를 마친 Worker는 결과서를 `POST /inspection-requests/{id}/report`로 제출한다(`{findings, toolCalls}`).
+  지적의 `category`는 `FunctionalDefect` · `UxConsistency` · `OpenQuestion`이다. `OpenQuestion`은 결함이 아니라 물음이다 — 프로젝트가 그렇게 하는 것은
+  재현됐지만, 그러면 안 된다고 적은 글을 리포에서 찾지 못했다. 답은 프로젝트의 사람이 정한다.
 
 - 분석하는 Worker는 앞 판의 모델을 `GET /projects/{id}/model`로 읽어, 여전히 맞는 항목을 같은 id와 `key`로 다시 낸다.
 - 분석을 마친 Worker는 모델을 `POST /analysis-requests/{id}/model`로 제출한다. 목록 필드(`components`·`relations`·

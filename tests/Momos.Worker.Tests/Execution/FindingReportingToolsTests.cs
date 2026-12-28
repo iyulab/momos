@@ -22,7 +22,7 @@ public class FindingReportingToolsTests
     }
 
     private Task<string> Report(string output, string steps = "Send an order without items") =>
-        _tools.ReportFinding(FindingCategory.FunctionalDefect, "An empty order is accepted", steps, output);
+        _tools.ReportFinding(DefectCategory.FunctionalDefect, "An empty order is accepted", steps, output);
 
     [Fact]
     public async Task OutputOfACommandThatRanSomething_IsRecordedWithThatCommand()

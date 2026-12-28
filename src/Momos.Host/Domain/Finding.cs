@@ -4,6 +4,10 @@ public enum FindingCategory
 {
     FunctionalDefect,
     UxConsistency,
+
+    /// <summary>The project was seen doing it, and nothing in its repository says whether it may: for its people to
+    /// answer, not a defect.</summary>
+    OpenQuestion,
 }
 
 /// <summary>

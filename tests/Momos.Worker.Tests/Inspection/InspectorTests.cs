@@ -794,6 +794,36 @@ public sealed class InspectorTests
         Assert.Equal(findings, record.Findings.Findings.Count);
     }
 
+    [Theory]
+    [InlineData("a number exists once", 0, FindingCategory.OpenQuestion)]
+    [InlineData("only one order per number", 1, FindingCategory.OpenQuestion)]
+    [InlineData("only one order per number", 2, FindingCategory.FunctionalDefect)]
+    [InlineData("words that stand nowhere", 2, FindingCategory.OpenQuestion)]
+    public async Task WhatIsStoredAgainstARule_IsAQuestion_UntilTheRepositoryIsNamedAsSayingSo(string words, int citations, FindingCategory category)
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c.Name == "git" && c.Args.Contains("HEAD:docs/orders.md")
+            ? new ExecutionCommandResult(true, "There is only one order per number.", null, 0)
+            : respond(c);
+        _storedData = Pass(Records("Order"), Rule("a number exists once", ordinary: true));
+        var check = Pass([Try(), Call("ReportFinding", new()
+        {
+            ["description"] = "The order is stored twice",
+            ["steps"] = "Send it twice",
+            ["output"] = "Expected: 400\nActual: 200",
+            ["storedBy"] = "test",
+            ["storedRecords"] = new[] { "Actual: 200" },
+        }), .. Enumerable.Range(0, citations).Select(_ => Call("CiteRule", new() { ["file"] = "docs/orders.md", ["words"] = words }))]);
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), check);
+
+        var finding = Assert.Single(record.Findings.Findings);
+        Assert.Equal(category, finding.Category);
+        Assert.Equal(category == FindingCategory.FunctionalDefect, finding.Evidence.StartsWith("docs/orders.md says: \"only one order per number\"", StringComparison.Ordinal));
+        Assert.EndsWith("Actual: 200", finding.Evidence);
+        Assert.Contains("SuspicionConfirmed", Assert.Single(Outcomes(record)));
+    }
+
     [Fact]
     public async Task PartOfTheAreas_IsKeptForTheScreens()
     {

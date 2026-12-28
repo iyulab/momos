@@ -174,7 +174,7 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
             [
                 new SubmitFindingRequest(FindingCategory.FunctionalDefect, "first", "e"),
                 new SubmitFindingRequest(FindingCategory.UxConsistency, "second", "e"),
-                new SubmitFindingRequest(FindingCategory.FunctionalDefect, "third", "e"),
+                new SubmitFindingRequest(FindingCategory.OpenQuestion, "third", "e"),
             ],
             ToolCalls: []);
         var response = await _client.PostAsJsonAsync($"/inspection-requests/{claimed!.Id}/report", submission, cancellationToken: TestContext.Current.CancellationToken);
@@ -184,6 +184,7 @@ public sealed class InspectionReportEndpointsTests : IClassFixture<MomosHostFact
         var fetched = await (await _client.GetAsync($"/inspection-requests/{claimed.Id}/report", TestContext.Current.CancellationToken))
             .Content.ReadFromJsonAsync<InspectionReportResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["first", "second", "third"], fetched!.Findings.Select(f => f.Description));
+        Assert.Equal(FindingCategory.OpenQuestion, fetched.Findings[^1].Category);
     }
 
     [Fact]

@@ -170,6 +170,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private bool _pointedToTheExample;
     private bool _shownWhatIsSaid;
     private bool _askedBeforeWithdrawal;
+    private bool _askedWhetherItIsTheRule;
     private int _ownWritesRefused;
 
     public SuspicionOutcome Outcome =>
@@ -187,6 +188,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     [
         stored ? AIFunctionFactory.Create(ReportStored, nameof(FindingReportingTools.ReportFinding)) : AIFunctionFactory.Create(ReportFinding),
         AIFunctionFactory.Create(DropSuspicion), AIFunctionFactory.Create(WithdrawFinding),
+        .. stored ? [AIFunctionFactory.Create(CiteRule)] : Array.Empty<AIFunction>(),
         // Offered as a choice of its own, and only when there is something to be the same as: as an argument of
         // the other one it was filled in for suspicions that were simply wrong.
         .. _before > 0 ? [AIFunctionFactory.Create(SameAsFinding)] : Array.Empty<AIFunction>(),
@@ -195,7 +197,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     [Description("Report one defect that you reproduced. The quoted output is checked: it must be what a call that ran something returned. " +
         "Do not call this to report that all is well.")]
     private async Task<string> ReportFinding(
-        FindingCategory category,
+        DefectCategory category,
         [Description("The defect: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out, and separates what different browser calls returned.")] string output,
@@ -203,6 +205,55 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     {
         var answer = await _reporting.ReportFinding(category, description, steps, output, cancellationToken);
         return findings.Findings.Count > _before ? answer + await SaidAboutItAsync($"{description} {steps}", cancellationToken) : answer;
+    }
+
+    // A rule for stored data is what a tester thinks must hold. Of those broken here, nearly all that nobody could judge
+    // were about something stored twice of which the repository nowhere says that there may be only one.
+    private async Task<string> AskAsync(string description, string steps, string output, CancellationToken cancellationToken)
+    {
+        var answer = await _reporting.ReportAsync(FindingCategory.OpenQuestion, description, steps, output, cancellationToken);
+        return findings.Findings.Count > _before
+            ? $"{answer} It stands as a question to the project's people, because no text of theirs is named yet that says this must not be. "
+                + $"If you know one, call CiteRule with it.{await SaidAboutItAsync($"{description} {steps}", cancellationToken)}"
+            : answer;
+    }
+
+    [Description("Name the text in the repository that says that what you reported must not be. The finding then counts as a defect; without it, it is a question to the project's people.")]
+    public async Task<string> CiteRule(
+        [Description("The file, as a path from the workspace root.")] string file,
+        [Description("Its words, copied exactly without line numbers: a document, a comment, a test's name or a message to the user.")] string words,
+        CancellationToken cancellationToken = default)
+    {
+        if (findings.Findings.Count == _before)
+        {
+            return "Rejected: report the finding first.";
+        }
+
+        if (string.IsNullOrWhiteSpace(file) || string.IsNullOrWhiteSpace(words) || words.Trim().Length < MinQuoteLength
+            || sources is null || !await sources.ContainsAsync(file, words, cancellationToken))
+        {
+            return $"Rejected: '{file?.Trim()}' does not contain that text, or it is too short to recognize. Copy it from the file, or finish: the finding stands as a question.";
+        }
+
+        if (findings.Findings[^1] is not { Category: FindingCategory.OpenQuestion } question)
+        {
+            return "Rejected: a text is already named for this finding. Finish now.";
+        }
+
+        if (!_askedWhetherItIsTheRule)
+        {
+            _askedWhetherItIsTheRule = true;
+            return "Not taken yet. Do these words themselves say that " + (twice ? "there may be only one" : "this must not be")
+                + "? That a column exists, that records are numbered or that there may be several leaves it open, and so does what you conclude from it. "
+                + "If they say it, call CiteRule again with them. Otherwise finish now, and the finding stands as a question.";
+        }
+
+        findings.ReplaceLast(question with
+        {
+            Category = FindingCategory.FunctionalDefect,
+            Evidence = $"{file.Trim()} says: \"{words.Trim()}\"\n\n{question.Evidence}",
+        });
+        return "Recorded as a defect. Finish now.";
     }
 
     // What was reported as a defect stood in a comment of the same file, in a test or in a document as what the project means to do.
@@ -217,15 +268,15 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         _shownWhatIsSaid = true;
         return $" Before you finish, read what the repository says near the names in it:\n{string.Join('\n', said)}\n"
             + "Does one of these say that the project does this on purpose — that it allows, keeps or only warns of what you call wrong? Read around it if it is not clear. "
-            + "Then call WithdrawFinding with its file and words. A text that only describes the record, or a plan to mend it, is no such thing: then finish, and the finding stands.";
+            + "Then call WithdrawFinding with its file and words. A text that only describes the record, or a plan to mend it, is no such thing: then finish, and the finding stands."
+            + (stored ? " If one of them says that it must not be, call CiteRule with it." : string.Empty);
     }
 
     // Told that a missing constraint alone is no defect, testers still wrote two rows into the table themselves and
     // reported that both were there: it shows what the database does, not that the project ever does it.
-    [Description("Report the defect you reproduced: the project itself stored what it must not. The quoted output is checked: it must be what a call that ran something returned.")]
+    [Description("Report what you reproduced: the project itself stored what it must not. The quoted output is checked: it must be what a call that ran something returned.")]
     private async Task<string> ReportStored(
-        FindingCategory category,
-        [Description("The defect: what happens, when, and what should happen instead.")] string description,
+        [Description("What is wrong: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out.")] string output,
         [Description("What of the project stored it: the address of the request, the command, or the name of the project's own function that your test called, exactly as it stands in your test, in the script you ran in the page, " +
@@ -249,7 +300,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         }
 
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
-            ? await ReportFinding(category, description, steps, output!, cancellationToken)
+            ? await AskAsync(description, steps, output!, cancellationToken)
             : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it, before you leave the page, and copy the address."
                 + (outputs.SentTo is { Count: > 0 } sent ? $"\nThe pages sent: {string.Join(", ", sent.Take(10))}" : string.Empty));
     }
@@ -304,7 +355,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         {
             _askedBeforeWithdrawal = true;
             return "Not withdrawn yet. Does what you name say that the project may store exactly this" + (twice ? " — two that are the same in what the suspicion names" : string.Empty)
-                + "? That there may be several that differ, that the right values are expected, or that nothing checks it is no such leave: it is why this is a defect. "
+                + "? That there may be several that differ, that the right values are expected, or that nothing checks it is no such leave: it is why this is worth asking. "
                 + "If it does say so, call WithdrawFinding again with its words. Otherwise finish now, and the finding stands.";
         }
 

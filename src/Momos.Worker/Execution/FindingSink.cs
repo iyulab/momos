@@ -11,6 +11,8 @@ public sealed class FindingSink
 
     public void Add(FindingPayload finding) => _findings.Add(finding);
 
+    public void ReplaceLast(FindingPayload finding) => _findings[^1] = finding;
+
     /// <summary>Takes back what was added after the first <paramref name="count"/> findings.</summary>
     public void KeepFirst(int count) => _findings.RemoveRange(count, _findings.Count - count);
 
