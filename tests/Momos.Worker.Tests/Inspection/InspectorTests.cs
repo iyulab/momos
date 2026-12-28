@@ -320,7 +320,7 @@ public sealed class InspectorTests
     public async Task WhatMayBeStoredTwice_IsTriedBeforeOtherRules_InTheOrderUsersWriteThem_AndLastWhenItTakesManyColumnsToSay()
     {
         _storedData = Pass(Records("Order", "Log", "Proof", "Line"), Rule("r1", ordinary: true),
-            Identity("Log", ["OrderId", "From", "To", "By"]), Identity("Log", ["OrderId", "From", "To", "By"]),
+            Identity("Log", ["OrderId", "From", "To", "By"]), Identity("Log", ["OrderId", "From", "To", "By"]), Identity("Log", ["OrderId", "From", "To", "By"]),
             Identity("Line", ["OrderId", "LineNo"]), Identity("Line", ["OrderId", "LineNo"]),
             Identity("Proof", ["ItemId"]), Identity("Proof", ["ItemId", "Round"]));
 
@@ -352,6 +352,17 @@ public sealed class InspectorTests
 
         Assert.Equal(holds ? 0 : 1, Outcomes(record).Length);
         Assert.Contains(constraint["HEAD:".Length..], Answers());
+    }
+
+    [Fact]
+    public async Task AnIdentityOfManyColumns_IsAskedForTheFewThatAPersonGoesBy()
+    {
+        _storedData = Pass(Records("Proof"), Identity("Proof", ["ItemId", "Round", "SentAt", "Note"]), Identity("Proof", ["ItemId", "Round"]), Identity("Proof", ["ItemId", "Round"]));
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()));
+
+        Assert.Contains("These 4 columns describe Proof.", Answers());
+        Assert.Equal(["SuspicionDropped Proof: nothing enforces that no two are stored with the same ItemId and Round True"], Outcomes(record));
     }
 
     [Theory]

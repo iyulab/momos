@@ -28,6 +28,7 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly HashSet<string> _constraintsShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _definitionsShown = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _numbersShown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _manyColumnsAsked = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _schemaCited = new(StringComparer.OrdinalIgnoreCase);
     private bool _tablesShown;
     private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, int Record, Suspicion Suspicion)> _unenforced = [];
@@ -180,6 +181,15 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             _rules.Add($"{record}: two that are alike may stand side by side");
             ToldApart(record);
             return "Recorded." + StillOpen();
+        }
+
+        // The item and its round were named together with ten more columns, down to the notes and the path of a file: so put,
+        // the rule is broken only by two that agree in all of it, and it went to the end of the list, where nothing is tried.
+        if (columns.Length > MaxColumnsOfAKey && _manyColumnsAsked.Add(record))
+        {
+            return $"Not recorded yet. These {columns.Length} columns describe {record}. Somebody who enters the same one again by mistake may well type another note or date, and it is still the same one. "
+                + $"Which of them, {MaxColumnsOfAKey} at most, does a person go by: what it hangs on, and its number, round or kind? Send it again with only those. "
+                + "If two that differ in any one of the columns are rightly two, send the same again.";
         }
 
         var rule = $"no two are stored with the same {string.Join(" and ", columns)}";
