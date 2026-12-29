@@ -69,7 +69,7 @@ public sealed class Inspector(
         {
             var tools = new DatabaseTools(runtime, session, sources, services, record.ToolCalls, record.Outputs);
             loaders = await SchemaLoader.PlaceAsync(runtime, session, logger, cancellationToken);
-            record.RefuseCommand = tools.RefuseCommand;
+            record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
             await RunAsync("database", [.. tools.ForDatabase(), .. startService], InspectionPrompts.Database(project, services.Offered, Setup(), loaders),
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
                 missing: tools.OwedDatabase);
@@ -101,7 +101,7 @@ public sealed class Inspector(
         static bool InBrowser(string tool) => tool.StartsWith("browser_", StringComparison.Ordinal);
         if (app is not null)
         {
-            record.RefuseCommand = app.RefuseCommand;
+            record.RefuseCommand = (kind, line, _) => new(app.RefuseCommand(kind, line));
             await RunAsync("application", [.. app.ForSetup(), .. startService], InspectionPrompts.App(project, areas, Setup()),
                 o.MaxAppTokens, InspectionPrompts.AppWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.Owed, web: beside!.Tools, neededToFinish: InBrowser);
             record.RefuseCommand = null;
@@ -131,7 +131,7 @@ public sealed class Inspector(
         {
             await app.RestartAsync(cancellationToken);
             var tasks = InspectionPrompts.Tasks(areas, found.Select(f => f.Suspicion.Title));
-            record.RefuseCommand = app.RefuseCommand;
+            record.RefuseCommand = app.RefuseCommandAsync;
             var forRecords = await app.ForRecordsAsync(tasks, cancellationToken);
             await RunAsync("records", [.. forRecords, .. startService], InspectionPrompts.Records(project, tasks, Setup(), empty, app.FillsDatabase),
                 o.MaxRecordsTokens, app.FillsDatabase ? InspectionPrompts.KeptRecordsWrapUp : InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
@@ -171,7 +171,7 @@ public sealed class Inspector(
         for (var i = 0; i < suspicions.Count; i++)
         {
             var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record);
-            record.RefuseCommand = tools.RefuseCommand;
+            record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
             var left = Left();

@@ -35,6 +35,20 @@ public sealed class AppDatabase(IExecutionRuntimeProvider runtime, ExecutionSess
         return null;
     }
 
+    /// <summary>What a row of each of <paramref name="tables"/> cannot be stored without, and before it the rows that must be there first,
+    /// in the order in which they go in; or why the database did not say.</summary>
+    public async Task<string> NeedsAsync(IReadOnlyList<string> tables, CancellationToken cancellationToken)
+    {
+        if (_loader is null)
+        {
+            return "nothing here can read the database";
+        }
+
+        var answer = await runtime.ExecuteAsync(session,
+            new ExecutionCommand("sh", ["-c", $"{_loader} --needs \"$@\"", "sh", database.Connection, .. tables]), cancellationToken);
+        return $"{answer.Output}\n{answer.Error}".Trim();
+    }
+
     /// <summary>Keeps it as it is now; what it holds, or null and why it could not be kept.</summary>
     public async Task<(IReadOnlyDictionary<string, long>? Rows, string? Problem)> KeepAsync(CancellationToken cancellationToken)
     {

@@ -204,6 +204,63 @@ public sealed class AppToolsTests
     }
 
     [Fact]
+    public async Task WhoPutsRecordsIn_AndOnlyLooks_IsStopped_UntilARecordIsThere()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        await tools.ForRecordsAsync(["the calendar"], Token);
+
+        // A look at the application between the reads: it begins the count of reads in a row anew.
+        async Task<int> ReadsUntilRefusedAsync()
+        {
+            for (var reads = 0; ; reads++)
+            {
+                if (await tools.RefuseCommandAsync(CommandKind.Reads, "cat a.sql", Token) is { } refusal)
+                {
+                    Assert.Contains("WhatRecordsNeed", refusal);
+                    return reads;
+                }
+
+                _outputs.AddCommand("cat", ["a.sql"], "code", null);
+                if (reads % 5 == 4)
+                {
+                    _outputs.AddBrowserCall("browser_snapshot", "", "- heading");
+                }
+            }
+        }
+
+        Assert.Equal(20, await ReadsUntilRefusedAsync());
+        Assert.Equal(0, await ReadsUntilRefusedAsync());
+        Assert.Null(await tools.RefuseCommandAsync(CommandKind.Runs, "/tmp/momos/query-postgres 'Database=shop' 'INSERT INTO log VALUES (1)'", Token));
+
+        // One that was refused lets the tester look up why, and no more.
+        _outputs.AddCommand("/tmp/momos/query-postgres", ["Database=shop", "INSERT INTO log VALUES (1)"], null, "violates a check");
+        Assert.Equal(4, await ReadsUntilRefusedAsync());
+
+        _app.Rows = "Order\t1\nLog\t0";
+        Assert.Equal(20, await ReadsUntilRefusedAsync());
+        _app.Rows = "Order\t9\nLog\t0";
+        Assert.Equal(0, await ReadsUntilRefusedAsync());
+
+        await tools.KeepRecordsAsync(Token);
+        Assert.Null(await tools.RefuseCommandAsync(CommandKind.Reads, "cat a.sql", Token));
+    }
+
+    [Fact]
+    public async Task WhatRecordsNeed_IsAskedOfTheDatabase_TableByTable()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        Assert.Contains(await tools.ForRecordsAsync(["the calendar"], Token), t => t.Name == "WhatRecordsNeed");
+
+        Assert.StartsWith("Rejected", await tools.WhatRecordsNeed([" "], Token), StringComparison.Ordinal);
+        Assert.Equal("needs of Order, Log", await tools.WhatRecordsNeed([" Order", "Log"], Token));
+        Assert.Contains(_trace.Calls, c => c is { Tool: "WhatRecordsNeed", Summary: "Order, Log" });
+    }
+
+    [Fact]
     public async Task WhatACommandPrinted_ComesBack_WhenNothingOpens()
     {
         _app.Starts = false;

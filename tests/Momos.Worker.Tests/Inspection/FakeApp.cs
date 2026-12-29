@@ -95,7 +95,7 @@ internal sealed class FakeApp
                 Log.Add("bring back");
             }
 
-            return new ExecutionCommandResult(true, Rows, null, 1);
+            return new ExecutionCommandResult(true, script.Contains("--needs", StringComparison.Ordinal) ? $"needs of {string.Join(", ", command.Args.Skip(4))}" : Rows, null, 1);
         }
         else if (script.Contains("setsid", StringComparison.Ordinal))
         {

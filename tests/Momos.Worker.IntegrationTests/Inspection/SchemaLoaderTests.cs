@@ -64,6 +64,27 @@ public sealed class SchemaLoaderTests : IAsyncLifetime
         Assert.Equal(1, (await database.RowsAsync(token))!["b_order"]);
         Assert.Null(await database.ResetAsync(token));
 
+        // What has to be there first comes first, and only what a row cannot do without is asked for.
+        await ShAsync(session, $"{query} 'CREATE TABLE \"C Item\" (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, line_id int NOT NULL REFERENCES a_line (id), kept_in int REFERENCES \"C Item\" (id), "
+            + "made timestamptz NOT NULL DEFAULT now(), kind varchar(9) NOT NULL CHECK (kind <> $$x$$), note text, UNIQUE (line_id, kind))'");
+        var needs = await database.NeedsAsync(["c item", "gone"], token);
+        Assert.StartsWith("""
+            1. public.b_order
+               must have: id integer
+               holds: no two rows with the same (id)
+            2. public.a_line
+               must have: id integer, order_id integer
+               refers to: order_id -> public.b_order (id)
+            3. public."C Item"
+               must have: line_id integer, kind character varying(9)
+               refers to: line_id -> public.a_line (id)
+               may refer to: kept_in -> public."C Item" (id)
+            """.ReplaceLineEndings("\n"), needs, StringComparison.Ordinal);
+        Assert.Contains("holds: no two rows with the same (line_id, kind)", needs);
+        Assert.Contains("holds: CHECK (", needs);
+        Assert.Contains("may be left out: id, kept_in, made, note", needs);
+        Assert.Contains("No table is named gone. There are: ", needs);
+
         var refused = await _sandbox.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{loader} '{connection}' schema"]), token);
         Assert.False(refused.Success);
         Assert.Contains("Refused: schema/other/x.sql", refused.Error);

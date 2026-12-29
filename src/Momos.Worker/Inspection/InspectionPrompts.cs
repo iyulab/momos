@@ -178,9 +178,14 @@ public static class InspectionPrompts
             .AppendLine("Put records into this project's application, so that the testers after you can begin where their task begins. That is your only task:")
             .AppendLine("do not look for defects.")
             .AppendLine()
-            .AppendLine("1. For everything on the list below, find what has to exist before a user can take its first step. Follow that back through what each")
-            .AppendLine("   record belongs to, down to those that need nothing before them, and begin there. If somebody outside opens a page by a link, go on")
-            .AppendLine("   until that link exists and opens.")
+            .AppendLine(kept
+                ? "1. For everything on the list below, name the records that have to exist before a user can take its first step, and call WhatRecordsNeed\n"
+                    + "   with their tables. It tells you the order they go in and the fields each must have: do not read the schema for that. Look only up\n"
+                    + "   which values the project gives a field, such as a status, and put the first record in before you look up the next. If somebody\n"
+                    + "   outside opens a page by a link, go on until that link exists and opens."
+                : "1. For everything on the list below, find what has to exist before a user can take its first step. Follow that back through what each\n"
+                    + "   record belongs to, down to those that need nothing before them, and begin there. If somebody outside opens a page by a link, go on\n"
+                    + "   until that link exists and opens.")
             .AppendLine("2. Send the application's own requests in that order from the page, with browser_evaluate and fetch, and look at the answer of each before")
             .AppendLine("   the next. Which request a page sends you see by entering one on it and calling browser_network_requests.")
             .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project")

@@ -57,6 +57,20 @@ public sealed class SqlServerLoaderTests : IAsyncLifetime
 
         var database = new AppDatabase(_sandbox, session, new PreparedDatabase("true", connection, null), loaders);
         Assert.Equal(new Dictionary<string, long> { ["a_customer"] = 3 }, await database.RowsAsync(token));
+        await ShAsync(session, $"{SchemaLoader.QueryBeside(loader)} '{quoted}' \"CREATE TABLE [Order] (id int IDENTITY PRIMARY KEY, customer_id int NOT NULL REFERENCES a_customer (id), code nvarchar(20) NOT NULL UNIQUE, "
+            + "made datetime2 NOT NULL DEFAULT sysdatetime(), total AS id * 2, state char(1) NOT NULL CHECK (state IN ('a', 'b')), stamp rowversion NOT NULL, note nvarchar(max))\"");
+        Assert.Equal("""
+            1. [dbo].[a_customer]
+               must have: id int, name nvarchar(20)
+            2. [dbo].[Order]
+               must have: customer_id int, code nvarchar(20), state char(1)
+               refers to: customer_id -> [dbo].[a_customer] (id)
+               holds: no two rows with the same code
+               holds: ([state]='b' OR [state]='a')
+               may be left out: id, made, total, stamp, note
+            """.ReplaceLineEndings("\n"), await database.NeedsAsync(["dbo.Order"], token));
+        await ShAsync(session, $"{SchemaLoader.QueryBeside(loader)} '{quoted}' 'DROP TABLE [Order]'");
+
         Assert.Null((await database.KeepAsync(token)).Problem);
         await ShAsync(session, $"{loader} '{quoted}' schema");
         Assert.Equal(0, (await database.RowsAsync(token))!["a_customer"]);

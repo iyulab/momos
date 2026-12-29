@@ -30,7 +30,7 @@ public sealed class CodeExecutionTools(
     ILogger<CodeExecutionTools> logger,
     int? maxOutputChars = null,
     RunOutputLedger? outputs = null,
-    Func<CommandKind, string, string?>? refuse = null)
+    Func<CommandKind, string, CancellationToken, ValueTask<string?>>? refuse = null)
 {
     /// <summary>More characters than the note in a capped output takes.</summary>
     public const int TruncationNoteRoom = 400;
@@ -54,7 +54,7 @@ public sealed class CodeExecutionTools(
         (command, args) = command.Trim().Any(char.IsWhiteSpace)
             ? ("sh", args is null or [] ? ["-c", command] : ["-c", $"{command} \"$@\"", "sh", .. args])
             : (command.Trim(), args ?? []);
-        if (refuse?.Invoke(CommandKinds.Of(command, args), string.Join(' ', args)) is { } refusal)
+        if (refuse is not null && await refuse(CommandKinds.Of(command, args), string.Join(' ', args), cancellationToken) is { } refusal)
         {
             return refusal;
         }

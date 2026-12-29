@@ -211,6 +211,124 @@ public static partial class SchemaLoader
             }
         }
 
+        if (args is [_, "--needs", var described, ..])
+        {
+            try
+            {
+                using var on = new __CONNECTION__(described);
+                on.Open();
+                List<string[]> Ask(string sql)
+                {
+                    using var ask = on.CreateCommand();
+                    ask.CommandText = sql;
+                    using var answer = ask.ExecuteReader();
+                    var all = new List<string[]>();
+                    while (answer.Read())
+                    {
+                        all.Add([.. Enumerable.Range(0, answer.FieldCount).Select(i => answer.IsDBNull(i) ? "" : Convert.ToString(answer.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)!)]);
+                    }
+
+                    return all;
+                }
+
+                // Table, its bare name, column, type, whether a row cannot be stored without a value for it.
+                var columns = Ask(sqlServer
+                    ? "SELECT QUOTENAME(s.name) + '.' + QUOTENAME(t.name), t.name, c.name, TYPE_NAME(c.user_type_id) + CASE WHEN TYPE_NAME(c.system_type_id) IN ('nvarchar', 'nchar') AND c.max_length > 0 "
+                        + "THEN CONCAT('(', c.max_length / 2, ')') WHEN TYPE_NAME(c.system_type_id) IN ('varchar', 'char') AND c.max_length > 0 THEN CONCAT('(', c.max_length, ')') ELSE '' END, "
+                        + "CASE WHEN c.is_nullable = 0 AND c.is_identity = 0 AND c.is_computed = 0 AND c.default_object_id = 0 AND c.generated_always_type = 0 AND TYPE_NAME(c.system_type_id) <> 'timestamp' THEN 1 ELSE 0 END "
+                        + "FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id JOIN sys.columns c ON c.object_id = t.object_id ORDER BY t.name, c.column_id"
+                    : "SELECT format('%I.%I', n.nspname, t.relname), t.relname, c.attname, format_type(c.atttypid, c.atttypmod), CASE WHEN c.attnotnull AND NOT c.atthasdef AND c.attidentity = '' THEN 1 ELSE 0 END "
+                        + "FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_attribute c ON c.attrelid = t.oid AND c.attnum > 0 AND NOT c.attisdropped "
+                        + "WHERE t.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY t.relname, c.attnum");
+                // Constraint, table, column, the table it refers to, the column there.
+                var references = Ask(sqlServer
+                    ? "SELECT CONCAT(f.constraint_object_id, ''), QUOTENAME(OBJECT_SCHEMA_NAME(f.parent_object_id)) + '.' + QUOTENAME(OBJECT_NAME(f.parent_object_id)), COL_NAME(f.parent_object_id, f.parent_column_id), "
+                        + "QUOTENAME(OBJECT_SCHEMA_NAME(f.referenced_object_id)) + '.' + QUOTENAME(OBJECT_NAME(f.referenced_object_id)), COL_NAME(f.referenced_object_id, f.referenced_column_id) "
+                        + "FROM sys.foreign_key_columns f ORDER BY f.constraint_object_id, f.constraint_column_id"
+                    : "SELECT f.oid::text, format('%I.%I', n.nspname, t.relname), a.attname, format('%I.%I', m.nspname, r.relname), b.attname "
+                        + "FROM pg_constraint f JOIN pg_class t ON t.oid = f.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_class r ON r.oid = f.confrelid JOIN pg_namespace m ON m.oid = r.relnamespace "
+                        + "CROSS JOIN LATERAL unnest(f.conkey, f.confkey) WITH ORDINALITY AS k(own, other, n) JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.own "
+                        + "JOIN pg_attribute b ON b.attrelid = r.oid AND b.attnum = k.other WHERE f.contype = 'f' ORDER BY f.oid, k.n");
+                // Table, what the database holds every row to.
+                var rules = Ask(sqlServer
+                    ? "SELECT QUOTENAME(OBJECT_SCHEMA_NAME(i.object_id)) + '.' + QUOTENAME(OBJECT_NAME(i.object_id)), 'no two rows with the same ' + STRING_AGG(COL_NAME(k.object_id, k.column_id), ', ') WITHIN GROUP (ORDER BY k.key_ordinal) + ISNULL(' where ' + i.filter_definition, '') "
+                        + "FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id JOIN sys.index_columns k ON k.object_id = i.object_id AND k.index_id = i.index_id AND k.is_included_column = 0 "
+                        + "WHERE i.is_unique = 1 AND i.is_primary_key = 0 GROUP BY i.object_id, i.index_id, i.filter_definition "
+                        + "UNION ALL SELECT QUOTENAME(OBJECT_SCHEMA_NAME(c.parent_object_id)) + '.' + QUOTENAME(OBJECT_NAME(c.parent_object_id)), c.definition FROM sys.check_constraints c WHERE c.is_disabled = 0"
+                    : "SELECT format('%I.%I', n.nspname, t.relname), 'no two rows with the same ' || regexp_replace(pg_get_indexdef(i.indexrelid), '^.*? USING \\w+ ', '') "
+                        + "FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE i.indisunique AND NOT i.indisprimary AND n.nspname NOT IN ('pg_catalog', 'pg_toast') "
+                        + "UNION ALL SELECT format('%I.%I', n.nspname, t.relname), pg_get_constraintdef(c.oid) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE c.contype = 'c'");
+
+                var tables = columns.GroupBy(c => c[0]).ToDictionary(g => g.Key, g => g.ToList());
+                string Bare(string given) => Regex.Replace(given, @"[\[\]""`\s]", "").ToLowerInvariant();
+                var order = new List<string>();
+                var visiting = new HashSet<string>();
+                var unknown = new List<string>();
+                bool MustHave(string table, string column) => tables[table].Any(c => c[2] == column && c[4] == "1");
+                void Visit(string table)
+                {
+                    if (!tables.ContainsKey(table) || !visiting.Add(table))
+                    {
+                        return;
+                    }
+
+                    foreach (var other in references.Where(r => r[1] == table && MustHave(table, r[2])).Select(r => r[3]).Distinct())
+                    {
+                        Visit(other);
+                    }
+
+                    order.Add(table);
+                }
+
+                foreach (var wanted in args[3..].Select(Bare))
+                {
+                    if (tables.Where(t => Bare(t.Key) == wanted || Bare(t.Value[0][1]) == wanted).Select(t => t.Key).FirstOrDefault() is { } found)
+                    {
+                        Visit(found);
+                    }
+                    else
+                    {
+                        unknown.Add(wanted);
+                    }
+                }
+
+                var place = 0;
+                foreach (var table in order)
+                {
+                    Console.WriteLine($"{++place}. {table}");
+                    Console.WriteLine($"   must have: {string.Join(", ", tables[table].Where(c => c[4] == "1").Select(c => $"{c[2]} {c[3]}").DefaultIfEmpty("nothing"))}");
+                    foreach (var key in references.Where(r => r[1] == table).GroupBy(r => r[0]))
+                    {
+                        var must = key.All(k => MustHave(table, k[2]));
+                        Console.WriteLine($"   {(must ? "refers to" : "may refer to")}: {string.Join(", ", key.Select(k => k[2]))} -> {key.First()[3]} ({string.Join(", ", key.Select(k => k[4]))})");
+                    }
+
+                    foreach (var rule in rules.Where(r => r[0] == table).Select(r => r[1]))
+                    {
+                        Console.WriteLine($"   holds: {(rule.Length > 300 ? rule[..300] + " ..." : rule)}");
+                    }
+
+                    var free = tables[table].Where(c => c[4] != "1").Select(c => c[2]).ToList();
+                    if (free.Count > 0)
+                    {
+                        Console.WriteLine($"   may be left out: {string.Join(", ", free)}");
+                    }
+                }
+
+                if (unknown.Count > 0)
+                {
+                    Console.WriteLine($"No table is named {string.Join(", ", unknown)}. There are: {string.Join(", ", tables.Values.Select(c => c[0][1]).Distinct())}");
+                }
+
+                return 0;
+            }
+            catch (DbException e)
+            {
+                Console.Error.WriteLine(e.Message);
+                return 1;
+            }
+        }
+
         if (args.Length < 3)
         {
             Console.Error.WriteLine("Usage: <connection with Database=...> <file or folder> ...");

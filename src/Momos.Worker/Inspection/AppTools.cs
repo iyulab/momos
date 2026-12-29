@@ -50,6 +50,11 @@ public sealed partial class AppTools(
     private const int MaxPrinted = 3_000;
     private const int MaxReadsInARow = 12;
 
+    // Of a tester who puts records in, since the last table that got its first ones. One request or query between them began the
+    // count of reads in a row anew, and a whole pass went into reading: two million tokens, and not one record.
+    private const int MaxReadsWithoutRecords = 20;
+    private const int ReadsForATry = 4;
+
     // Also inside of web components, whose fields a plain query does not find.
     private const string AsksForPassword =
         """
@@ -80,6 +85,9 @@ public sealed partial class AppTools(
     private bool _toldWhatIsLeftOut;
     private IReadOnlyDictionary<string, long>? _rowsBefore;
     private string? _beginnings;
+    private int _readsLeft = MaxReadsWithoutRecords;
+    private int _tablesFilled;
+    private int? _runsWhenRefused;
     private bool _finished;
     private readonly List<string> _refusals = [];
 
@@ -114,7 +122,8 @@ public sealed partial class AppTools(
     {
         _listed = listed;
         _rowsBefore = database is null ? null : await database.RowsAsync(cancellationToken);
-        return FillsDatabase ? [AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)] : [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
+        (_readsLeft, _tablesFilled, _runsWhenRefused) = (MaxReadsWithoutRecords, 0, null);
+        return FillsDatabase ? [AIFunctionFactory.Create(WhatRecordsNeed), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)] : [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
     }
 
     public IReadOnlyList<AIFunction> ForSetup() => [AIFunctionFactory.Create(StartApp), AIFunctionFactory.Create(RecordApp), AIFunctionFactory.Create(GiveUpApp)];
@@ -379,6 +388,23 @@ public sealed partial class AppTools(
         }
         """;
 
+    [Description("Ask the database what records need: for each table, the fields a row must have, what it refers to and what the database holds it to. " +
+        "The rows that must exist before it come first, so the answer is the order to put them in.")]
+    public async Task<string> WhatRecordsNeed(
+        [Description("The tables of the records you want to put in, by name.")] string[] tables, CancellationToken cancellationToken = default)
+    {
+        var asked = (tables ?? []).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).ToList();
+        if (asked.Count == 0)
+        {
+            return "Rejected: Tables must name at least one table.";
+        }
+
+        var watch = Stopwatch.StartNew();
+        var needs = await database!.NeedsAsync(asked, cancellationToken);
+        trace.Add(new ToolCallEntry(nameof(WhatRecordsNeed), string.Join(", ", asked), true, (int)watch.ElapsedMilliseconds));
+        return needs;
+    }
+
     [Description("Finish: say with which record each line of your list begins, or that you cannot get records in.")]
     public string FinishRecords(
         [Description("One entry for each line of the list, in its order: the record it is about, its kind and the id or number that a request or a query of yours returned, " +
@@ -442,6 +468,39 @@ public sealed partial class AppTools(
         : kind != CommandKind.Reads || outputs.ReadsInARow < MaxReadsInARow ? null
         : App is null ? $"Not run: {MaxReadsInARow} commands in a row only read files. Install, build, or call StartApp with what you know now; its answer tells you what is missing."
         : $"Not run: {MaxReadsInARow} commands in a row only read files. Send the application a request with what you know now; its answer tells you what is missing.";
+
+    /// <summary>The same, and who puts records in is also held to getting some in: whether any went in, the database says itself.</summary>
+    public async ValueTask<string?> RefuseCommandAsync(CommandKind kind, string line, CancellationToken cancellationToken)
+    {
+        if (RefuseCommand(kind, line) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (kind != CommandKind.Reads || !FillsDatabase || _finished || _readsLeft-- > 0)
+        {
+            return null;
+        }
+
+        // A table that has its first ones: signing in writes a row too, each time, but always to the same tables.
+        var filled = (await database!.RowsAsync(cancellationToken))?.Count(r => r.Value > _rowsBefore!.GetValueOrDefault(r.Key)) ?? _tablesFilled;
+        if (filled > _tablesFilled)
+        {
+            (_readsLeft, _tablesFilled, _runsWhenRefused) = (MaxReadsWithoutRecords - 1, filled, null);
+            return null;
+        }
+
+        // Whoever has tried something since may look up what the answer to it raised.
+        var tried = outputs.Runs > _runsWhenRefused;
+        (_readsLeft, _runsWhenRefused) = (tried ? ReadsForATry - 1 : 0, outputs.Runs);
+        if (tried)
+        {
+            return null;
+        }
+
+        return (filled == 0 ? "Not run: you have read enough, and the database has no record of yours yet. " : "Not run: you have read enough since the last new kind of record went in. ")
+            + $"Call {nameof(WhatRecordsNeed)} with the tables you need, then put in the first record of its answer now, by a request or into the database. If it is refused, the refusal says what is wrong with it.";
+    }
 
     private string Refuse(string why)
     {
