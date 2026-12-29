@@ -56,9 +56,9 @@ public sealed class AppToolsTests
 
         await tools.RecordRecords(FakeApp.PutRecords, "One calendar to order.", cancellationToken: Token);
         Assert.NotNull(tools.OwedRecords());
-        Assert.Contains("1 of these 2 lines have no entry:\n1. the calendar\n2. a second one of this record: Order", tools.FinishRecords(["calendar 1"]));
-        Assert.Contains("for line 2 was not read back from the application", tools.FinishRecords(["calendar 1", "order 77"]));
-        tools.FinishRecords(["calendar 1", "calendar 1 too"]);
+        Assert.Contains("1 of these 2 lines have no entry:\n1. the calendar\n2. a second one of this record: Order", await tools.FinishRecords(["calendar 1"], Token));
+        Assert.Contains("for line 2 was not read back from the application", await tools.FinishRecords(["calendar 1", "order 77"], Token));
+        await tools.FinishRecords(["calendar 1", "calendar 1 too"], Token);
 
         Assert.Null(tools.OwedRecords());
         Assert.Equal("One calendar to order.\nRead back, they are:\n[calendar 1]\nWhat testers begin with:\n- calendar 1\n- calendar 1 too", tools.App!.Records!.Notes);
@@ -91,9 +91,9 @@ public sealed class AppToolsTests
         Assert.Null(tools.App!.Records);
 
         await tools.ForRecordsAsync(["orders"], Token);
-        Assert.Contains("line 1 cannot be begun", tools.FinishRecords(["none: its orders come from another system"]));
+        Assert.Contains("line 1 cannot be begun", await tools.FinishRecords(["none: its orders come from another system"], Token));
         Assert.NotNull(tools.OwedRecords());
-        tools.FinishRecords(["none: its orders come from another system"]);
+        await tools.FinishRecords(["none: its orders come from another system"], Token);
 
         Assert.Null(tools.OwedRecords());
     }
@@ -180,13 +180,29 @@ public sealed class AppToolsTests
         await tools.RecordApp("admin", Token);
         await tools.ForRecordsAsync(["the calendar"], Token);
 
-        Assert.Contains("no request or query", tools.FinishRecords(["order 77"]));
+        Assert.Contains("no request or query", await tools.FinishRecords(["order 77"], Token));
         await tools.KeepRecordsAsync(Token);
 
         Assert.Null(tools.App!.Records);
         _app.Log.Clear();
         await tools.RestartAsync(Token);
         Assert.Contains(FakeApp.Reset, _app.Log);
+    }
+
+    [Fact]
+    public async Task WhoSaysThatNothingCanBePutIn_IsToldWhatTheEmptyTablesNeed()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        await tools.ForRecordsAsync(["the calendar"], Token);
+        Assert.Contains("/tmp/momos/query-", await tools.WhatRecordsNeed(["[dbo].[Item]", "Order"], Token));
+
+        _app.Rows = "Order\t2\nItem\t0\nLog\t0";
+        var answer = await tools.FinishRecords(["none: there is no product"], Token);
+
+        Assert.Contains("have no row yet: Item.", answer);
+        Assert.Equal("Noted. Finish now.", await tools.FinishRecords(["none: there is no product"], Token));
     }
 
     [Fact]
@@ -256,7 +272,7 @@ public sealed class AppToolsTests
         Assert.Contains(await tools.ForRecordsAsync(["the calendar"], Token), t => t.Name == "WhatRecordsNeed");
 
         Assert.StartsWith("Rejected", await tools.WhatRecordsNeed([" "], Token), StringComparison.Ordinal);
-        Assert.Equal("needs of Order, Log", await tools.WhatRecordsNeed([" Order", "Log"], Token));
+        Assert.StartsWith("needs of Order, Log\n", await tools.WhatRecordsNeed([" Order", "Log"], Token), StringComparison.Ordinal);
         Assert.Contains(_trace.Calls, c => c is { Tool: "WhatRecordsNeed", Summary: "Order, Log" });
     }
 

@@ -84,8 +84,8 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         Assert.DoesNotContain("daemon off", left.Stdout);
         Assert.DoesNotContain("sleep 600", left.Stdout);
         Assert.True(await app.RestartAsync(token));
-        Assert.Contains("for line 1 was not read back", app.FinishRecords(["calendar 1"]));
-        app.FinishRecords(["calendar c-17"]);
+        Assert.Contains("for line 1 was not read back", await app.FinishRecords(["calendar 1"], TestContext.Current.CancellationToken));
+        await app.FinishRecords(["calendar c-17"], TestContext.Current.CancellationToken);
         Assert.Null(app.OwedRecords());
         Assert.Equal("say \"calendar c-17\"", (await _sandbox.ExecAsync(["cat", "/srv/records/1"], token)).Stdout);
 

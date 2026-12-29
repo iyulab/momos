@@ -46,7 +46,12 @@ public sealed class AppDatabase(IExecutionRuntimeProvider runtime, ExecutionSess
 
         var answer = await runtime.ExecuteAsync(session,
             new ExecutionCommand("sh", ["-c", $"{_loader} --needs \"$@\"", "sh", database.Connection, .. tables]), cancellationToken);
-        return $"{answer.Output}\n{answer.Error}".Trim();
+        var said = $"{answer.Output}\n{answer.Error}".Trim();
+
+        // Told of the command at the beginning only, a tester wrote a program of its own for the inserts, and most of its rounds went into that.
+        return !answer.Success ? said
+            : $"{said}\nLeave out what a row may refer to and you do not need. Write rows with this command, which takes SQL or the path of a file with it, several rows in one go; a refusal names what is wrong:\n"
+                + $"{SchemaLoader.QueryBeside(_loader)} '{database.Connection.Replace("'", "'\\''", StringComparison.Ordinal)}' records.sql";
     }
 
     /// <summary>Keeps it as it is now; what it holds, or null and why it could not be kept.</summary>

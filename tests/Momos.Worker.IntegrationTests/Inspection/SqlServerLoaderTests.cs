@@ -59,7 +59,8 @@ public sealed class SqlServerLoaderTests : IAsyncLifetime
         Assert.Equal(new Dictionary<string, long> { ["a_customer"] = 3 }, await database.RowsAsync(token));
         await ShAsync(session, $"{SchemaLoader.QueryBeside(loader)} '{quoted}' \"CREATE TABLE [Order] (id int IDENTITY PRIMARY KEY, customer_id int NOT NULL REFERENCES a_customer (id), code nvarchar(20) NOT NULL UNIQUE, "
             + "made datetime2 NOT NULL DEFAULT sysdatetime(), total AS id * 2, state char(1) NOT NULL CHECK (state IN ('a', 'b')), stamp rowversion NOT NULL, note nvarchar(max))\"");
-        Assert.Equal("""
+        var needs = await database.NeedsAsync(["dbo.Order"], token);
+        Assert.StartsWith("""
             1. [dbo].[a_customer]
                must have: id int, name nvarchar(20)
             2. [dbo].[Order]
@@ -68,7 +69,11 @@ public sealed class SqlServerLoaderTests : IAsyncLifetime
                holds: no two rows with the same code
                holds: ([state]='b' OR [state]='a')
                may be left out: id, made, total, stamp, note
-            """.ReplaceLineEndings("\n"), await database.NeedsAsync(["dbo.Order"], token));
+            """.ReplaceLineEndings("\n"), needs, StringComparison.Ordinal);
+
+        // The command it names for writing rows is run as it stands there.
+        await ShAsync(session, $"printf '%s' \"INSERT INTO [Order] (customer_id, code, state) VALUES (1, 'o-1', 'a'), (2, 'o-2', 'b')\" > records.sql; {needs.Split('\n')[^1]}");
+        Assert.Equal(2, (await database.RowsAsync(token))!["Order"]);
         await ShAsync(session, $"{SchemaLoader.QueryBeside(loader)} '{quoted}' 'DROP TABLE [Order]'");
 
         Assert.Null((await database.KeepAsync(token)).Problem);

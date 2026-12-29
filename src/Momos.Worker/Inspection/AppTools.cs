@@ -81,6 +81,7 @@ public sealed partial class AppTools(
     private IReadOnlyList<string> _listed = [];
     private HashSet<string> _answered = [];
     private bool _askedForTheRest;
+    private readonly HashSet<string> _tablesAsked = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _kindsStored = [];
     private bool _toldWhatIsLeftOut;
     private IReadOnlyDictionary<string, long>? _rowsBefore;
@@ -399,6 +400,7 @@ public sealed partial class AppTools(
             return "Rejected: Tables must name at least one table.";
         }
 
+        _tablesAsked.UnionWith(asked.Select(BareName));
         var watch = Stopwatch.StartNew();
         var needs = await database!.NeedsAsync(asked, cancellationToken);
         trace.Add(new ToolCallEntry(nameof(WhatRecordsNeed), string.Join(", ", asked), true, (int)watch.ElapsedMilliseconds));
@@ -406,9 +408,9 @@ public sealed partial class AppTools(
     }
 
     [Description("Finish: say with which record each line of your list begins, or that you cannot get records in.")]
-    public string FinishRecords(
+    public async Task<string> FinishRecords(
         [Description("One entry for each line of the list, in its order: the record it is about, its kind and the id or number that a request or a query of yours returned, " +
-            "or \"none: \" and why it cannot be put in.")] string[] beginnings)
+            "or \"none: \" and why it cannot be put in.")] string[] beginnings, CancellationToken cancellationToken = default)
     {
         var given = (beginnings ?? []).Count(b => !string.IsNullOrWhiteSpace(b));
         if (given < _listed.Count)
@@ -432,7 +434,7 @@ public sealed partial class AppTools(
         {
             _askedForTheRest = true;
             return _answer = $"Not yet: line {string.Join(", ", without.Select(b => b.Line))} cannot be begun. Try once more to put in what is missing, into the database directly if no request does it, "
-                + $"{(FillsDatabase ? "and then call this again" : "call RecordRecords with everything, and then this again")}.\n{Lines(without.Select(b => b.Line))}";
+                + $"{(FillsDatabase ? "and then call this again" : "call RecordRecords with everything, and then this again")}.\n{Lines(without.Select(b => b.Line))}{await StillEmptyAsync(cancellationToken)}";
         }
 
         WithoutRecords = without.Count == 0 ? "every line has its record" : string.Join("; ", without.Select(b => $"{b.Line} {b.Text}"));
@@ -445,6 +447,22 @@ public sealed partial class AppTools(
 
         return "Noted. Finish now.";
     }
+
+    /// <summary>The tables a tester asked about and put nothing into, and what the database holds a row of them to.</summary>
+    /// <remarks>One said of eleven kinds of record that they cannot be stored since there is no product. None had to refer to one.</remarks>
+    private async Task<string> StillEmptyAsync(CancellationToken cancellationToken)
+    {
+        if (!FillsDatabase || _tablesAsked.Count == 0 || await database!.RowsAsync(cancellationToken) is not { } rows)
+        {
+            return "";
+        }
+
+        var empty = rows.Where(r => r.Value == 0 && _tablesAsked.Contains(BareName(r.Key))).Select(r => r.Key).ToList();
+        return empty.Count == 0 ? ""
+            : $"\nThese tables have no row yet: {string.Join(", ", empty)}. This is all that the database asks of one, and what it must refer to you can put in first:\n{await database.NeedsAsync(empty, cancellationToken)}";
+    }
+
+    private static string BareName(string table) => table.Split('.')[^1].Trim('[', ']', '"', '`', ' ');
 
     // Told of "the list" alone, late in its work, the first tester searched the repository for a file of that name.
     private string Lines(IEnumerable<int> which) =>
