@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
@@ -15,6 +16,8 @@ namespace Momos.Worker.Inspection;
 public sealed partial class DatabaseTools(
     IExecutionRuntimeProvider runtime, ExecutionSessionHandle session, SourceExcerpts sources, ServiceTools services, ToolCallTraceSink trace, RunOutputLedger outputs)
 {
+    private static readonly string[] Servers = ["Server", "Data Source", "Host", "Address", "Addr", "Network Address"];
+    private static readonly string[] Databases = ["Database", "Initial Catalog", "AttachDbFilename"];
     private const int MaxOutput = 3_000;
     private const int MaxReadsInARow = 12;
     private const int MaxTakenUp = 4;
@@ -75,6 +78,18 @@ public sealed partial class DatabaseTools(
             return "Rejected: no service runs. Call StartService first.";
         }
 
+        // A connection to the server alone opens the one the server gives, and what later passes read, kept and brought back was that.
+        connection = connection.Trim();
+        if (DatabaseIn(connection) is "")
+        {
+            if (SchemaLoader.CallIn(resetCommand) is not { } made)
+            {
+                return "Rejected: Connection does not name the database, so it opens the server's own. Add Database=... with the one that resetCommand creates.";
+            }
+
+            connection = made.Connection;
+        }
+
         // Twice, because the second time there is a database to replace: that is what every tester after this one meets.
         foreach (var name in new[] { "resetCommand", "resetCommand, run a second time," })
         {
@@ -96,8 +111,22 @@ public sealed partial class DatabaseTools(
                 + "If they are old migrations or belong to another database, call it again as it is.";
         }
 
-        Prepared = new PreparedDatabase(resetCommand.Trim(), connection.Trim(), null);
+        Prepared = new PreparedDatabase(resetCommand.Trim(), connection, null);
         return "It works, also a second time. Recorded. Finish now.";
+    }
+
+    /// <summary>The database that a connection of the form "Host=...;Database=..." names, empty if it names none; null for any other form.</summary>
+    private static string? DatabaseIn(string connection)
+    {
+        try
+        {
+            var settings = new DbConnectionStringBuilder { ConnectionString = connection };
+            return !Servers.Any(settings.ContainsKey) ? null : Databases.Where(settings.ContainsKey).Select(k => settings[k].ToString()).FirstOrDefault() ?? "";
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     [Description("Hand over a test that runs the project against the recorded database; the testers after you copy it. Its command is run once more before it is taken.")]

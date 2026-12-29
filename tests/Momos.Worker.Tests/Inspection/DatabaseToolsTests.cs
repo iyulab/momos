@@ -60,6 +60,22 @@ public sealed class DatabaseToolsTests
     private static Task<string> RecordTest(DatabaseTools tools, string command = Run, string storedBy = "POST /orders") =>
         tools.RecordDatabaseTest("tests/OnDatabase.cs", command, storedBy, "An order needs a customer.", TestContext.Current.CancellationToken);
 
+    /// <summary>Without a name it opens the server's own database, and the records of later passes were looked for there.</summary>
+    [Theory]
+    [InlineData("/tmp/momos/apply-postgres 'Host=postgres;Database=shop' db", "Host=postgres;User Id=a", "Host=postgres;Database=shop")]
+    [InlineData("/tmp/momos/apply-postgres 'Host=postgres;Database=shop' db", "postgresql://a@postgres/shop", "postgresql://a@postgres/shop")]
+    [InlineData("/tmp/momos/apply-sqlserver 'Server=s;Database=shop' db", " Server=s;Initial Catalog=shop ", "Server=s;Initial Catalog=shop")]
+    [InlineData(Reset, "Host=postgres;User Id=a", null)]
+    public async Task AConnection_NamesTheDatabase(string reset, string connection, string? taken)
+    {
+        var tools = await ToolsAsync();
+
+        var answer = await tools.RecordDatabase(reset, connection, TestContext.Current.CancellationToken);
+
+        Assert.Equal(taken, tools.Prepared?.Connection);
+        Assert.Equal(taken is null, answer.Contains("does not name the database", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ADatabase_IsTakenOnceItWasRebuilt_AndItsTestOnceItRan()
     {
