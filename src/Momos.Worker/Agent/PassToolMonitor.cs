@@ -149,6 +149,13 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
                 return refusal;
             }
 
+            // The model's answer ended inside this call, or was no JSON: what arrived of the arguments may still bind, and
+            // half a command would then run as if it had been meant.
+            if (FunctionInvokingChatClient.CurrentContext?.CallContent is { Exception: { } unreadable } call && call.Name == Name)
+            {
+                return monitor.Threw(Name, unreadable);
+            }
+
             object? result;
             try
             {

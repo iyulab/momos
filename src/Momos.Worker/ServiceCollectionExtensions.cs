@@ -272,7 +272,7 @@ public static partial class ServiceCollectionExtensions
                 // other calls (a test that still fails) is information and no reason to end a pass. The same call
                 // over and over with nothing in between still is.
                 MaxRepeatedResults = 0,
-                // PassToolMonitor answers those itself, and counts them.
+                // PassToolMonitor answers those itself, and counts them, also the calls that arrive cut off.
                 RefuseInvalidArguments = false,
             });
             return new MomosChatClientFactory(providers, (client, toolRoundContext) =>

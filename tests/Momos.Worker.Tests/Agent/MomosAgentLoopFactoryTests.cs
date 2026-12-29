@@ -338,6 +338,28 @@ public class MomosAgentLoopFactoryTests
         Assert.Equal(1, monitor.FailedCallsTo("ProposeClaim"));
     }
 
+    /// <summary>The model reached its output limit inside the call: what is there of the arguments binds, and must not run.</summary>
+    [Fact]
+    public async Task ACallThatArrivesCutOff_IsAnsweredWithWhy_AndNotRun()
+    {
+        var chat = new FakeChatClient(
+            [new ChatResponse(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent("c1", "ProposeClaim", new Dictionary<string, object?> { ["count"] = 1 }) { Exception = new InvalidOperationException("the output limit was reached") }]))],
+            new ChatResponse(new ChatMessage(ChatRole.Assistant, "done")));
+        var ran = false;
+        var proposal = AIFunctionFactory.Create((int count) => { ran = true; return "Recorded."; }, "ProposeClaim");
+        var monitor = new PassToolMonitor(6);
+
+        var loop = await AnalysisFactory(new FakeChatClientProvider([chat])).CreateAnalysisLoopAsync(
+            new ExecutionSessionHandle("s"), Guid.NewGuid(), [proposal], model: null, "system", DefaultContext, monitor, CancellationToken.None);
+        await loop.RunAsync("go", TestContext.Current.CancellationToken);
+
+        Assert.False(ran);
+        var answer = Assert.Single(chat.LastMessages!.SelectMany(m => m.Contents.OfType<FunctionResultContent>()));
+        Assert.Contains("the output limit was reached", answer.Result?.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1, monitor.FailedCallsTo("ProposeClaim"));
+    }
+
     /// <summary>
     /// A pass is one user message followed by many tool rounds, all inside function invocation. Every
     /// round re-sends the whole conversation, so without per-round masking each earlier command output
