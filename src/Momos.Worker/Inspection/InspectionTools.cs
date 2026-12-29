@@ -188,7 +188,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     [
         stored ? AIFunctionFactory.Create(ReportStored, nameof(FindingReportingTools.ReportFinding)) : AIFunctionFactory.Create(ReportFinding),
         AIFunctionFactory.Create(DropSuspicion), AIFunctionFactory.Create(WithdrawFinding),
-        .. stored ? [AIFunctionFactory.Create(CiteRule)] : Array.Empty<AIFunction>(),
+        .. sources is not null ? [AIFunctionFactory.Create(CiteRule)] : Array.Empty<AIFunction>(),
         // Offered as a choice of its own, and only when there is something to be the same as: as an argument of
         // the other one it was filled in for suspicions that were simply wrong.
         .. _before > 0 ? [AIFunctionFactory.Create(SameAsFinding)] : Array.Empty<AIFunction>(),
@@ -201,13 +201,21 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         [Description("The defect: what happens, when, and what should happen instead.")] string description,
         [Description("How to reproduce it, step by step.")] string steps,
         [Description("The part of one call's output that shows the defect, copied exactly. A line with only ... marks what you leave out, and separates what different browser calls returned.")] string output,
+        [Description("True if what is wrong is that the project accepts or allows something that you think it should refuse or prevent. False for an error, a wrong value, input that is lost, " +
+            "a page that contradicts another, or somebody who reaches what belongs to others.")] bool shouldBeRefused = false,
         CancellationToken cancellationToken = default)
     {
+        // That goods left before they were paid for was reported as a defect. The business sends the invoice after them.
+        if (shouldBeRefused)
+        {
+            return await AskAsync(description, steps, output, cancellationToken);
+        }
+
         var answer = await _reporting.ReportFinding(category, description, steps, output, cancellationToken);
         return findings.Findings.Count > _before ? answer + await SaidAboutItAsync($"{description} {steps}", cancellationToken) : answer;
     }
 
-    // A rule for stored data is what a tester thinks must hold. Of those broken here, nearly all that nobody could judge
+    // What must be refused is what a tester thinks, whether read from the code or from a rule for stored data. Of those rules broken here, nearly all that nobody could judge
     // were about something stored twice of which the repository nowhere says that there may be only one.
     private async Task<string> AskAsync(string description, string steps, string output, CancellationToken cancellationToken)
     {
@@ -269,7 +277,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         return $" Before you finish, read what the repository says near the names in it:\n{string.Join('\n', said)}\n"
             + "Does one of these say that the project does this on purpose — that it allows, keeps or only warns of what you call wrong? Read around it if it is not clear. "
             + "Then call WithdrawFinding with its file and words. A text that only describes the record, or a plan to mend it, is no such thing: then finish, and the finding stands."
-            + (stored ? " If one of them says that it must not be, call CiteRule with it." : string.Empty);
+            + (findings.Findings[^1].Category == FindingCategory.OpenQuestion ? " If one of them says that it must not be, call CiteRule with it." : string.Empty);
     }
 
     // Told that a missing constraint alone is no defect, testers still wrote two rows into the table themselves and

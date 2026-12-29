@@ -333,6 +333,18 @@ public sealed class InspectorTests
             Outcomes(record));
     }
 
+    [Fact]
+    public async Task WhatIsNumberedUnderItsParent_IsTriedFirst_AndALogLast()
+    {
+        Repository("create table proof (\n  item_id uuid,\n  round integer\n);");
+        static ChatResponse[] Told(string on, params string[] by) => [Identity(on, by), Identity(on, by)];
+        _storedData = Pass([Records("OrderStateLog", "Catalog", "Proof"), .. Told("OrderStateLog", "OrderId", "State"), .. Told("Catalog", "Name"), .. Told("Proof", "ItemId", "Round")]);
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(), Pass(Try(), Drop()), Pass(Try(), Drop()), Pass(Try(), Drop()));
+
+        Assert.Equal(["Proof", "Catalog", "OrderStateLog"], Outcomes(record).Select(o => o.Split(' ')[1].TrimEnd(':')));
+    }
+
     [Theory]
     [InlineData("HEAD:db/Proof.sql:9: CONSTRAINT UK UNIQUE NONCLUSTERED ([ItemId] ASC, [Round] ASC)", true)]
     [InlineData("HEAD:db/Proof.sql:9: CREATE UNIQUE INDEX UK_Round ON dbo.Proof (Round)", true)]
@@ -834,6 +846,29 @@ public sealed class InspectorTests
         Assert.Equal(category == FindingCategory.FunctionalDefect, finding.Evidence.StartsWith("docs/orders.md says: \"only one order per number\"", StringComparison.Ordinal));
         Assert.EndsWith("Actual: 200", finding.Evidence);
         Assert.Contains("SuspicionConfirmed", Assert.Single(Outcomes(record)));
+    }
+
+    [Theory]
+    [InlineData(0, FindingCategory.OpenQuestion)]
+    [InlineData(2, FindingCategory.FunctionalDefect)]
+    public async Task WhatATesterThinksShouldBeRefused_IsAQuestion_UntilTheRepositoryIsNamedAsSayingSo(int citations, FindingCategory category)
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => c.Name == "git" && c.Args.Contains("HEAD:docs/orders.md")
+            ? new ExecutionCommandResult(true, "Nothing is shipped before it is paid for.", null, 0)
+            : respond(c);
+        var check = Pass([Try(), Call("ReportFinding", new()
+        {
+            ["category"] = FindingCategory.FunctionalDefect,
+            ["description"] = "An order that is not paid for is shipped",
+            ["steps"] = "Ship one",
+            ["output"] = "Expected: 400\nActual: 200",
+            ["shouldBeRefused"] = true,
+        }), .. Enumerable.Range(0, citations).Select(_ => Call("CiteRule", new() { ["file"] = "docs/orders.md", ["words"] = "Nothing is shipped before it is paid for." }))]);
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("s")), check);
+
+        Assert.Equal(category, Assert.Single(record.Findings.Findings).Category);
     }
 
     [Fact]

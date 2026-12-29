@@ -31,7 +31,11 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
     private readonly HashSet<string> _manyColumnsAsked = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _schemaCited = new(StringComparer.OrdinalIgnoreCase);
     private bool _tablesShown;
-    private readonly List<(bool Ordinary, bool OnlyOnce, int Rank, int Record, Suspicion Suspicion)> _unenforced = [];
+    private readonly List<(bool Ordinary, bool OnlyOnce, Weight Weight, int Rank, int Record, Suspicion Suspicion)> _unenforced = [];
+
+    // Only about half of all that is written down gets its turn before the tokens are gone. A number that counts what is under
+    // one parent says by itself that there may be one of each. A log rightly tells of the same thing twice.
+    private enum Weight { Numbered, Other, Log }
 
     // Of a tester that does nothing for this many records in a row, each asked for alone, nothing more is expected.
     private const int MaxAskedInVain = 3;
@@ -45,9 +49,10 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
 
     /// <summary>The rules nothing enforces: those that ordinary work breaks first, and of these the ones about what may exist
     /// only once — an area's tester, who follows what the code does, does not come across a check that is not there —
+    /// with the numbered ones first and those about a log last,
     /// and then one of every record before the second of any, those the users write most often first.</summary>
     public IReadOnlyList<Suspicion> Suspicions =>
-        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenBy(u => u.Rank).ThenBy(u => u.Record).Take(maxSuspicions).Select(u => u.Suspicion)];
+        [.. _unenforced.OrderByDescending(u => u.Ordinary).ThenByDescending(u => u.OnlyOnce).ThenBy(u => u.Weight).ThenBy(u => u.Rank).ThenBy(u => u.Record).Take(maxSuspicions).Select(u => u.Suspicion)];
 
     /// <summary>The records that were named and of which it is not said yet what tells two apart.</summary>
     public IReadOnlyList<string> NotToldApart => [.. _records.Where(r => !_toldApart.Contains(r))];
@@ -250,7 +255,10 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
                 + "If nothing does, two alike may stand side by side: leave ToldApartBy empty.");
         }
 
-        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: columns.Length <= MaxColumnsOfAKey, onlyOnce: true);
+        var counting = await sources.WholeNumbersOfAsync(record, definition, cancellationToken);
+        var weight = LogName().IsMatch(record) ? Weight.Log
+            : columns.Length > 1 && columns.Intersect(counting, StringComparer.OrdinalIgnoreCase).Any() ? Weight.Numbered : Weight.Other;
+        Unenforced(record, rule, file, lines, twiceBy, harm, definition, ordinary: columns.Length <= MaxColumnsOfAKey, onlyOnce: true, weight);
         ToldApart(record);
         return "Recorded. A tester will try it." + StillOpen();
 
@@ -267,6 +275,10 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
             return answer;
         }
     }
+
+    // "OrderStateLog", "price_history", "AuditTrail", but no "Catalog".
+    [GeneratedRegex(@"(?:(?<![A-Za-z])(?:log|history|trail|journal)|Log|History|Trail|Journal)s?(?![A-Za-z])", RegexOptions.CultureInvariant)]
+    private static partial Regex LogName();
 
     private static string NoSuchFile(string file) => $"Rejected: there is no file '{file}' in the repository. Give one path from the workspace root.";
 
@@ -294,12 +306,12 @@ public sealed partial class StoredRuleTools(int maxSuspicions, SourceExcerpts so
         return (match.Groups["file"].Value, match.Groups["lines"].Value);
     }
 
-    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce)
+    private void Unenforced(string record, string rule, string file, string? lines, string brokenBy, string harm, string code, bool ordinary, bool onlyOnce, Weight weight = Weight.Other)
     {
         _rules.Add($"{record}: {rule} — nothing");
         var rank = _unenforced.Count(u => u.Suspicion.Title.StartsWith($"{record}:", StringComparison.OrdinalIgnoreCase));
         var named = _records.FindIndex(r => IsSame(record, r));
-        _unenforced.Add((ordinary, onlyOnce, rank, named < 0 ? int.MaxValue : named, new Suspicion(
+        _unenforced.Add((ordinary, onlyOnce, weight, rank, named < 0 ? int.MaxValue : named, new Suspicion(
             $"{record}: nothing enforces that {rule}", $"{file.Trim()} {lines?.Trim()}".TrimEnd(), brokenBy.Trim(),
             $"The action is refused, or the stored data still follows the rule: {rule}. Otherwise, it is said, this goes wrong: {harm.Trim()}", code, Stored: true, Twice: onlyOnce, Record: record)));
     }
