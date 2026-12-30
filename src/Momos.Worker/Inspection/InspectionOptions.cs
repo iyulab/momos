@@ -4,6 +4,7 @@ namespace Momos.Worker.Inspection;
 /// How one inspection spends its model calls: a survey that gets the project running and names the areas
 /// worth testing, a pass per area that writes down what may be wrong there, and a pass per suspicion that
 /// tries it. Each pass has its own allowance, so reading cannot use up what trying needs.
+/// Input that the model's server had kept from the call before counts a tenth.
 /// How much of one conversation is kept is <see cref="Momos.Worker.Agent.AgentLoopLimitsOptions"/>.
 /// </summary>
 public sealed class InspectionOptions

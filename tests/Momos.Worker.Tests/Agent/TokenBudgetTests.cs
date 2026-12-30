@@ -58,6 +58,25 @@ public sealed class TokenBudgetTests
     }
 
     [Fact]
+    public async Task WhatTheServerHadKept_CountsATenth()
+    {
+        var total = new TokenBudget(1_000);
+        var pass = new TokenBudget(600, total);
+        var client = Client(new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok"))
+        {
+            Usage = new UsageDetails { TotalTokenCount = 1_000, CachedInputTokenCount = 900 },
+        });
+
+        using (TokenBudget.Enter(pass))
+        {
+            await client.GetResponseAsync("a", cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal((190, 900, 1), (pass.Used, pass.Cached, pass.Calls));
+        Assert.Equal((190, 900, 1), (total.Used, total.Cached, total.Calls));
+    }
+
+    [Fact]
     public async Task AnExhaustedScope_StopsTheNextCallBeforeItReachesTheModel()
     {
         var chapter = new TokenBudget(100);

@@ -64,7 +64,7 @@ public sealed class UsageLimitingChatClient(IChatClient innerClient, UsageLimite
             // AgentLoopLimitsOptions): GPUStack's self-hosted model id has no pricing entry,
             // so estimated cost stays $0.00 regardless of usage. Token count is the real guard.
             usageLimiter.RecordTokenUsage((int)Math.Min(tokens, int.MaxValue), cost: 0m);
-            TokenBudget.Current?.Charge(tokens);
+            TokenBudget.Current?.Charge(tokens, usage.CachedInputTokenCount ?? 0);
         }
     }
 }

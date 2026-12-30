@@ -120,8 +120,8 @@ public sealed class ManualSynthesizer(
                 pass, slice is { } sl ? $"{sl.TotalSeconds:0}s" : "the remaining time", tokens);
             var outcome = await RunAsync();
             logger.LogInformation(
-                "Analysis pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s); tool calls: {Calls}; {Rejected} proposal(s) rejected; {Nudges} reminder(s) to propose; {Refused} read(s) refused to finish",
-                pass, outcome ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, monitor.Summary(),
+                "Analysis pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s) charged, {Cached} more came from the cache; tool calls: {Calls}; {Rejected} proposal(s) rejected; {Nudges} reminder(s) to propose; {Refused} read(s) refused to finish",
+                pass, outcome ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, budget.Cached, monitor.Summary(),
                 draft.Rejections.Values.Sum() - rejectedBefore, monitor.Nudges, monitor.RefusedReads);
             return outcome;
 

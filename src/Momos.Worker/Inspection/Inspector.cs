@@ -278,8 +278,8 @@ public sealed class Inspector(
                 token => loops.CreateInspectionLoopAsync(session, project.Id, tools, web ?? browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
                 prompt, new PassLimits(budget, slice), missing);
             logger.LogInformation(
-                "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s); tool calls: {Calls}",
-                pass, outcome.Failure ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, monitor.Summary());
+                "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s) charged, {Cached} more came from the cache, {Rounds} model call(s); tool calls: {Calls}",
+                pass, outcome.Failure ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, budget.Cached, budget.Calls, monitor.Summary());
             if (outcome.Failure is { } reason)
             {
                 failure ??= outcome.ModelCallFailed;

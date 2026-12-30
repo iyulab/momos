@@ -11,8 +11,13 @@ public sealed class TokenBudget
 {
     private static readonly AsyncLocal<TokenBudget?> Ambient = new();
 
+    /// <summary>How many tokens the server had kept count as one: a tenth is what hosted models commonly charge for them.</summary>
+    private const int CachedPerToken = 10;
+
     private readonly TokenBudget? _parent;
     private long _used;
+    private long _cached;
+    private int _calls;
 
     public TokenBudget(long limit, TokenBudget? parent = null)
     {
@@ -28,6 +33,12 @@ public sealed class TokenBudget
 
     public long Used => Interlocked.Read(ref _used);
 
+    /// <summary>Tokens of the input that the model's server had kept from the call before.</summary>
+    public long Cached => Interlocked.Read(ref _cached);
+
+    /// <summary>Model calls charged so far.</summary>
+    public int Calls => Volatile.Read(ref _calls);
+
     /// <summary>Tokens left before this budget or any ancestor is spent; never negative.</summary>
     public long Remaining => Math.Max(0, Math.Min(Limit - Used, _parent?.Remaining ?? long.MaxValue));
 
@@ -42,10 +53,17 @@ public sealed class TokenBudget
         return new Scope(previous);
     }
 
-    public void Charge(long tokens)
+    /// <summary>Charges one model call.</summary>
+    /// <param name="tokens">Everything that went in and came out.</param>
+    /// <param name="cached">What of it the server had kept from an earlier call. Every round of a conversation sends the whole of it
+    /// again, and what is kept costs the server next to nothing: counted in full, it ended inspections after a third of their time.</param>
+    public void Charge(long tokens, long cached = 0)
     {
-        Interlocked.Add(ref _used, tokens);
-        _parent?.Charge(tokens);
+        cached = Math.Clamp(cached, 0, tokens);
+        Interlocked.Add(ref _used, tokens - cached + (cached / CachedPerToken));
+        Interlocked.Add(ref _cached, cached);
+        Interlocked.Increment(ref _calls);
+        _parent?.Charge(tokens, cached);
     }
 
     private sealed class Scope(TokenBudget? previous) : IDisposable
