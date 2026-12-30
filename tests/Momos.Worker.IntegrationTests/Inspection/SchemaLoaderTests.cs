@@ -57,6 +57,8 @@ public sealed class SchemaLoaderTests : IAsyncLifetime
         var database = new AppDatabase(_sandbox, session,
             new PreparedDatabase("true", new NpgsqlConnectionStringBuilder(_server.GetConnectionString()) { Database = "it's new" }.ConnectionString, null), loaders);
         Assert.Equal(new Dictionary<string, long> { ["a_line"] = 0, ["b_order"] = 1 }, await database.RowsAsync(token));
+        Assert.Equal(["7"], await database.ReadAsync("Shop.B_Order", token));
+        Assert.Null(await database.ReadAsync("gone", token));
         Assert.Null((await database.KeepAsync(token)).Problem);
         await ShAsync(session, $"{loader} '{connection}' schema/tables");
         Assert.Equal(0, (await database.RowsAsync(token))!["b_order"]);

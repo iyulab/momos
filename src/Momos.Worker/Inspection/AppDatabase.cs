@@ -35,6 +35,21 @@ public sealed class AppDatabase(IExecutionRuntimeProvider runtime, ExecutionSess
         return null;
     }
 
+    /// <summary>The rows of the table that keeps <paramref name="record"/>, one line each; null when there is no such table or not all of it was read.</summary>
+    public async Task<IReadOnlyList<string>?> ReadAsync(string record, CancellationToken cancellationToken)
+    {
+        var name = record.Split('.')[^1].Trim();
+        if (await RowsAsync(cancellationToken) is not { } tables || tables.Keys.FirstOrDefault(t => t.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } table)
+        {
+            return null;
+        }
+
+        var quoted = _loader!.Contains("sqlserver", StringComparison.Ordinal) ? $"[{table}]" : $"\"{table}\"";
+        var answer = await runtime.ExecuteAsync(session, new ExecutionCommand("sh", ["-c", $"{SchemaLoader.QueryBeside(_loader)} \"$1\" \"$2\"", "sh", database.Connection, $"SELECT * FROM {quoted}"]), cancellationToken);
+        return answer is { Success: true, Output: { } rows } && !rows.Contains("... more rows", StringComparison.Ordinal)
+            ? rows.Split('\n', StringSplitOptions.RemoveEmptyEntries)[1..] : null;
+    }
+
     /// <summary>What a row of each of <paramref name="tables"/> cannot be stored without, and before it the rows that must be there first,
     /// in the order in which they go in; or why the database did not say.</summary>
     public async Task<string> NeedsAsync(IReadOnlyList<string> tables, CancellationToken cancellationToken)

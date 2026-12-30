@@ -156,8 +156,12 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
 /// <param name="twice">Whether the defect would be that a second one is stored.</param>
 /// <param name="record">What would be stored, as the code names it.</param>
+/// <param name="stands">The rows that keep such records, as they are now; null when they cannot be read or the application was started again since.</param>
+/// <param name="owner">What the project is to be, in its owner's words.</param>
+/// <param name="stood">The same before the tester began.</param>
 /// <param name="hasScreens">Whether the project's users enter things on screens, whose code the repository holds.</param>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null, bool hasScreens = false)
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null, bool hasScreens = false,
+    IReadOnlyList<string>? stood = null, Func<CancellationToken, Task<IReadOnlyList<string>?>>? stands = null, string? owner = null)
 {
     private const int MaxReadsInARow = 10;
     private const int MaxOwnWritesRefused = 2;
@@ -229,9 +233,13 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         var answer = await _reporting.ReportAsync(FindingCategory.OpenQuestion, description, steps, output, cancellationToken);
         return findings.Findings.Count > _before
             ? $"{answer} It stands as a question to the project's people, because no text of theirs is named yet that says this must not be. "
-                + $"If you know one, call CiteRule with it.{HeldBackOnScreen()}{await SaidAboutItAsync($"{description} {steps}", cancellationToken)}"
+                + $"If you know one, call CiteRule with it.{AllowedByOwner()}{HeldBackOnScreen()}{await SaidAboutItAsync($"{description} {steps}", cancellationToken)}"
             : answer;
     }
+
+    // That an order can skip steps was reported of a project whose owner says that its staff move between steps in any order.
+    private string AllowedByOwner() => string.IsNullOrWhiteSpace(owner) ? string.Empty
+        : $" Its owner says of the project: \"{owner}\" If that already allows what you saw, call WithdrawFinding.";
 
     // A sum below zero was reported as what users enter by mistake, after a test that called the server. The page takes none below 0.01.
     private string HeldBackOnScreen() => hasScreens && outputs.BrowserCalls == _browserCallsBefore
@@ -343,11 +351,36 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
                 + (twice ? ": both ids, which a GET of its list returns, or for two rows that look the same the words of one of them, with both rows in Output." : "."));
         }
 
+        if (await StoodBeforeAsync(storedRecords ?? [], cancellationToken) is { } before)
+        {
+            return _reporting.Refuse(before);
+        }
+
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))
             ? await AskAsync(description, steps, output!, cancellationToken)
             : _reporting.Refuse("what StoredBy names stands in none of your commands, and no page sent it. Copy it from the test you ran, or call browser_network_requests after the page stored it, before you leave the page, and copy the address."
                 + (outputs.SentTo is { Count: > 0 } sent ? $"\nThe pages sent: {string.Join(", ", sent.Take(10))}" : string.Empty));
     }
+
+    // Two rounds with the same number were reported that another tester had written into the database before this one began.
+    private async Task<string?> StoodBeforeAsync(string[] storedRecords, CancellationToken cancellationToken)
+    {
+        if (stood is null)
+        {
+            return null;
+        }
+
+        var ids = storedRecords.SelectMany(r => Id().Matches(r).Select(m => m.Value)).ToList();
+        var areOld = twice && ids.Count > 0 && ids.TrueForAll(id => stood.Any(row => row.Contains(id, StringComparison.OrdinalIgnoreCase)));
+        var isUnchanged = stands is not null && await stands(cancellationToken) is { } now && (twice ? now.Count <= stood.Count : now.Order().SequenceEqual(stood.Order()));
+        return areOld || isUnchanged
+            ? $"{(areOld ? "these records" : $"what {record} holds now")} stood there before you began: a tester before you wrote them into the database, which shows nothing about the project. "
+                + "Let the project store one now, by the request that its client sends, and name in StoredRecords the one that this adds."
+            : null;
+    }
+
+    [GeneratedRegex(@"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex Id();
 
     /// <summary>Holds a tester who keeps reading to the part that counts.</summary>
     public string? RefuseCommand(CommandKind kind, string line = "")

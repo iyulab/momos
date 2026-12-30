@@ -129,6 +129,9 @@ public sealed partial class AppTools(
     /// <summary>What the database asks of the records that the list names, with the command that writes them; null when it names none.</summary>
     public string? NeedsOfListed { get; private set; }
 
+    /// <summary>How often it was started, and its database made what every tester begins with.</summary>
+    public int Starts { get; private set; }
+
     /// <summary>Whether a tester is putting records into a database that is kept as it leaves it, and so writes no script.</summary>
     public bool FillsDatabase => _rowsBefore is not null;
 
@@ -623,6 +626,7 @@ public sealed partial class AppTools(
             watch.Restart();
         }
 
+        Starts++;
         await ShellAsync(Start, command, cancellationToken);
         string? page;
         string? problem = null;

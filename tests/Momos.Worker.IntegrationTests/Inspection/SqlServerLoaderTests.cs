@@ -74,6 +74,7 @@ public sealed class SqlServerLoaderTests : IAsyncLifetime
         // The command it names for writing rows is run as it stands there.
         await ShAsync(session, $"printf '%s' \"INSERT INTO [Order] (customer_id, code, state) VALUES (1, 'o-1', 'a'), (2, 'o-2', 'b')\" > records.sql; {needs.Split('\n')[^1]}");
         Assert.Equal(2, (await database.RowsAsync(token))!["Order"]);
+        Assert.Contains("o-2", (await database.ReadAsync("Order", token))![1]);
         await ShAsync(session, $"{SchemaLoader.QueryBeside(loader)} '{quoted}' 'DROP TABLE [Order]'");
 
         Assert.Null((await database.KeepAsync(token)).Problem);

@@ -905,6 +905,36 @@ public sealed class InspectorTests
         Assert.Equal(findings, record.Findings.Findings.Count);
     }
 
+    private const string First = "0b304893-7425-4464-8501-af179eb17955";
+    private const string Second = "03a76290-cd97-4d19-8c77-d92e0a70c902";
+
+    [Theory]
+    [InlineData(new[] { First }, new[] { First, Second }, true)]
+    [InlineData(new[] { First, Second }, new[] { First, Second }, false)] // Another tester wrote both.
+    [InlineData(new[] { First, Second }, new[] { First, Second, "another" }, false)] // This one stored something else.
+    [InlineData(new[] { "0", "1" }, new[] { "0", "1" }, false)]
+    [InlineData(new[] { First, Second }, null, false)] // Started again since; its ids still tell.
+    [InlineData(new[] { "0", "1" }, null, true)]
+    public async Task WhatStoodThereBefore_IsNotTheProjectsDoing(string[] stood, string[]? stands, bool isTaken)
+    {
+        var outputs = new RunOutputLedger(_runtime, new ExecutionSessionHandle("s"));
+        var tools = new CheckTools(new FindingSink(), outputs, stored: true, twice: true, record: "Proof", stood: stood,
+            stands: _ => Task.FromResult<IReadOnlyList<string>?>(stands), owner: "Staff take the steps in any order.");
+        outputs.AddCommand("sh", ["-c", "curl -X POST http://localhost/proofs"], $"{First} round 1\n{Second} round 1", null);
+
+        var answer = (await tools.All().Single(t => t.Name == "ReportFinding").InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
+        {
+            ["description"] = "Two proofs have the same round",
+            ["steps"] = "Send it twice",
+            ["output"] = $"{First} round 1\n{Second} round 1",
+            ["storedBy"] = "POST http://localhost/proofs",
+            ["storedRecords"] = new[] { First, Second },
+        }), TestContext.Current.CancellationToken))!.ToString()!;
+
+        Assert.Equal(isTaken, answer.Contains("Staff take the steps in any order.", StringComparison.Ordinal));
+        Assert.Equal(!isTaken, answer.Contains("before you began", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

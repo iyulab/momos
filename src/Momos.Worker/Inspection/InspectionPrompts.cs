@@ -167,9 +167,10 @@ public static class InspectionPrompts
 
     /// <summary>One task again: testers who found an application without products could enter no order, and tried nothing that needs one.</summary>
     /// <param name="stored">What will be tried about stored records, in one line each.</param>
-    /// <summary>What the testers will do, one line each: the areas they go through, and the records they try a second one of.</summary>
+    /// <remarks>"A second one of this record" was read as what to enter: the pairs then stood there from the start, written with SQL, and were
+    /// reported as what the application had stored.</remarks>
     public static IReadOnlyList<string> Tasks(IEnumerable<InspectionArea> areas, IEnumerable<string> stored) =>
-        [.. areas.Select(a => $"{a.Name}: {a.Files}"), .. stored.Select(r => $"a second one, or a wrong one, of this record: {r}")];
+        [.. areas.Select(a => $"{a.Name}: {a.Files}"), .. stored.Select(r => $"begins with one right record, and lets the application store another of its kind: {r}")];
 
     /// <param name="kept">Whether the database is kept as the pass leaves it, so that it writes no script.</param>
     /// <param name="needs">What the database asks of the records that the tasks name, when it could say.</param>
@@ -200,6 +201,8 @@ public static class InspectionPrompts
                     + "3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project\n"
                     + "   itself would write it.\n")
             .AppendLine("4. Where a line of the list is about a kind of record, put one of that very kind in, with everything it belongs to; one of each is enough.")
+            .AppendLine("   Never enter what a line says must not be stored, such as a second one that is the same in what the line names, or a wrong value: whether")
+            .AppendLine("   the application stores that is what the tester finds out, and one that you wrote there would be taken for its doing.")
             .AppendLine(kept
                 ? "5. What the database holds when you are done is what every tester gets: it is kept, so enter each record once and write no script for it.\n"
                     + "   RestartApp starts the application again with what you entered. End with FinishRecords."

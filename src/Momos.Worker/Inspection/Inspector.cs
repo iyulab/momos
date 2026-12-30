@@ -87,8 +87,8 @@ public sealed class Inspector(
 
         // Its screens can only be judged by using them, so the application is started here when nobody runs it elsewhere.
         await using var beside = browser is null && sandboxBrowser is not null && areas.Any(a => a.OnScreen) ? await sandboxBrowser.OpenAsync(session, cancellationToken) : null;
-        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time,
-            database is null ? null : new AppDatabase(runtime, session, database, loaders));
+        var appDatabase = beside is null || database is null ? null : new AppDatabase(runtime, session, database, loaders);
+        var app = beside is null ? null : new AppTools(runtime, session, beside, record.Outputs, record.ToolCalls, time, appDatabase);
         // Whoever has to start it again has to sign in again too, or it cannot be handed over.
         static bool InBrowser(string tool) => tool.StartsWith("browser_", StringComparison.Ordinal);
         if (app is not null)
@@ -182,9 +182,6 @@ public sealed class Inspector(
             .Select(s => app?.App is not null && !s.Stored && SourceExcerpts.IsScreen(s.Location) ? s with { OnScreen = true } : s).ToList();
         for (var i = 0; i < suspicions.Count; i++)
         {
-            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record,
-                hasScreens: hasSources && (browser is not null || app?.App is not null));
-            record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
             var left = Left();
@@ -204,6 +201,12 @@ public sealed class Inspector(
             // What must not be stored is tried where users enter it: testers without the screen spent all they had on finding
             // the address and the fields of the request that the page sends by itself.
             var (web, webText, webTools) = await ScreensAsync(suspicions[i].OnScreen || suspicions[i].Stored);
+
+            var (starts, stood) = (app?.Starts, web is not null && appDatabase is not null && suspicions[i] is { Stored: true, Record: { } kind } ? await appDatabase.ReadAsync(kind, cancellationToken) : null);
+            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record,
+                hasScreens: hasSources && (browser is not null || app?.App is not null), stood,
+                async token => app?.Starts == starts ? await appDatabase!.ReadAsync(suspicions[i].Record!, token) : null, $"{project.Purpose} {project.Vision}".Trim());
+            record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
 
             // Without a test to copy, the application that somebody already got to start and signed in to is the shortest way in.
             var instead = (web is null && database is { Test: null }) || suspicions[i].Stored ? app?.App : null;
