@@ -156,7 +156,8 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 /// <summary>How the pass that tries one suspicion ends it: a finding, or dropped with what was seen.</summary>
 /// <param name="twice">Whether the defect would be that a second one is stored.</param>
 /// <param name="record">What would be stored, as the code names it.</param>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null)
+/// <param name="hasScreens">Whether the project's users enter things on screens, whose code the repository holds.</param>
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null, bool hasScreens = false)
 {
     private const int MaxReadsInARow = 10;
     private const int MaxOwnWritesRefused = 2;
@@ -165,6 +166,7 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private readonly FindingReportingTools _reporting = new(findings, outputs);
     private readonly int _before = findings.Findings.Count;
     private readonly int _runsBefore = outputs.Runs;
+    private readonly int _browserCallsBefore = outputs.BrowserCalls;
     private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
     private bool _askedWhetherItWentThrough;
     private bool _pointedToTheExample;
@@ -205,6 +207,11 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
             "a page that contradicts another, or somebody who reaches what belongs to others.")] bool shouldBeRefused = false,
         CancellationToken cancellationToken = default)
     {
+        if (await InventedAsync($"{description} {steps}", cancellationToken) is { } invented)
+        {
+            return _reporting.Refuse(invented);
+        }
+
         // That goods left before they were paid for was reported as a defect. The business sends the invoice after them.
         if (shouldBeRefused)
         {
@@ -222,9 +229,33 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         var answer = await _reporting.ReportAsync(FindingCategory.OpenQuestion, description, steps, output, cancellationToken);
         return findings.Findings.Count > _before
             ? $"{answer} It stands as a question to the project's people, because no text of theirs is named yet that says this must not be. "
-                + $"If you know one, call CiteRule with it.{await SaidAboutItAsync($"{description} {steps}", cancellationToken)}"
+                + $"If you know one, call CiteRule with it.{HeldBackOnScreen()}{await SaidAboutItAsync($"{description} {steps}", cancellationToken)}"
             : answer;
     }
+
+    // A sum below zero was reported as what users enter by mistake, after a test that called the server. The page takes none below 0.01.
+    private string HeldBackOnScreen() => hasScreens && outputs.BrowserCalls == _browserCallsBefore
+        ? " You showed this without the project's screens. Look up in the code of the screen where users enter it whether that holds it back. "
+            + "If it does, no user gets there: call WithdrawFinding and name that check, unless something else than that screen sends it too."
+        : string.Empty;
+
+    /// <summary>Why a report cannot stand that names an index or a constraint of which neither the repository nor any output tells; null when it names none.</summary>
+    /// <remarks>"The schema has the unique index UX_..." stood in a finding as its reason, and there was no such index.</remarks>
+    private async Task<string?> InventedAsync(string report, CancellationToken cancellationToken)
+    {
+        foreach (var name in ConstraintName().Matches(report).Select(m => m.Value).Distinct(StringComparer.Ordinal))
+        {
+            if (sources is not null && !outputs.Returned(name) && !await sources.NamesAsync(name, cancellationToken))
+            {
+                return $"neither the repository nor any output of yours names {name}. Say only what you have seen: look up what the schema really holds the record to, and report again without what is not there.";
+            }
+        }
+
+        return null;
+    }
+
+    [GeneratedRegex(@"\b(?:UX|UQ|UK|IX|IDX|FK|PK|CK|AK)_\w+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ConstraintName();
 
     [Description("Name the text in the repository that says that what you reported must not be. The finding then counts as a defect; without it, it is a question to the project's people.")]
     public async Task<string> CiteRule(
@@ -297,6 +328,11 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         {
             return _reporting.Refuse("that your test could write it into the database shows only that no constraint is there. Let the project store it: send the request that its client sends, or call the "
                 + "function that handles it, twice if it is about a second one, and quote what is stored then. If no way into the project stores it, call DropSuspicion.");
+        }
+
+        if (await InventedAsync($"{description} {steps}", cancellationToken) is { } invented)
+        {
+            return _reporting.Refuse(invented);
         }
 
         // A list of the table's indexes was quoted for "two can be stored", with a request as StoredBy that stored one.

@@ -48,6 +48,10 @@ public sealed partial class SourceExcerpts(IExecutionRuntimeProvider runtime, Ex
         && await ContentAsync("git", ["show", $"HEAD:{Relative(file)}"], cancellationToken) is { } content
         && Spaces().Replace(content, " ").Contains(sought, StringComparison.Ordinal);
 
+    /// <summary>Whether <paramref name="name"/> stands as a word anywhere in the checked-out commit.</summary>
+    public async Task<bool> NamesAsync(string name, CancellationToken cancellationToken) =>
+        await ContentAsync("git", ["grep", "-l", "-i", "-I", "-w", "-F", "-e", name, "HEAD", "--"], cancellationToken) is { } found && !string.IsNullOrWhiteSpace(found);
+
     /// <summary>A file as it is in the sandbox now — one a tester wrote; null when there is none.</summary>
     public async Task<string?> ReadWrittenAsync(string file, CancellationToken cancellationToken, int maxChars = MaxChars) =>
         await ContentAsync("cat", ["--", Relative(file)], cancellationToken) is { } content ? Cap(content, maxChars) : null;

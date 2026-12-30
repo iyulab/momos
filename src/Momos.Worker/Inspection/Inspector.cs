@@ -172,7 +172,8 @@ public sealed class Inspector(
             .Select(s => app?.App is not null && !s.Stored && SourceExcerpts.IsScreen(s.Location) ? s with { OnScreen = true } : s).ToList();
         for (var i = 0; i < suspicions.Count; i++)
         {
-            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record);
+            var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record,
+                hasScreens: hasSources && (browser is not null || app?.App is not null));
             record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;

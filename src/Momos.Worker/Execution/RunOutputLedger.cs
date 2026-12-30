@@ -33,6 +33,9 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     /// <summary>Calls so far that may have run the project: commands other than reading, writing files and building, and browser calls.</summary>
     public int Runs { get; private set; }
 
+    /// <summary>Calls of the browser so far.</summary>
+    public int BrowserCalls { get; private set; }
+
     /// <summary>How many outputs there are, to look later at only those that came after.</summary>
     public int Count => _entries.Count;
 
@@ -85,6 +88,7 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
         }
 
         Runs++;
+        BrowserCalls++;
         ReadsInARow = 0;
         _entries.Add(new Entry(Clip($"{tool} {summary}".TrimEnd()), Normalize(Keep(output)), IsCommand: false, OnlyReads: false, IsScript: script is not null));
     }

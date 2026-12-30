@@ -871,6 +871,42 @@ public sealed class InspectorTests
         Assert.Equal(category, Assert.Single(record.Findings.Findings).Category);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task AFindingThatNamesAnIndex_StandsOnlyIfThereIsOne(bool exists, int findings)
+    {
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => exists && c.Name == "git" && c.Args.Contains("UX_Order_Number")
+            ? new ExecutionCommandResult(true, "HEAD:db/Order.sql", null, 0)
+            : respond(c);
+
+        var record = await InspectAsync(null, Pass(Area("a")), Pass(Suspect("s")), Pass(Try(), Report(description: "The index UX_Order_Number is violated")));
+
+        Assert.Equal(findings, record.Findings.Findings.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatWasShownWithoutTheScreens_IsLookedUpThere(bool hasScreens)
+    {
+        var (sources, outputs) = (new SourceExcerpts(_runtime, new ExecutionSessionHandle("s")), new RunOutputLedger(_runtime, new ExecutionSessionHandle("s")));
+        var tools = new CheckTools(new FindingSink(), outputs, sources, hasScreens: hasScreens);
+        outputs.AddCommand("dotnet", ["test"], "Expected: 400\nActual: 200", null);
+
+        var answer = await tools.All().Single(t => t.Name == "ReportFinding").InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
+        {
+            ["category"] = "FunctionalDefect",
+            ["description"] = "A sum below zero is taken",
+            ["steps"] = "Send one",
+            ["output"] = "Expected: 400\nActual: 200",
+            ["shouldBeRefused"] = true,
+        }), TestContext.Current.CancellationToken);
+
+        Assert.Equal(hasScreens, answer!.ToString()!.Contains("without the project's screens", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task PartOfTheAreas_IsKeptForTheScreens()
     {
