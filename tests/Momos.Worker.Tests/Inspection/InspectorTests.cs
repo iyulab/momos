@@ -780,6 +780,7 @@ public sealed class InspectorTests
         Assert.Contains($"runs at {FakeApp.Address}", Prompt(check));
         Assert.Contains("Sign in as admin.", Prompt(check));
         Assert.Contains(check.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
+        Assert.Contains("Started with: npm run dev", Prompt(check));
         Assert.False(app.IsUp);
     }
 

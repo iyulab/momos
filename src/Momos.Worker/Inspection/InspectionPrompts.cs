@@ -250,8 +250,10 @@ public static class InspectionPrompts
         browser_navigate opens a page, browser_snapshot reads it, browser_resize sets the size of the window, browser_evaluate measures
         what is on it, and browser_console_messages and browser_network_requests tell what went on behind it. {InSandbox} What the tools
         return is evidence for a finding just as command output is: quote it, with the steps that led there. What the application prints
-        goes to /tmp/momos-app.log. In a shell command, put an address that contains $ in single quotes. If it stops answering, call RestartApp. From the tester who set it up:
+        goes to /tmp/momos-app.log. It was started with the command below, and it is all that runs: if the repository holds other applications,
+        their screens are not in this one, and that they are missing here is no defect. In a shell command, put an address that contains $ in single quotes. If it stops answering, call RestartApp. From the tester who set it up:
         <data>
+        Started with: {app.Command}
         {app.Notes}{(app.Records is null ? string.Empty : $"\n\nRecords put into it at every start: {app.Records.Notes}")}{(notPutIn is null ? string.Empty : $"\n\nThis time not all of them went in, so look at what is there first: {notPutIn}")}
         </data>
         """;
