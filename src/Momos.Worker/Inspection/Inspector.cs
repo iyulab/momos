@@ -135,7 +135,7 @@ public sealed class Inspector(
             var forRecords = await app.ForRecordsAsync(tasks, cancellationToken);
             // Twice what the others get: it ran out of time with half of its tokens left and the first orders not in yet,
             // and of the checks after it most could not be run for want of them.
-            await RunAsync("records", [.. forRecords, .. startService], InspectionPrompts.Records(project, tasks, Setup(), empty, app.FillsDatabase),
+            await RunAsync("records", [.. forRecords, .. startService], InspectionPrompts.Records(project, tasks, Setup(), empty, app.FillsDatabase, app.NeedsOfListed),
                 o.MaxRecordsTokens, app.FillsDatabase ? InspectionPrompts.KeptRecordsWrapUp : InspectionPrompts.RecordsWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 3, missing: app.OwedRecords, web: beside!.Tools, neededToFinish: InBrowser);
             record.RefuseCommand = null;
             await app.KeepRecordsAsync(cancellationToken);

@@ -8,6 +8,8 @@ public sealed class AppToolsTests
 {
     private const string Run = "npm run dev & dotnet run";
 
+    private static readonly ProjectInfo Project = new(Guid.NewGuid(), "acme", "https://example.invalid/acme.git", null, "Take orders.", "Reliable.", "The shop.");
+
     private readonly FakeApp _app = new();
     private readonly ToolCallTraceSink _trace = new();
     private RunOutputLedger _outputs = null!;
@@ -274,6 +276,25 @@ public sealed class AppToolsTests
         Assert.StartsWith("Rejected", await tools.WhatRecordsNeed([" "], Token), StringComparison.Ordinal);
         Assert.StartsWith("needs of Order, Log\n", await tools.WhatRecordsNeed([" Order", "Log"], Token), StringComparison.Ordinal);
         Assert.Contains(_trace.Calls, c => c is { Tool: "WhatRecordsNeed", Summary: "Order, Log" });
+    }
+
+    [Fact]
+    public async Task WhatTheRecordsOfTheListNeed_IsAskedBeforehand()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+
+        await tools.ForRecordsAsync(["the calendar", "a second one of this record: Order: nothing enforces it"], Token);
+
+        Assert.StartsWith("needs of Order\n", tools.NeedsOfListed, StringComparison.Ordinal);
+        var prompt = InspectionPrompts.Records(Project, ["the calendar"], null, tools.App!, tools.FillsDatabase, tools.NeedsOfListed);
+        Assert.Contains("needs of Order", prompt);
+        Assert.DoesNotContain("Send the application's own requests", prompt);
+
+        await tools.ForRecordsAsync(["the calendar"], Token);
+        Assert.Null(tools.NeedsOfListed);
+        Assert.Contains("Send the application's own requests", InspectionPrompts.Records(Project, ["the calendar"], null, tools.App!, tools.FillsDatabase, tools.NeedsOfListed));
     }
 
     [Fact]

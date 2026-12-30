@@ -54,6 +54,8 @@ public sealed partial class AppTools(
     // count of reads in a row anew, and a whole pass went into reading: two million tokens, and not one record.
     private const int MaxReadsWithoutRecords = 20;
     private const int ReadsForATry = 4;
+    private const int MaxTablesListed = 10;
+    private const int MaxNeedsListed = 16_000;
 
     // Also inside of web components, whose fields a plain query does not find.
     private const string AsksForPassword =
@@ -115,6 +117,9 @@ public sealed partial class AppTools(
         : FillsDatabase ? $"{InspectionPrompts.KeptRecordsWrapUp}\n{Lines(Enumerable.Range(1, _listed.Count))}\nYou have run {outputs.Runs} command(s) so far.{(_answer is null ? "" : $" The last answer was:\n{Clip(_answer)}")}"
         : HandOver.Owed($"{InspectionPrompts.RecordsWrapUp}\n{Lines(Enumerable.Range(1, _listed.Count))}", outputs, _answer);
 
+    /// <summary>What the database asks of the records that the list names, with the command that writes them; null when it names none.</summary>
+    public string? NeedsOfListed { get; private set; }
+
     /// <summary>Whether a tester is putting records into a database that is kept as it leaves it, and so writes no script.</summary>
     public bool FillsDatabase => _rowsBefore is not null;
 
@@ -124,7 +129,31 @@ public sealed partial class AppTools(
         _listed = listed;
         _rowsBefore = database is null ? null : await database.RowsAsync(cancellationToken);
         (_readsLeft, _tablesFilled, _runsWhenRefused) = (MaxReadsWithoutRecords, 0, null);
+        NeedsOfListed = await NeedsOfListedAsync(cancellationToken);
         return FillsDatabase ? [AIFunctionFactory.Create(WhatRecordsNeed), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)] : [AIFunctionFactory.Create(RecordRecords), AIFunctionFactory.Create(FinishRecords), AIFunctionFactory.Create(RestartApp)];
+    }
+
+    // Left to ask for it, one never did: it guessed the fields of requests instead, sixty of them, until its two million tokens were gone,
+    // and the record that the first suspicion was about was not there. The lines name their records first and best at the end.
+    private async Task<string?> NeedsOfListedAsync(CancellationToken cancellationToken)
+    {
+        if (_rowsBefore is null)
+        {
+            return null;
+        }
+
+        var words = _listed.Reverse().SelectMany(l => Words().Matches(l).Select(m => m.Value)).ToHashSet(StringComparer.Ordinal);
+        for (var tables = _rowsBefore.Keys.Select(BareName).Where(words.Contains).Distinct(StringComparer.Ordinal).Take(MaxTablesListed).ToList();
+            tables.Count > 0; tables = tables[..(tables.Count / 2)])
+        {
+            if (await database!.NeedsAsync(tables, cancellationToken) is { Length: <= MaxNeedsListed } needs)
+            {
+                _tablesAsked.UnionWith(tables);
+                return needs;
+            }
+        }
+
+        return null;
     }
 
     public IReadOnlyList<AIFunction> ForSetup() => [AIFunctionFactory.Create(StartApp), AIFunctionFactory.Create(RecordApp), AIFunctionFactory.Create(GiveUpApp)];
@@ -469,6 +498,9 @@ public sealed partial class AppTools(
         string.Join('\n', which.Where(n => n <= _listed.Count).Select(n => $"{n}. {_listed[n - 1]}"));
 
     private static bool IsNone(string entry) => entry.StartsWith("none", StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"\w+", RegexOptions.CultureInvariant)]
+    private static partial Regex Words();
 
     // An id, a number or a code: a word with a digit in it.
     [GeneratedRegex(@"[\w-]*\d[\w-]*", RegexOptions.CultureInvariant)]

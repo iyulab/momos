@@ -172,13 +172,18 @@ public static class InspectionPrompts
         [.. areas.Select(a => $"{a.Name}: {a.Files}"), .. stored.Select(r => $"a second one, or a wrong one, of this record: {r}")];
 
     /// <param name="kept">Whether the database is kept as the pass leaves it, so that it writes no script.</param>
-    public static string Records(ProjectInfo project, IReadOnlyList<string> tasks, SandboxSetup? setup, RunningApp app, bool kept = false)
+    /// <param name="needs">What the database asks of the records that the tasks name, when it could say.</param>
+    public static string Records(ProjectInfo project, IReadOnlyList<string> tasks, SandboxSetup? setup, RunningApp app, bool kept = false, string? needs = null)
     {
         var text = new StringBuilder()
             .AppendLine("Put records into this project's application, so that the testers after you can begin where their task begins. That is your only task:")
             .AppendLine("do not look for defects.")
             .AppendLine()
-            .AppendLine(kept
+            .AppendLine(needs is not null
+                ? "1. What the database asks of the records on the list, and of those that must exist before them, is below, in the order they go in. Put them in\n"
+                    + "   now, in that order, with the command that stands at its end, several rows in one go. Do not read the schema for it; look up only which\n"
+                    + "   values the project gives a field, such as a status. WhatRecordsNeed tells the same of other tables."
+                : kept
                 ? "1. For everything on the list below, name the records that have to exist before a user can take its first step, and call WhatRecordsNeed\n"
                     + "   with their tables. It tells you the order they go in and the fields each must have: do not read the schema for that. Look only up\n"
                     + "   which values the project gives a field, such as a status, and put the first record in before you look up the next. If somebody\n"
@@ -186,10 +191,14 @@ public static class InspectionPrompts
                 : "1. For everything on the list below, find what has to exist before a user can take its first step. Follow that back through what each\n"
                     + "   record belongs to, down to those that need nothing before them, and begin there. If somebody outside opens a page by a link, go on\n"
                     + "   until that link exists and opens.")
-            .AppendLine("2. Send the application's own requests in that order from the page, with browser_evaluate and fetch, and look at the answer of each before")
-            .AppendLine("   the next. Which request a page sends you see by entering one on it and calling browser_network_requests.")
-            .AppendLine("3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project")
-            .AppendLine("   itself would write it.")
+            .Append(needs is not null
+                ? "2. Write every field as the project itself would write it. Send a request of the application, from the page with browser_evaluate and fetch,\n"
+                    + "   only for what must come from it, such as a link that somebody outside opens: go on until that link exists and opens.\n"
+                    + "3. When they are in, open the screens of the list and see that the records show there. What does not, correct.\n"
+                : "2. Send the application's own requests in that order from the page, with browser_evaluate and fetch, and look at the answer of each before\n"
+                    + "   the next. Which request a page sends you see by entering one on it and calling browser_network_requests.\n"
+                    + "3. What no request creates, or what is still refused after three tries, write into the database with a command, every field as the project\n"
+                    + "   itself would write it.\n")
             .AppendLine("4. Where a line of the list is about a kind of record, put one of that very kind in, with everything it belongs to; one of each is enough.")
             .AppendLine(kept
                 ? "5. What the database holds when you are done is what every tester gets: it is kept, so enter each record once and write no script for it.\n"
@@ -206,6 +215,11 @@ public static class InspectionPrompts
         }
 
         text.AppendLine("</data>");
+        if (needs is not null)
+        {
+            text.AppendLine().AppendLine("What the database asks of them:").AppendLine("<data>").AppendLine(needs).AppendLine("</data>");
+        }
+
         AppendSetup(text, setup);
         AppendProject(text, project, focus: null, Running(app));
         return text.ToString();
