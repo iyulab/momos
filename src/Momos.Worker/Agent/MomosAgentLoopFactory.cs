@@ -85,7 +85,7 @@ public sealed class MomosAgentLoopFactory(
                 new KnowledgeQueryTools(hostApiClient, projectId, record.ToolCalls, loggerFactory.CreateLogger<KnowledgeQueryTools>()).QueryProjectKnowledge),
         };
         tools.AddRange(passTools);
-        tools.AddRange(browserTools.Select(t => new TracedBrowserTool(t, record.ToolCalls, record.Outputs)));
+        tools.AddRange(browserTools.Select(t => new TracedBrowserTool(t, record.ToolCalls, record.Outputs, browserTools.FirstOrDefault(e => e.Name == "browser_evaluate"))));
         return await BuildLoopAsync(new AgentLoopFactoryOptions { SystemPrompt = systemPrompt }, monitor.Watch(tools), context, cancellationToken, record.ToolCalls);
     }
 

@@ -93,6 +93,34 @@ public sealed class PlaywrightWebRuntimeProviderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WhatAPageShowsForAMomentOnly_IsToldToWhoLooksAfterwards_Once()
+    {
+        const string message = "() => { const host = document.body.appendChild(document.createElement('div')); const root = host.attachShadow({ mode: 'open' });"
+            + " const show = (to, text) => { const p = document.createElement('p'); p.textContent = text; to.append(p); setTimeout(() => p.remove(), text === 'Mail sent' ? 100 : 700); };"
+            + " show(document.body, 'Order saved'); show(root, 'Mail sent'); show(document.body, 'Password'); return 'clicked'; }";
+        var ledger = new RunOutputLedger(new LocalProcessExecutionRuntimeProvider(), new ExecutionSessionHandle("s"));
+        await using var session = await Provider(new WebTarget { Origin = "http://orders" }).OpenAsync("http://orders/", CancellationToken.None);
+        Assert.NotNull(session);
+        await CallAsync(session, "browser_navigate", new() { ["url"] = "http://orders/" });
+        await CallAsync(session, "browser_evaluate", new() { ["function"] = message });
+        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        var look = new TracedBrowserTool(session.Tools.Single(t => t.Name == "browser_snapshot"), new ToolCallTraceSink(), ledger, session.Tools.Single(t => t.Name == "browser_evaluate"));
+
+        var first = $"{await look.InvokeAsync([], TestContext.Current.CancellationToken)}";
+        var second = $"{await look.InvokeAsync([], TestContext.Current.CancellationToken)}";
+
+        Assert.StartsWith("The page showed this and took it away again", first, StringComparison.Ordinal);
+        Assert.Contains("\"Order saved\" (for 0.7 s)", first);
+        Assert.Contains("\"Mail sent\"", first);
+        Assert.Contains("only if the user needed it to stay", first);
+        // It is on the page still.
+        Assert.DoesNotContain("\"Password\" (for", first);
+        Assert.Contains("Sign in", second);
+        Assert.DoesNotContain("took it away again", second);
+        Assert.NotNull((await ledger.FindAsync("\"Order saved\"", TestContext.Current.CancellationToken)).Found);
+    }
+
+    [Fact]
     public async Task ACallThatNeverComesBack_IsGivenUp_AndTheNextOneIsAnswered()
     {
         var provider = new PlaywrightWebRuntimeProvider(Options.Create(new WebRuntimeOptions

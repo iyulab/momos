@@ -16,6 +16,11 @@ public sealed class PlaywrightWebRuntimeProvider(
 {
     internal const string ContainerPrefix = "momos-web-";
     private const string SecretsVariable = "MOMOS_WEB_SECRETS";
+
+    // The image's own command. A shell stands before it, which writes the files that the server reads.
+    private const string Server = "node /app/cli.js --headless --browser chromium --no-sandbox";
+    private const string ScriptFile = "/tmp/shown-and-gone.js";
+    private const string WriteScript = $"printf %s \"$1\" > {ScriptFile}; shift; ";
     private const string LocalMachine = "host.docker.internal";
 
     // Pulling the image the first time is the slow case.
@@ -101,7 +106,8 @@ public sealed class PlaywrightWebRuntimeProvider(
     internal static IReadOnlyList<string> BesideArguments(WebRuntimeOptions settings, string container, string name) =>
     [
         "run", "--interactive", "--rm", "--name", name, "--memory", "2g", "--security-opt", "no-new-privileges", "--network", $"container:{container}",
-        settings.Image, "--isolated", "--image-responses", "omit", "--codegen", "none", "--allowed-origins",
+        "--entrypoint", "sh", settings.Image, "-c", $"{WriteScript}exec {Server} \"$@\"", "sh", ShownAndGone.Script,
+        "--init-script", ScriptFile, "--isolated", "--image-responses", "omit", "--codegen", "none", "--allowed-origins",
         // The pattern for any port leaves out the one an address does not write.
         "http://localhost;http://localhost:*;http://127.0.0.1;http://127.0.0.1:*",
     ];
@@ -124,16 +130,12 @@ public sealed class PlaywrightWebRuntimeProvider(
         // own, so nothing is left on the Worker's disk, and their values are in no argument list.
         if (target.Secrets.Count > 0)
         {
-            arguments.AddRange(["--env", SecretsVariable, "--entrypoint", "sh"]);
+            arguments.AddRange(["--env", SecretsVariable]);
         }
 
-        arguments.Add(settings.Image);
-        if (target.Secrets.Count > 0)
-        {
-            arguments.AddRange(["-c",
-                $"umask 077; printf %s \"${SecretsVariable}\" > /tmp/secrets; unset {SecretsVariable}; exec node /app/cli.js --headless --browser chromium --no-sandbox --secrets /tmp/secrets \"$@\"",
-                "sh"]);
-        }
+        var secrets = target.Secrets.Count == 0 ? string.Empty : $"umask 077; printf %s \"${SecretsVariable}\" > /tmp/secrets; unset {SecretsVariable}; ";
+        arguments.AddRange(["--entrypoint", "sh", settings.Image, "-c",
+            $"{WriteScript}{secrets}exec {Server} {(target.Secrets.Count == 0 ? string.Empty : "--secrets /tmp/secrets ")}\"$@\"", "sh", ShownAndGone.Script, "--init-script", ScriptFile]);
 
         var origins = target.AlsoAllowed.Prepend(target.Origin).Select(o => WebRuntimeOptions.OriginOf(new Uri(o))).Distinct();
         arguments.AddRange(["--isolated", "--image-responses", "omit", "--codegen", "none", "--allowed-origins", string.Join(';', origins)]);
