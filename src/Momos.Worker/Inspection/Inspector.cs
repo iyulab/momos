@@ -63,6 +63,7 @@ public sealed class Inspector(
 
         // On its own, not as part of the survey: a survey with this among its tasks left it for last and gave it up.
         PreparedDatabase? database = null;
+        DatabaseTools? databaseTools = null;
         string? withoutDatabase = null;
         IReadOnlyList<string> loaders = [];
         if (services is not null)
@@ -74,19 +75,10 @@ public sealed class Inspector(
                 o.MaxDatabaseTokens, InspectionPrompts.DatabaseWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
                 missing: tools.OwedDatabase);
             await tools.TakeWhatAppliedAsync(cancellationToken);
-            database = tools.Prepared;
-            if (database is not null)
-            {
-                await RunAsync("database test", tools.ForTest(), InspectionPrompts.DatabaseTest(project, Setup()),
-                    o.MaxDatabaseTestTokens, InspectionPrompts.DatabaseTestWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
-                    missing: tools.OwedTest);
-            }
-
             record.RefuseCommand = null;
-            database = tools.HandedOver();
+            databaseTools = tools;
+            database = tools.Prepared;
             withoutDatabase = tools.LeftWithoutDatabase;
-            logger.LogInformation(
-                "Database for the testers: {Database}, test {Test}; {Reason}", database is null ? "none" : "ready", database?.Test?.Path ?? "none", tools.Without ?? "not given up");
         }
 
         IReadOnlyList<InspectionArea> areas = survey.Areas.Count > 0
@@ -107,6 +99,24 @@ public sealed class Inspector(
             record.RefuseCommand = null;
             await app.EndAsync(cancellationToken);
             logger.LogInformation("Application for the testers: {Address}; {Reason}", app.App?.Address ?? "none", app.Without ?? "not given up");
+        }
+
+        // Only for want of the application: testers send their requests to that one just as well, and this took five to eleven
+        // minutes of runs that ended with ten suspicions not tried.
+        if (databaseTools is not null && database is not null && app?.App is null)
+        {
+            record.RefuseCommand = (kind, line, _) => new(databaseTools.RefuseCommand(kind, line));
+            await RunAsync("database test", databaseTools.ForTest(), InspectionPrompts.DatabaseTest(project, Setup()),
+                o.MaxDatabaseTestTokens, InspectionPrompts.DatabaseTestWrapUp, readsBeforeNudge: int.MaxValue, slice: Left() / 6,
+                missing: databaseTools.OwedTest);
+            record.RefuseCommand = null;
+            database = databaseTools.HandedOver();
+        }
+
+        if (databaseTools is not null)
+        {
+            logger.LogInformation(
+                "Database for the testers: {Database}, test {Test}; {Reason}", database is null ? "none" : "ready", database?.Test?.Path ?? "none", databaseTools.Without ?? "not given up");
         }
 
         // The passes that only write down get half of the time that is left; trying what they found gets the other half.

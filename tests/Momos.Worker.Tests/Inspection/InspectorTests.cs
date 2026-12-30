@@ -84,14 +84,14 @@ public sealed class InspectorTests
     /// <summary>The pass that sets up the project's database, which there is when there are services.</summary>
     private FakeChatClient _database = Pass(Call("GiveUpDatabase", new() { ["reason"] = "It keeps no data." }));
 
-    /// <summary>The pass that writes a test for it, which there is once it was set up.</summary>
+    /// <summary>The pass that writes a test for it, which there is once it was set up and no application runs.</summary>
     private FakeChatClient? _databaseTest;
 
     private async Task<InspectionRecord> InspectAsync(InspectionOptions? options, params FakeChatClient[] passes)
     {
         if (_project.RepositoryUrl is not null)
         {
-            FakeChatClient?[] setup = [passes[0], _services is null ? null : _database, _services is null ? null : _databaseTest, _application, _storedData, _records];
+            FakeChatClient?[] setup = [passes[0], _services is null ? null : _database, _application, _services is null ? null : _databaseTest, _storedData, _records];
             passes = [.. setup.OfType<FakeChatClient>(), .. passes[1..]];
         }
 
@@ -742,7 +742,27 @@ public sealed class InspectorTests
     }
 
     [Fact]
-    public async Task WithoutATestToCopy_TheRunningApplicationIsTheWayIn()
+    public async Task WithoutTheApplication_ATestIsWrittenForTheDatabase()
+    {
+        _services = new Database();
+        var app = HasScreens();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => app.Respond(c) ?? (c.Name == "sh" ? new ExecutionCommandResult(true, "stored 1", null, 1) : respond(c));
+        _database = Pass(
+            Call("StartService", new() { ["service"] = "postgres" }),
+            Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }));
+        _application = Pass(Call("GiveUpApp", new() { ["reason"] = "It needs a licence." }));
+        _databaseTest = Pass(Call("GiveUpDatabase", new() { ["reason"] = "Only the first user is missing." }));
+        var check = Pass(Try(), Drop());
+
+        await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(Suspect("empty order")), Pass(), check);
+
+        Assert.Contains("dotnet run --project /tmp/reset", Prompt(_databaseTest));
+        Assert.Contains("Only the first user is missing.", Prompt(check));
+    }
+
+    [Fact]
+    public async Task WithTheApplicationRunning_ItIsTheWayIn_AndNoTestIsWrittenForTheDatabase()
     {
         _services = new Database();
         var app = HasScreens();
@@ -751,7 +771,6 @@ public sealed class InspectorTests
         _database = Pass(
             Call("StartService", new() { ["service"] = "postgres" }),
             Call("RecordDatabase", new() { ["resetCommand"] = "dotnet run --project /tmp/reset", ["connection"] = "Host=postgres;Database=shop" }));
-        _databaseTest = Pass(Call("GiveUpDatabase", new() { ["reason"] = "Nobody can sign in." }));
         _application = Application();
         _records = PutRecords();
         var check = Pass(Call("RestartApp", []), Try(), Drop());
