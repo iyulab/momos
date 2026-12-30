@@ -14,6 +14,12 @@ internal sealed class FakeApp
     /// <summary>Whether the command brings it up.</summary>
     public bool Starts { get; set; } = true;
 
+    /// <summary>Whether the command goes on although nothing opens.</summary>
+    public bool Hangs { get; set; }
+
+    /// <summary>What it has printed and worked so far.</summary>
+    public Func<string> Activity { get; set; } = () => "120\n4000";
+
     /// <summary>Whether something of it goes on when its process group is ended.</summary>
     public bool Detaches { get; set; }
 
@@ -118,7 +124,11 @@ internal sealed class FakeApp
         }
         else if (script.StartsWith("[ ! -e", StringComparison.Ordinal))
         {
-            return new ExecutionCommandResult(IsUp, null, null, 1);
+            return new ExecutionCommandResult(IsUp || Hangs, null, null, 1);
+        }
+        else if (script.StartsWith("wc", StringComparison.Ordinal))
+        {
+            return new ExecutionCommandResult(true, Activity(), null, 1);
         }
         else if (script.StartsWith("tail", StringComparison.Ordinal))
         {

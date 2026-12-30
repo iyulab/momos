@@ -16,13 +16,43 @@ public sealed class AppToolsTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private async Task<AppTools> ToolsAsync(params string[]? loaders)
+    private Task<AppTools> ToolsAsync(params string[]? loaders) => ToolsAsync(TimeSpan.FromMinutes(1), loaders);
+
+    private async Task<AppTools> ToolsAsync(TimeSpan maxIdle, string[]? loaders)
     {
         var session = new ExecutionSessionHandle("s");
         var runtime = new FakeExecutionRuntimeProvider { Respond = c => _app.Respond(c) ?? new(false, null, "exit code 1", 1) };
         _outputs = new RunOutputLedger(runtime, session);
         return new AppTools(runtime, session, (await _app.Browser().OpenAsync(session, Token))!, _outputs, _trace, TimeProvider.System,
-            loaders is null ? null : new AppDatabase(runtime, session, new PreparedDatabase(FakeApp.Reset, "Database=shop", null), loaders));
+            loaders is null ? null : new AppDatabase(runtime, session, new PreparedDatabase(FakeApp.Reset, "Database=shop", null), loaders))
+        { MaxIdle = maxIdle };
+    }
+
+    [Fact]
+    public async Task AnApplicationThatDoesNothingMore_IsNotWaitedFor()
+    {
+        (_app.Starts, _app.Hangs) = (false, true);
+        var tools = await ToolsAsync(TimeSpan.FromSeconds(1), null);
+
+        var answer = await tools.StartApp(Run, FakeApp.Address, Token);
+
+        Assert.Contains("printed nothing and done nothing for 1 seconds. Nothing listens on any port. It printed:\nport 5432 refused", answer);
+        Assert.Contains("did not open", Assert.Single(tools.Refusals));
+    }
+
+    [Fact]
+    public async Task AnApplicationThatStillWorks_IsWaitedFor()
+    {
+        (_app.Starts, _app.Hangs) = (false, true);
+        var asked = 0;
+        _app.Activity = () =>
+        {
+            _app.IsUp = ++asked == 3;
+            return $"120\n{asked * 1000}";
+        };
+        var tools = await ToolsAsync(TimeSpan.FromSeconds(1), null);
+
+        Assert.Contains("Orders of today", await tools.StartApp(Run, FakeApp.Address, Token));
     }
 
     [Fact]

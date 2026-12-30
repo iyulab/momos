@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
@@ -46,6 +47,10 @@ public sealed partial class AppTools(
         done | sort -u | cut -c 1-200
         """;
     private const string Alive = "[ ! -e /tmp/momos-app.ended ]";
+
+    // How much it has printed, and the time that all processes of the sandbox have worked, in hundredths of a second.
+    private const string Activity = "wc -c < /tmp/momos-app.log; cat /proc/[0-9]*/stat 2>/dev/null | sed 's/.*) //' | awk '{ t += $12 + $13 } END { print t }'";
+    private const long IdleWork = 100;
     private const string Said = "tail -c 3000 /tmp/momos-app.log";
     private const int MaxPrinted = 3_000;
     private const int MaxReadsInARow = 12;
@@ -77,6 +82,10 @@ public sealed partial class AppTools(
     /// <summary>How long it may take until its page opens.</summary>
     private static readonly TimeSpan MaxStart = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long it may print nothing and do nothing before its page is no longer waited for. A server that ended next to
+    /// one that stayed up was waited for to the end three times, nine of the twelve minutes that the pass had.</summary>
+    internal TimeSpan MaxIdle { get; init; } = TimeSpan.FromSeconds(45);
 
     private (string Command, Uri Address)? _started;
     private string? _answer;
@@ -181,7 +190,7 @@ public sealed partial class AppTools(
         var (page, problem) = await StartAsync(nameof(StartApp), command.Trim(), url, cancellationToken);
         if (page is null)
         {
-            return _answer = problem!;
+            return Refuse(problem!);
         }
 
         _started = (command.Trim(), url);
@@ -617,12 +626,24 @@ public sealed partial class AppTools(
         await ShellAsync(Start, command, cancellationToken);
         string? page;
         string? problem = null;
+        (long Printed, long Worked)? last = null;
+        var active = began;
         while ((page = await PageAsync(address, cancellationToken)) is null)
         {
             var over = time.GetElapsedTime(began) >= MaxStart;
-            if (over || !(await ShellAsync(Alive, null, cancellationToken)).Success)
+            var ended = !over && !(await ShellAsync(Alive, null, cancellationToken)).Success;
+            var now = over || ended ? null : await ActivityAsync(cancellationToken);
+            if (now is null || last is null || now.Value.Printed != last.Value.Printed || Math.Abs(now.Value.Worked - last.Value.Worked) > IdleWork)
             {
-                problem = $"{(over ? $"{address} did not open within {MaxStart.TotalMinutes:0} minutes" : "The command ended")}. It printed:\n{(await ShellAsync(Said, null, cancellationToken)).Output}";
+                (last, active) = (now, time.GetTimestamp());
+            }
+
+            if (over || ended || time.GetElapsedTime(active) >= MaxIdle)
+            {
+                var why = over ? $"{address} did not open within {MaxStart.TotalMinutes:0} minutes" : ended ? "The command ended"
+                    : $"{address} did not open, and what was started has printed nothing and done nothing for {MaxIdle.TotalSeconds:0} seconds";
+                var listening = ended ? null : (await ShellAsync(Listeners, null, cancellationToken)).Output?.Trim();
+                problem = $"{why}.{(ended ? "" : string.IsNullOrEmpty(listening) ? " Nothing listens on any port." : $" Only this listens, on whatever port:\n{listening}\n")} It printed:\n{(await ShellAsync(Said, null, cancellationToken)).Output}";
                 await EndAsync(cancellationToken);
                 break;
             }
@@ -634,6 +655,11 @@ public sealed partial class AppTools(
         trace.Add(new ToolCallEntry(tool, address.GetLeftPart(UriPartial.Path), page is not null, (int)watch.ElapsedMilliseconds));
         return (page, problem);
     }
+
+    private async Task<(long Printed, long Worked)?> ActivityAsync(CancellationToken cancellationToken) =>
+        (await ShellAsync(Activity, null, cancellationToken)).Output?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is [var printed, var worked]
+            && long.TryParse(printed, CultureInfo.InvariantCulture, out var p) && long.TryParse(worked, CultureInfo.InvariantCulture, out var w)
+            ? (p, w) : null;
 
     /// <summary>What the browser shows at <paramref name="address"/>; null when nothing answers there.</summary>
     private async Task<string?> PageAsync(Uri address, CancellationToken cancellationToken)

@@ -40,11 +40,16 @@ public sealed class SandboxBrowserTests : IAsyncLifetime
         var outputs = new RunOutputLedger(runtime, session);
         var provider = new PlaywrightWebRuntimeProvider(Options.Create(new WebRuntimeOptions()), NullLoggerFactory.Instance);
         await using var browser = await provider.OpenBesideAsync(_sandbox.Id, token);
-        var app = new AppTools(runtime, session, browser, outputs, new ToolCallTraceSink(), TimeProvider.System);
+        var app = new AppTools(runtime, session, browser, outputs, new ToolCallTraceSink(), TimeProvider.System) { MaxIdle = TimeSpan.FromSeconds(6) };
         const string address = "http://localhost:80/";
 
         Assert.Contains("The command ended", await app.StartApp("echo no such thing; exit 3", address, token));
         Assert.Contains("no such thing", app.Owed());
+
+        // Up, but on another port than the one it was asked for.
+        var elsewhere = await app.StartApp("nc -lk -p 5232 & sleep 600", address, token);
+        Assert.Contains("has printed nothing and done nothing", elsewhere);
+        Assert.Contains("nc -lk -p 5232", elsewhere);
 
         // One that a tester started by hand and forgot holds the port.
         await _sandbox.ExecAsync(["sh", "-c", "setsid nginx"], token);
