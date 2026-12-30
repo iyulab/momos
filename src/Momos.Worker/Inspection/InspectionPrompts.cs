@@ -62,6 +62,16 @@ public static class InspectionPrompts
 
     public const string AreaWrapUp = "Stop reading. Call ProposeSuspicion for what you have now, then finish.";
 
+    /// <summary>Asked once of a tester who only read the code of the screens and looked at them. It is told so at the start as well, and passed over it.</summary>
+    public const string AreaNothingEntered =
+        "You have entered nothing on these screens yet. Take one thing that its users do there from its first field to its end, as they do: fill it in, send it, and stay on what comes next. " +
+        "Does the page say what happened, and is what you entered to be seen there, also after a reload? Call ProposeSuspicion for what is wrong or missing, then finish. If nothing can be entered there, use its buttons and menus instead.";
+
+    /// <summary>Asked once of a tester who used the screens in a wide window only.</summary>
+    public const string AreaNotNarrow =
+        "You have not used these screens in a window as narrow as a phone yet. Call browser_resize with width 390 and height 844, open them again, and use each menu, dialog, tab and button there: click it, then look " +
+        "at what the page shows. Call ProposeSuspicion for what does not work or cannot be reached or read, then finish.";
+
     public const string CheckWrapUp =
         "Stop running things. If an output you already have shows the defect, call ReportFinding and quote it; otherwise call DropSuspicion and say what you saw.";
 
@@ -507,11 +517,9 @@ public static class InspectionPrompts
         {
             if (prepared.Test is null && app is not null)
             {
-                text.AppendLine("No test starts the project here yet, but the application itself starts. Call RestartApp: it resets the database, starts everything")
-                    .AppendLine(CultureInfo.InvariantCulture, $"and then answers at {app.Address}. Let your script send it the requests that its client sends, instead of starting the project in a test of")
-                    .AppendLine("your own. From the tester who set it up:")
-                    .AppendLine("<data>").AppendLine(app.Notes).AppendLine(app.Records?.Notes ?? string.Empty).AppendLine("</data>")
-                    .AppendLine("The project's real database is ready, with its schema. How to connect and create");
+                text.AppendLine("No test starts the project here yet, but the application itself runs, with the project's real database behind it. What a user enters on")
+                    .AppendLine("a screen, enter there, in the browser. For the rest let your script send it the requests that its client sends, instead of starting the")
+                    .AppendLine("project in a test of your own. RestartApp resets the database. How to connect and create");
             }
             else if (prepared.Test is null)
             {
@@ -523,7 +531,8 @@ public static class InspectionPrompts
                     .AppendLine("it and use what it defines to start the project and sign in, by name: do not write that out again. How to connect, sign in and create");
             }
 
-            text.AppendLine("the schema is settled: do not look for it again. Other testers used the database before you, so run the reset command first.")
+            text.AppendLine("the schema is settled: do not look for it again."
+                    + (app is null ? " Other testers used the database before you, so run the reset command first." : string.Empty))
                 .AppendLine();
         }
         else if (services.Count > 0)

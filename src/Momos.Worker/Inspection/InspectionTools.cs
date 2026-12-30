@@ -105,11 +105,45 @@ public sealed class SurveyTools(int maxAreas, SourceExcerpts sources, int onScre
 
 /// <summary>What the pass over one area writes down.</summary>
 /// <param name="sources">Where the cited code is read from; null when the project has no repository.</param>
-public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, SourceExcerpts? sources, bool onScreen = false)
+/// <param name="onScreen">Whether the area is about screens that are open in a browser.</param>
+/// <param name="outputs">Tells what was done in that browser; null when there is none.</param>
+public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, SourceExcerpts? sources, bool onScreen = false, RunOutputLedger? outputs = null)
 {
+    /// <summary>Of an area's suspicions, how many wait until the screens were used in a narrow window. What the code suggests took all of them.</summary>
+    private const int KeptForNarrow = 2;
+
+    private readonly (int Entered, int Narrow) _before = (outputs?.Entered ?? 0, outputs?.ActedNarrow ?? 0);
+    private bool _askedToEnter;
+    private bool _askedForNarrow;
+
     private readonly List<Suspicion> _suspicions = [];
 
     public IReadOnlyList<Suspicion> Suspicions => _suspicions;
+
+    /// <summary>What a tester of screens still owes, each asked once; null when nothing.</summary>
+    public string? Owed()
+    {
+        if (!onScreen || outputs is null)
+        {
+            return null;
+        }
+
+        if (!_askedToEnter && outputs.Entered == _before.Entered)
+        {
+            _askedToEnter = true;
+            return InspectionPrompts.AreaNothingEntered;
+        }
+
+        if (!_askedForNarrow && !WasNarrow)
+        {
+            _askedForNarrow = true;
+            return InspectionPrompts.AreaNotNarrow;
+        }
+
+        return null;
+    }
+
+    private bool WasNarrow => outputs is null || outputs.ActedNarrow > _before.Narrow;
 
     public IReadOnlyList<AIFunction> All() => [AIFunctionFactory.Create(ProposeSuspicion)];
 
@@ -131,6 +165,12 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
         if (_suspicions.Count >= max)
         {
             return $"Rejected: all {max} suspicions of this area are written down. Finish now.";
+        }
+
+        if (onScreen && !WasNarrow && _suspicions.Count >= max - KeptForNarrow)
+        {
+            return $"Rejected: the last {KeptForNarrow} are kept until you used these screens in a window as narrow as a phone. Call browser_resize with width 390 and height 844, "
+                + "and click through their menus, dialogs and buttons there. Then write down what is worse for the user, this or what you found there.";
         }
 
         if (earlier.Concat(_suspicions).Any(s => ModelIds.NormalizeTopic(s.Title) == ModelIds.NormalizeTopic(title)))
@@ -159,8 +199,9 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
 /// <param name="stands">The rows that keep such records, as they are now; null when they cannot be read or the application was started again since.</param>
 /// <param name="owner">What the project is to be, in its owner's words.</param>
 /// <param name="stood">The same before the tester began.</param>
+/// <param name="inBrowser">Whether this tester has the running application in a browser.</param>
 /// <param name="hasScreens">Whether the project's users enter things on screens, whose code the repository holds.</param>
-public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null, bool hasScreens = false,
+public sealed partial class CheckTools(FindingSink findings, RunOutputLedger outputs, SourceExcerpts? sources = null, bool stored = false, DatabaseTest? example = null, bool twice = false, string? record = null, bool hasScreens = false, bool inBrowser = false,
     IReadOnlyList<string>? stood = null, Func<CancellationToken, Task<IReadOnlyList<string>?>>? stands = null, string? owner = null)
 {
     private const int MaxReadsInARow = 10;
@@ -170,7 +211,11 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
     private readonly FindingReportingTools _reporting = new(findings, outputs);
     private readonly int _before = findings.Findings.Count;
     private readonly int _runsBefore = outputs.Runs;
+    private const int MaxSentToTheScreen = 2;
+
     private readonly int _browserCallsBefore = outputs.BrowserCalls;
+    private readonly (int Entered, int Acted) _doneBefore = (outputs.Entered, outputs.Acted);
+    private int _sentToTheScreen;
     private SuspicionOutcome _ended = SuspicionOutcome.Unsettled;
     private bool _askedWhetherItWentThrough;
     private bool _pointedToTheExample;
@@ -219,6 +264,11 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         // That goods left before they were paid for was reported as a defect. The business sends the invoice after them.
         if (shouldBeRefused)
         {
+            if (NotOnScreen(outputs.Acted == _doneBefore.Acted) is { } unseen)
+            {
+                return _reporting.Refuse(unseen);
+            }
+
             return await AskAsync(description, steps, output, cancellationToken);
         }
 
@@ -242,10 +292,25 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         : $" Its owner says of the project: \"{owner}\" If that already allows what you saw, call WithdrawFinding.";
 
     // A sum below zero was reported as what users enter by mistake, after a test that called the server. The page takes none below 0.01.
-    private string HeldBackOnScreen() => hasScreens && outputs.BrowserCalls == _browserCallsBefore
+    private string HeldBackOnScreen() => hasScreens && (inBrowser ? outputs.Acted == _doneBefore.Acted : outputs.BrowserCalls == _browserCallsBefore)
         ? " You showed this without the project's screens. Look up in the code of the screen where users enter it whether that holds it back. "
             + "If it does, no user gets there: call WithdrawFinding and name that check, unless something else than that screen sends it too."
         : string.Empty;
+
+    // Asked afterwards to look the screen up in the code, testers left it at the request they had sent themselves. Who has the screen in front
+    // of them tries it there first. Not for ever: some of what the project takes is entered on no screen.
+    private string? NotOnScreen(bool nothingDone)
+    {
+        if (!inBrowser || !nothingDone || _sentToTheScreen >= MaxSentToTheScreen)
+        {
+            return null;
+        }
+
+        _sentToTheScreen++;
+        return "you sent this yourself and did nothing on the application's screens, so nobody knows whether a user gets there. Open the screen where users do this, enter it there with browser_type or "
+            + "browser_fill_form, and send it. If the screen takes it, report that with what it showed. If the screen holds it back and nothing else sends it, call DropSuspicion with that check as Answer. "
+            + "If it holds it back and something else sends it too, or if there is no such screen, report again and say so in Description.";
+    }
 
     /// <summary>Why a report cannot stand that names an index or a constraint of which neither the repository nor any output tells; null when it names none.</summary>
     /// <remarks>"The schema has the unique index UX_..." stood in a finding as its reason, and there was no such index.</remarks>
@@ -354,6 +419,11 @@ public sealed partial class CheckTools(FindingSink findings, RunOutputLedger out
         if (await StoodBeforeAsync(storedRecords ?? [], cancellationToken) is { } before)
         {
             return _reporting.Refuse(before);
+        }
+
+        if (NotOnScreen(outputs.Entered == _doneBefore.Entered) is { } unseen)
+        {
+            return _reporting.Refuse(unseen);
         }
 
         return StoringCall.InTest(storedBy) is var call && (outputs.Typed(call) || outputs.Sent(call))

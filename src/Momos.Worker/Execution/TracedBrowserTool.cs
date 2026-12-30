@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 
 namespace Momos.Worker.Execution;
@@ -10,12 +11,12 @@ namespace Momos.Worker.Execution;
 /// run's <see cref="RunOutputLedger"/>, where a finding that quotes it is checked.
 /// </summary>
 /// <param name="evaluate">Runs a script in the page, to ask it what it showed for a moment; null to leave that out.</param>
-internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace, RunOutputLedger outputs, AIFunction? evaluate = null) : DelegatingAIFunction(tool)
+internal sealed partial class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace, RunOutputLedger outputs, AIFunction? evaluate = null) : DelegatingAIFunction(tool)
 {
     private const int MaxSummary = 200;
 
     // What a call was aimed at. The text of browser_type and browser_fill_form is left out.
-    private static readonly string[] Shown = ["url", "element", "key", "action", "filter"];
+    private static readonly string[] Shown = ["url", "element", "key", "action", "filter", "width"];
 
     // The calls that look at the page. Asking takes half a second, so not after every one.
     private static readonly HashSet<string> Looks = ["browser_snapshot", "browser_find", "browser_evaluate", "browser_wait_for"];
@@ -29,6 +30,8 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
         {
             var result = await base.InvokeCoreAsync(arguments, cancellationToken);
             trace.Add(new ToolCallEntry(Name, summary, !IsError(result), (int)stopwatch.ElapsedMilliseconds));
+            outputs.AddAction(Name, Name == "browser_resize" && arguments.TryGetValue("width", out var width) && int.TryParse(width?.ToString(), out var pixels) ? pixels : null,
+                PasswordField().IsMatch(JsonSerializer.Serialize(arguments.Where(a => a.Key is "element" or "fields"), AIJsonUtilities.DefaultOptions)));
             var text = Text(result);
             if (evaluate is not null && Looks.Contains(Name) && !IsError(result) && await ShownAndGone.SinceLastLookAsync(evaluate, cancellationToken) is { } gone)
             {
@@ -54,6 +57,9 @@ internal sealed class TracedBrowserTool(AIFunction tool, ToolCallTraceSink trace
             string.Join('\n', content.EnumerateArray().Select(c => c.TryGetProperty("text", out var text) ? text.GetString() : null)),
         _ => result?.ToString() ?? string.Empty,
     };
+
+    [GeneratedRegex("password|passwd|비밀번호|암호", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PasswordField();
 
     private static bool IsError(object? result) =>
         result is JsonElement { ValueKind: JsonValueKind.Object } json

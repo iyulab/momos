@@ -58,6 +58,9 @@ internal sealed class FakeApp
         AIFunctionFactory.Create((string url) => IsUp ? "### Page" : "### Error\nERR_CONNECTION_REFUSED", "browser_navigate"),
         AIFunctionFactory.Create(() => IsUp ? "- heading \"Orders of today\"" : "", "browser_snapshot"),
         AIFunctionFactory.Create(Evaluate, "browser_evaluate"),
+        AIFunctionFactory.Create((int width, int height) => $"### Page {width} x {height}", "browser_resize"),
+        AIFunctionFactory.Create((string element, string? text = null) => "### Page", "browser_type"),
+        AIFunctionFactory.Create((string element) => "### Page", "browser_click"),
         AIFunctionFactory.Create(() => "4. [GET] http://localhost:5173/$data/Customers => [200] OK\n5. [POST] http://localhost:5173/$data/Orders => [201] Created", "browser_network_requests"),
     ]);
 

@@ -777,9 +777,9 @@ public sealed class InspectorTests
 
         await InspectAsync(null, Pass(Area("ordering"), Screen("order list")), Pass(Suspect("empty order")), Pass(), check);
 
-        Assert.Contains($"answers at {FakeApp.Address}", Prompt(check));
+        Assert.Contains($"runs at {FakeApp.Address}", Prompt(check));
         Assert.Contains("Sign in as admin.", Prompt(check));
-        Assert.DoesNotContain(check.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
+        Assert.Contains(check.LastOptions!.Tools!, t => t.Name == "browser_snapshot");
         Assert.False(app.IsUp);
     }
 
@@ -793,7 +793,7 @@ public sealed class InspectorTests
         _application = Application();
         _records = PutRecords();
         _storedData = Pass(Records("Order"), Rule("a number exists once", ordinary: true));
-        var check = Pass(Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
+        var check = Pass(Enter("Number"), Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
         {
             ["category"] = FindingCategory.FunctionalDefect,
             ["description"] = "The order is stored twice",
@@ -822,7 +822,7 @@ public sealed class InspectorTests
         _application = Application();
         _records = PutRecords();
         _storedData = Pass(Records("Order"), Rule("a number exists once", ordinary: true));
-        var check = Pass([Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
+        var check = Pass([Enter("Number"), Look(), Call("browser_network_requests", []), Call("ReportFinding", new()
         {
             ["category"] = FindingCategory.FunctionalDefect,
             ["description"] = "The order is stored twice",
@@ -954,6 +954,83 @@ public sealed class InspectorTests
         }), TestContext.Current.CancellationToken);
 
         Assert.Equal(hasScreens, answer!.ToString()!.Contains("without the project's screens", StringComparison.Ordinal));
+    }
+
+    private static ChatResponse Enter(string field) => Call("browser_type", new() { ["element"] = field, ["text"] = "7" });
+
+    private static ChatResponse Click(string what) => Call("browser_click", new() { ["element"] = what });
+
+    private static ChatResponse Narrow() => Call("browser_resize", new() { ["width"] = 390, ["height"] = 844 });
+
+    [Fact]
+    public async Task WhoGoesThroughScreens_IsAskedToEnterSomething_AndToUseANarrowWindow_OnceEach()
+    {
+        HasScreens();
+        _application = Application();
+        _records = PutRecords();
+        var idle = Pass(Look(), Enter("Name"), Enter("Password"), Click("Sign in"));
+        var thorough = Pass(Enter("Amount"), Click("Save"), Narrow(), Click("Menu"));
+
+        await InspectAsync(null, Pass(Screen("order list"), Screen("payments")), idle, thorough);
+
+        Assert.Contains(InspectionPrompts.AreaNothingEntered, Prompt(idle));
+        Assert.Contains(InspectionPrompts.AreaNotNarrow, Prompt(idle));
+        Assert.DoesNotContain(InspectionPrompts.AreaNothingEntered, Prompt(thorough));
+        Assert.DoesNotContain(InspectionPrompts.AreaNotNarrow, Prompt(thorough));
+    }
+
+    [Fact]
+    public async Task TheLastSuspicionsOfAScreen_WaitForTheNarrowWindow()
+    {
+        var outputs = new RunOutputLedger(_runtime, new ExecutionSessionHandle("s"));
+        var tools = new SuspicionTools(3, [], null, onScreen: true, outputs);
+
+        Assert.Equal("Recorded.", await SuspectAsync("a"));
+        Assert.Contains("as narrow as a phone", await SuspectAsync("b"));
+        outputs.AddAction("browser_resize", width: 390);
+        Assert.Contains("as narrow as a phone", await SuspectAsync("b"));
+        outputs.AddAction("browser_click");
+        Assert.Equal("Recorded.", await SuspectAsync("b"));
+        Assert.Contains("the last one", await SuspectAsync("c"));
+
+        Task<string> SuspectAsync(string title) => tools.ProposeSuspicion(title, "/orders", "", "click", "it opens", TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task WhoHasTheScreens_TriesThereFirst_WhatShouldBeRefused_ButNotForEver()
+    {
+        var (sources, outputs) = (new SourceExcerpts(_runtime, new ExecutionSessionHandle("s")), new RunOutputLedger(_runtime, new ExecutionSessionHandle("s")));
+        outputs.AddCommand("dotnet", ["test"], "Expected: 400\nActual: 200", null);
+
+        var findings = new FindingSink();
+        var stubborn = new CheckTools(findings, outputs, sources, hasScreens: true, inBrowser: true);
+        Assert.Contains("did nothing on the application's screens", await ReportAsync(stubborn));
+        SignIn();
+        Assert.Contains("did nothing on the application's screens", await ReportAsync(stubborn));
+        Assert.Contains("without the project's screens", await ReportAsync(stubborn));
+        Assert.Single(findings.Findings);
+
+        var willing = new CheckTools(new FindingSink(), outputs, sources, hasScreens: true, inBrowser: true);
+        SignIn();
+        outputs.AddAction("browser_type");
+        Assert.DoesNotContain("screens", await ReportAsync(willing));
+
+        void SignIn()
+        {
+            outputs.AddAction("browser_navigate");
+            outputs.AddAction("browser_type");
+            outputs.AddAction("browser_type", password: true);
+            outputs.AddAction("browser_click");
+        }
+
+        async Task<string> ReportAsync(CheckTools tools) => $"{await tools.All().Single(t => t.Name == "ReportFinding").InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
+        {
+            ["category"] = "FunctionalDefect",
+            ["description"] = "A sum below zero is taken",
+            ["steps"] = "Send one",
+            ["output"] = "Expected: 400\nActual: 200",
+            ["shouldBeRefused"] = true,
+        }), TestContext.Current.CancellationToken)}";
     }
 
     [Fact]

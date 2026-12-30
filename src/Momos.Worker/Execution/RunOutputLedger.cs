@@ -36,6 +36,65 @@ public sealed partial class RunOutputLedger(IExecutionRuntimeProvider runtime, E
     /// <summary>Calls of the browser so far.</summary>
     public int BrowserCalls { get; private set; }
 
+    /// <summary>Fields filled in on a page so far, those of a sign-in left out.</summary>
+    public int Entered { get; private set; }
+
+    /// <summary>The same, and what was clicked.</summary>
+    public int Acted { get; private set; }
+
+    /// <summary>Of <see cref="Acted"/>, in a window as narrow as a phone.</summary>
+    public int ActedNarrow { get; private set; }
+
+    private const int Phone = 480;
+    private bool _isNarrow;
+    private bool _isSigningIn;
+    private (int Entered, int Acted, int Narrow) _beforePage;
+
+    /// <summary>Begins to count for the next tester, in a wide window again: its sign-in must not take back what the one before entered.</summary>
+    public void BeginTester()
+    {
+        _isNarrow = false;
+        BeginPage();
+    }
+
+    private void BeginPage()
+    {
+        _isSigningIn = false;
+        _beforePage = (Entered, Acted, ActedNarrow);
+    }
+
+    /// <summary>Counts what a browser call did as a user.</summary>
+    /// <param name="width">The window's new width, when the call set one.</param>
+    /// <param name="password">Whether it filled in a password: then what was entered on that page so far was a sign-in.</param>
+    public void AddAction(string tool, int? width = null, bool password = false)
+    {
+        _isNarrow = width is { } pixels ? pixels <= Phone : _isNarrow;
+        if (tool == "browser_navigate")
+        {
+            BeginPage();
+            return;
+        }
+
+        var enters = tool is "browser_type" or "browser_fill_form" or "browser_select_option";
+        if (password && enters)
+        {
+            _isSigningIn = true;
+            (Entered, Acted, ActedNarrow) = _beforePage;
+        }
+        else if (enters || tool is "browser_click" or "browser_press_key" or "browser_drag")
+        {
+            if (_isSigningIn && !enters)
+            {
+                BeginPage();
+                return;
+            }
+
+            Entered += enters ? 1 : 0;
+            Acted++;
+            ActedNarrow += _isNarrow ? 1 : 0;
+        }
+    }
+
     /// <summary>How many outputs there are, to look later at only those that came after.</summary>
     public int Count => _entries.Count;
 

@@ -34,6 +34,8 @@ public sealed class Inspector(
     ISandboxBrowser? sandboxBrowser = null) : IInspector
 {
     private const int MaxTitle = 200;
+    private const int WindowWidth = 1280;
+    private const int WindowHeight = 720;
 
     public async Task InspectAsync(
         ExecutionSessionHandle session, ProjectInfo project, string? focus, IWebRuntimeSession? browser, InspectionRecord record, CancellationToken cancellationToken)
@@ -167,10 +169,10 @@ public sealed class Inspector(
         {
             var earlier = found.ConvertAll(f => f.Suspicion);
             var (web, webText, webTools) = await ScreensAsync(areas[i].OnScreen);
-            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null, areas[i].OnScreen && web is not null);
+            var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null, areas[i].OnScreen && web is not null, record.Outputs);
             await RunAsync($"area: {areas[i].Name}", [.. tools.All(), .. webTools],
                 InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, webText),
-                web is null ? o.MaxAreaTokens : o.MaxScreenAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)), web: web);
+                web is null ? o.MaxAreaTokens : o.MaxScreenAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)), missing: tools.Owed, web: web);
             await EndScreensAsync();
             found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
         }
@@ -200,17 +202,18 @@ public sealed class Inspector(
 
             // What must not be stored is tried where users enter it: testers without the screen spent all they had on finding
             // the address and the fields of the request that the page sends by itself.
-            var (web, webText, webTools) = await ScreensAsync(suspicions[i].OnScreen || suspicions[i].Stored);
+            // Without a test to copy, the application that somebody already got to start and signed in to is the shortest way in for the rest as well.
+            var throughApp = suspicions[i].OnScreen || suspicions[i].Stored || database is { Test: null };
+            var (web, webText, webTools) = await ScreensAsync(throughApp);
 
             var (starts, stood) = (app?.Starts, web is not null && appDatabase is not null && suspicions[i] is { Stored: true, Record: { } kind } ? await appDatabase.ReadAsync(kind, cancellationToken) : null);
             var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record,
-                hasScreens: hasSources && (browser is not null || app?.App is not null), stood,
+                hasScreens: hasSources && (browser is not null || app?.App is not null), inBrowser: hasSources && web is not null, stood,
                 async token => app?.Starts == starts ? await appDatabase!.ReadAsync(suspicions[i].Record!, token) : null, $"{project.Purpose} {project.Vision}".Trim());
             record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
 
-            // Without a test to copy, the application that somebody already got to start and signed in to is the shortest way in.
-            var instead = (web is null && database is { Test: null }) || suspicions[i].Stored ? app?.App : null;
-            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools, .. instead is null || web is not null ? [] : app!.ForUse()],
+            var instead = throughApp && (suspicions[i].Stored || !suspicions[i].OnScreen) ? app?.App : null;
+            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools],
                 InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText, instead),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
                 missing: () => tools is { Outcome: SuspicionOutcome.Unsettled, Reason: null } ? InspectionPrompts.CheckUnsettled : null, web: web);
@@ -268,7 +271,14 @@ public sealed class Inspector(
                 logger.LogWarning("The records did not go in for the next tester: {Why}", why);
             }
 
-            return (beside!.Tools, InspectionPrompts.Running(running, app.NotPutIn), app.ForUse());
+            // One tester before may have left the window as narrow as a phone.
+            if (beside!.Tools.FirstOrDefault(t => t.Name == "browser_resize") is { } resize)
+            {
+                await resize.InvokeAsync(new AIFunctionArguments { ["width"] = WindowWidth, ["height"] = WindowHeight }, cancellationToken);
+            }
+
+            record.Outputs.BeginTester();
+            return (beside.Tools, InspectionPrompts.Running(running, app.NotPutIn), app.ForUse());
         }
 
         async Task EndScreensAsync()
