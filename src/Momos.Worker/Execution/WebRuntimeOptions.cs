@@ -25,8 +25,12 @@ public sealed partial class WebRuntimeOptions
     /// sandbox's localhost only, so it needs no list; it takes up to 2 GB of memory next to the sandbox.</summary>
     public bool Sandbox { get; set; } = true;
 
-    /// <summary>How long one call of the browser may take. Opening a page alone may take it a minute.</summary>
-    public TimeSpan CallTimeout { get; set; } = TimeSpan.FromMinutes(2);
+    /// <summary>How long one call of the browser may take. Of thousands that came back none took longer than the fifteen seconds it was
+    /// told to wait, and those that did not come back took inspections up to fourteen minutes at two minutes each.</summary>
+    public TimeSpan CallTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>The same for opening a page, which alone may take it a minute.</summary>
+    public TimeSpan OpenTimeout { get; set; } = TimeSpan.FromMinutes(2);
 
     /// <summary>The configured target whose origin <paramref name="deploymentUrl"/> has, if any.</summary>
     internal WebTarget? Find(string deploymentUrl) =>
@@ -35,7 +39,7 @@ public sealed partial class WebRuntimeOptions
             : null;
 
     internal static bool IsValid(WebRuntimeOptions options) =>
-        options.Image.Length > 0 && options.CallTimeout > TimeSpan.Zero
+        options.Image.Length > 0 && options.CallTimeout > TimeSpan.Zero && options.OpenTimeout > TimeSpan.Zero
         && options.Targets.All(t =>
             IsOrigin(t.Origin) && t.AlsoAllowed.All(IsOrigin)
             && t.Secrets.All(s => SecretName().IsMatch(s.Key) && SecretValue().IsMatch(s.Value)));
