@@ -981,6 +981,21 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task WhatStandsAroundEveryScreen_BelongsToTheFirstAreaOfScreens_AndToNoOther()
+    {
+        HasScreens();
+        _application = Application();
+        _records = PutRecords();
+        var first = Pass(Enter("Amount"), Narrow(), Click("Menu"));
+        var second = Pass(Enter("Amount"), Narrow(), Click("Menu"));
+
+        await InspectAsync(null, Pass(Screen("order list"), Screen("payments")), first, second);
+
+        Assert.Contains("stands around all screens", Prompt(first));
+        Assert.DoesNotContain("stands around all screens", Prompt(second));
+    }
+
+    [Fact]
     public async Task TheLastSuspicionsOfAScreen_WaitForTheNarrowWindow()
     {
         var outputs = new RunOutputLedger(_runtime, new ExecutionSessionHandle("s"));

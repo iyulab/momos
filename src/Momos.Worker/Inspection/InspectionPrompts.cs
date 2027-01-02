@@ -350,7 +350,7 @@ public static class InspectionPrompts
         return text.ToString();
     }
 
-    public static string Area(ProjectInfo project, string? focus, InspectionArea area, SandboxSetup? setup, IReadOnlyList<Suspicion> earlier, int max, string? browser)
+    public static string Area(ProjectInfo project, string? focus, InspectionArea area, SandboxSetup? setup, IReadOnlyList<Suspicion> earlier, int max, string? browser, bool withFrame = false)
     {
         var text = HasCode(project) && area.OnScreen && browser is not null ? new StringBuilder()
             .AppendLine("Go through some screens of the application and write down what may be wrong with them for the people who use them. Another")
@@ -397,6 +397,15 @@ public static class InspectionPrompts
             .AppendLine("- For each link and button, whether it leads somewhere; for each failure, what the user gets to see.")
             .AppendLine("Put first what a single user runs into during ordinary work. Write a suspicion down as soon as you have its steps, then go")
             .AppendLine("on. Do not change anything yet: that is the next tester's part. For file give the address of the page, and leave lines empty.");
+        if (withFrame)
+        {
+            // A survey names what users do, and nobody's work is a menu: round after round no area had what stands around every screen.
+            text.AppendLine()
+                .AppendLine("Before the area itself, and for no more than a few minutes: what stands around all screens of this application — its menu, its")
+                .AppendLine("header, the account and the settings, signing out — belongs to no area, so it is yours. Use each of them once in a wide window")
+                .AppendLine("and once in one 390 wide, and look at the page after each click: a suspicion about them counts like one about the area.");
+        }
+
         text.AppendLine()
             .AppendLine("The area:")
             .AppendLine("<data>")

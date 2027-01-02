@@ -171,7 +171,8 @@ public sealed class Inspector(
             var (web, webText, webTools) = await ScreensAsync(areas[i].OnScreen);
             var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null, areas[i].OnScreen && web is not null, record.Outputs);
             await RunAsync($"area: {areas[i].Name}", [.. tools.All(), .. webTools],
-                InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, webText),
+                InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, webText,
+                    withFrame: web is not null && areas[i].OnScreen && !areas.Take(i).Any(a => a.OnScreen)),
                 web is null ? o.MaxAreaTokens : o.MaxScreenAreaTokens, InspectionPrompts.AreaWrapUp, o.ReadsBeforeNudge, slice: Left() / (2 * (areas.Count - i)), missing: tools.Owed, web: web);
             await EndScreensAsync();
             found.AddRange(tools.Suspicions.Select((s, rank) => (rank, s)));
