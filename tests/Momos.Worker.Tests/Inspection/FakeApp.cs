@@ -47,6 +47,9 @@ internal sealed class FakeApp
     /// <summary>What that program says the tables hold.</summary>
     public string Rows { get; set; } = "Order\t0\nLog\t0";
 
+    /// <summary>What they hold after the next start, when that changes them.</summary>
+    public string? RowsAfterStart { get; set; }
+
     public const string PutRecords = "async () => putRecords()";
 
     /// <summary>One that returns something and stored nothing.</summary>
@@ -111,6 +114,7 @@ internal sealed class FakeApp
             Log.Add($"start {command.Args[^1]}");
             IsUp = Starts;
             Records = "[]";
+            Rows = RowsAfterStart ?? Rows;
         }
         else if (script.Contains("kill -$s", StringComparison.Ordinal))
         {

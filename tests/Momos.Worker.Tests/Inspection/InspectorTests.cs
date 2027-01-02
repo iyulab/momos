@@ -784,6 +784,28 @@ public sealed class InspectorTests
         Assert.False(app.IsUp);
     }
 
+    [Fact]
+    public async Task TheDatabaseIsNotBuiltAnew_UnderTheApplicationThatATesterUses()
+    {
+        const string reset = "dotnet run --project /tmp/reset";
+        _services = new Database();
+        var app = HasScreens();
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c => app.Respond(c) ?? (c.Name == "sh" ? new ExecutionCommandResult(true, "ok", null, 1) : respond(c));
+        _database = Pass(
+            Call("StartService", new() { ["service"] = "postgres" }),
+            Call("RecordDatabase", new() { ["resetCommand"] = reset, ["connection"] = "Host=postgres;Database=shop" }));
+        _application = Application();
+        _records = PutRecords();
+        static ChatResponse Reset(string mark) => Call("RunCommand", new() { ["command"] = "sh", ["args"] = new[] { "-c", $"{reset} && echo {mark}" } });
+
+        // The first area is read without the application: nobody uses the database then.
+        var record = await InspectAsync(null, Pass(Area("ordering"), Screen("order list")),
+            Pass(Reset("code"), Suspect("empty order")), Pass(Reset("screen")), Pass(Reset("check"), Try(), Drop()));
+
+        Assert.Equal(["code"], record.ToolCalls.Calls.Where(c => c.Tool == "RunCommand" && c.Summary.Contains(reset, StringComparison.Ordinal)).Select(c => c.Summary.Split(' ')[^1]));
+    }
+
     [Theory]
     [InlineData("POST http://localhost:5173/$data/Orders", 1)]
     [InlineData("/$data/Orders", 1)]

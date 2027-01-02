@@ -184,6 +184,12 @@ public sealed partial class AppTools(
             return "Rejected: Command must not be empty, and Address must begin with http://localhost: and a port. The browser opens nothing else.";
         }
 
+        // The records would be gone at every start after the one that put them in, and every tester would find the application empty.
+        if (database?.IsReplacedBy(command) is true)
+        {
+            return Refuse("Rejected: this command builds the database anew. StartApp makes it clean before every start by itself, and later brings back the records that testers need. Leave that part out.");
+        }
+
         await EndAsync(cancellationToken);
         if (await PageAsync(url, cancellationToken) is not null)
         {
@@ -289,6 +295,13 @@ public sealed partial class AppTools(
             database.Forget();
             App = app;
             WithoutRecords = "the application did not start with them in the database";
+        }
+        else if (await database.RowsAsync(cancellationToken) is { } left && rows!.Where(r => r.Value > before.GetValueOrDefault(r.Key) && left.GetValueOrDefault(r.Key) < r.Value).Select(r => r.Key).ToList() is { Count: > 0 } gone)
+        {
+            // Told of records that are not there, every tester looks for them first.
+            database.Forget();
+            App = app;
+            WithoutRecords = $"they were gone after the next start of the application: {string.Join(", ", gone)}";
         }
 
         await EndAsync(cancellationToken);
@@ -520,6 +533,12 @@ public sealed partial class AppTools(
 
     private static string Clip(string text) =>
         text.Length <= MaxPrinted ? text : $"{text[..(MaxPrinted / 2)]}\n...\n{text[^(MaxPrinted / 2)..]}";
+
+    /// <summary>Why <paramref name="line"/> is not run while somebody uses the application; null when it may be.</summary>
+    /// <remarks>Testers who wanted to look something up gave their SELECT to the program that builds the schema, and then reported that there are no tables or no records.</remarks>
+    public string? RefuseReplacing(CommandKind kind, string line) => kind != CommandKind.Reads && database?.IsReplacedBy(line) is true
+        ? $"Not run: this drops the database that the application is using and builds it anew, with all records gone. {database.QueryCommand} To begin again with the records as they were, call RestartApp."
+        : null;
 
     /// <summary>Holds a tester who reads the whole project first to what counts: what is missing is said by trying.</summary>
     public string? RefuseCommand(CommandKind kind, string line = "") =>

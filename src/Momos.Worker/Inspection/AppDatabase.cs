@@ -20,6 +20,10 @@ public sealed class AppDatabase(IExecutionRuntimeProvider runtime, ExecutionSess
     public bool IsReplacedBy(string line) =>
         loaders.Any(l => line.Contains(l, StringComparison.Ordinal)) || line.Contains(database.ResetCommand.Trim(), StringComparison.Ordinal);
 
+    /// <summary>How to look something up in it, or write to it; empty when nothing here can.</summary>
+    public string QueryCommand => (_loader ?? loaders.FirstOrDefault()) is { } loader
+        ? $"To ask it something or to write a row, give your SQL, or the path of a file with it, to: {SchemaLoader.QueryBeside(loader)} '{database.Connection.Replace("'", "'\\''", StringComparison.Ordinal)}' \"SELECT ...\"" : string.Empty;
+
     /// <summary>How many rows each table has; null when the database cannot be read, and so not be kept either.</summary>
     public async Task<IReadOnlyDictionary<string, long>?> RowsAsync(CancellationToken cancellationToken)
     {

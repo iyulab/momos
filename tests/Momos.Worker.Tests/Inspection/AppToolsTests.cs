@@ -205,6 +205,38 @@ public sealed class AppToolsTests
     }
 
     [Fact]
+    public async Task RecordsThatAreGoneAfterTheNextStart_AreNotPromisedToTheTesters()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+        await tools.StartApp(Run, FakeApp.Address, Token);
+        await tools.RecordApp("admin", Token);
+        await tools.ForRecordsAsync(["the calendar"], Token);
+
+        _app.Rows = "Order\t2\nLog\t0";
+        _app.RowsAfterStart = "Order\t0\nLog\t0";
+        await tools.KeepRecordsAsync(Token);
+
+        Assert.Null(tools.App!.Records);
+        Assert.Contains("gone after the next start", tools.WithoutRecords);
+        Assert.Contains("Order", tools.WithoutRecords);
+    }
+
+    [Fact]
+    public async Task WhatBuildsTheDatabaseAnew_IsNoPartOfTheStart_AndNotRunWhileTheApplicationIsUsed()
+    {
+        var tools = await ToolsAsync(FakeApp.Loader);
+
+        Assert.Contains("builds the database anew", await tools.StartApp($"{FakeApp.Loader} 'Database=shop' schema && {Run}", FakeApp.Address, Token));
+        Assert.DoesNotContain(_app.Log, l => l.StartsWith("start", StringComparison.Ordinal));
+
+        var refused = tools.RefuseReplacing(CommandKind.Runs, $"echo 'SELECT 1' | {FakeApp.Loader} 'Database=shop'");
+        Assert.Contains("all records gone", refused);
+        Assert.Contains("/tmp/momos/query-postgres", refused);
+        Assert.Null(tools.RefuseReplacing(CommandKind.Runs, "/tmp/momos/query-postgres 'Database=shop' 'SELECT 1'"));
+        Assert.Null(tools.RefuseReplacing(CommandKind.Reads, $"cat {FakeApp.Loader}.cs"));
+    }
+
+    [Fact]
     public async Task ADatabaseIntoWhichNothingWasPut_IsNotKept()
     {
         var tools = await ToolsAsync(FakeApp.Loader);

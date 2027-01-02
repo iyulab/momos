@@ -123,6 +123,7 @@ public sealed class Inspector(
 
         // The passes that only write down get half of the time that is left; trying what they found gets the other half.
         var found = new List<(int Rank, Suspicion Suspicion)>();
+        var inUse = false;
         if (hasSources)
         {
             var rules = new StoredRuleTools(o.MaxStoredRulesTried, sources);
@@ -170,6 +171,7 @@ public sealed class Inspector(
             var earlier = found.ConvertAll(f => f.Suspicion);
             var (web, webText, webTools) = await ScreensAsync(areas[i].OnScreen);
             var tools = new SuspicionTools(o.MaxSuspicionsPerArea, earlier, hasSources ? sources : null, areas[i].OnScreen && web is not null, record.Outputs);
+            record.RefuseCommand = (kind, line, _) => new(RefuseWhileInUse(kind, line));
             await RunAsync($"area: {areas[i].Name}", [.. tools.All(), .. webTools],
                 InspectionPrompts.Area(project, focus, areas[i], Setup(), earlier, o.MaxSuspicionsPerArea, webText,
                     withFrame: web is not null && areas[i].OnScreen && !areas.Take(i).Any(a => a.OnScreen)),
@@ -211,7 +213,7 @@ public sealed class Inspector(
             var tools = new CheckTools(record.Findings, record.Outputs, hasSources ? sources : null, suspicions[i].Stored, suspicions[i].OnScreen ? null : Setup()?.Database?.Test, suspicions[i].Twice, suspicions[i].Record,
                 hasScreens: hasSources && (browser is not null || app?.App is not null), inBrowser: hasSources && web is not null, stood,
                 async token => app?.Starts == starts ? await appDatabase!.ReadAsync(suspicions[i].Record!, token) : null, $"{project.Purpose} {project.Vision}".Trim());
-            record.RefuseCommand = (kind, line, _) => new(tools.RefuseCommand(kind, line));
+            record.RefuseCommand = (kind, line, _) => new(RefuseWhileInUse(kind, line) ?? tools.RefuseCommand(kind, line));
 
             var instead = throughApp && (suspicions[i].Stored || !suspicions[i].OnScreen) ? app?.App : null;
             var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools],
@@ -279,11 +281,16 @@ public sealed class Inspector(
             }
 
             record.Outputs.BeginTester();
+            inUse = true;
             return (beside.Tools, InspectionPrompts.Running(running, app.NotPutIn), app.ForUse());
         }
 
+        // A test that runs without the application may build the database anew: the next start brings back what was in it.
+        string? RefuseWhileInUse(CommandKind kind, string line) => inUse ? app!.RefuseReplacing(kind, line) : null;
+
         async Task EndScreensAsync()
         {
+            inUse = false;
             if (app?.App is not null)
             {
                 await app.EndAsync(cancellationToken);
