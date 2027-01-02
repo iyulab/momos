@@ -72,7 +72,7 @@ public static class InspectionReportEndpoints
                 return lost;
             }
 
-            var report = new InspectionReport { InspectionRequestId = id };
+            var report = new InspectionReport { InspectionRequestId = id, IncompleteReason = request.IncompleteReason };
             for (var order = 0; order < request.Findings.Count; order++)
             {
                 var finding = request.Findings[order];

@@ -60,6 +60,7 @@ public sealed record InspectionReportResponse(
     Guid Id,
     Guid InspectionRequestId,
     DateTimeOffset CompletedAt,
+    string? IncompleteReason,
     IReadOnlyList<FindingResponse> Findings,
     IReadOnlyList<ToolCallResponse> ToolCalls)
 {
@@ -71,6 +72,7 @@ public sealed record InspectionReportResponse(
         report.Id,
         report.InspectionRequestId,
         report.CompletedAt,
+        report.IncompleteReason,
         report.Findings.Select(FindingResponse.FromEntity).ToList(),
         toolCalls.Select(ToolCallResponse.FromEntity).ToList());
 }
@@ -85,7 +87,8 @@ public sealed record SubmitToolCallRequest(string Tool, string Summary, bool Suc
 /// <summary>A Worker's completed-run submission for one <see cref="InspectionRequest"/>.</summary>
 public sealed record SubmitInspectionReportRequest(
     IReadOnlyList<SubmitFindingRequest> Findings,
-    IReadOnlyList<SubmitToolCallRequest> ToolCalls);
+    IReadOnlyList<SubmitToolCallRequest> ToolCalls,
+    string? IncompleteReason = null);
 
 /// <summary>A Worker's failed-run report for one <see cref="InspectionRequest"/> — carries
 /// whatever tool calls the agent loop made before it failed (possibly none, if it failed

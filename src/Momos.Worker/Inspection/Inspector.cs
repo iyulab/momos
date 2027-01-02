@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
@@ -37,6 +38,11 @@ public sealed class Inspector(
     private const int WindowWidth = 1280;
     private const int WindowHeight = 720;
 
+    private const string CheckPass = "check: ";
+
+    /// <summary>How many model calls it takes to tell a slow model from a slow call.</summary>
+    private const int MinTimedCalls = 20;
+
     public async Task InspectAsync(
         ExecutionSessionHandle session, ProjectInfo project, string? focus, IWebRuntimeSession? browser, InspectionRecord record, CancellationToken cancellationToken)
     {
@@ -49,6 +55,7 @@ public sealed class Inspector(
         var browserText = browser is null ? null : InspectionPrompts.Browser(project.DeploymentUrl!, browser.SecretNames);
         Exception? failure = null;
         var (unanswered, settled) = (0, 0);
+        var cut = new List<string>();
 
         var hasSources = !string.IsNullOrEmpty(project.RepositoryUrl);
         var sources = new SourceExcerpts(runtime, session);
@@ -185,13 +192,15 @@ public sealed class Inspector(
         // that the page's source seemed to send, and reported a failure that users never see, because the page changes it on the way.
         var suspicions = found.OrderBy(f => f.Rank).Select(f => f.Suspicion)
             .Select(s => app?.App is not null && !s.Stored && SourceExcerpts.IsScreen(s.Location) ? s with { OnScreen = true } : s).ToList();
+        var (notTried, cutOff) = (0, 0);
         for (var i = 0; i < suspicions.Count; i++)
         {
             var checkedFrom = time.GetUtcNow();
             var title = suspicions[i].Title.Length > MaxTitle ? suspicions[i].Title[..MaxTitle] : suspicions[i].Title;
             var left = Left();
-            if (left <= TimeSpan.Zero || total.IsExhausted)
+            if (left <= TimeSpan.Zero || timeout.IsCancellationRequested || total.IsExhausted)
             {
+                notTried++;
                 record.ToolCalls.Add(new ToolCallEntry("SuspicionNotTried", title, Success: false, 0));
                 continue;
             }
@@ -202,6 +211,7 @@ public sealed class Inspector(
             }
 
             var share = left / (suspicions.Count - i);
+            var atLeast = o.MinCheckDuration * Slowness();
 
             // What must not be stored is tried where users enter it: testers without the screen spent all they had on finding
             // the address and the fields of the request that the page sends by itself.
@@ -216,9 +226,9 @@ public sealed class Inspector(
             record.RefuseCommand = (kind, line, _) => new(RefuseWhileInUse(kind, line) ?? tools.RefuseCommand(kind, line));
 
             var instead = throughApp && (suspicions[i].Stored || !suspicions[i].OnScreen) ? app?.App : null;
-            var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools],
+            var check = await RunAsync($"{CheckPass}{title}", [.. tools.All(), .. startService, .. webTools],
                 InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText, instead),
-                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
+                o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > atLeast ? share : atLeast,
                 missing: () => tools is { Outcome: SuspicionOutcome.Unsettled, Reason: null } ? InspectionPrompts.CheckUnsettled : null, web: web, calls: o.MaxCheckCalls);
             await EndScreensAsync();
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
@@ -229,6 +239,7 @@ public sealed class Inspector(
 
             var isSettled = tools.Outcome is SuspicionOutcome.Confirmed or SuspicionOutcome.Dropped or SuspicionOutcome.AlreadyReported;
             settled += isSettled ? 1 : 0;
+            cutOff += !isSettled && check.Failure is not null ? 1 : 0;
             if (isSettled && check.ModelCallFailed is not null)
             {
                 // The call that failed came after the answer.
@@ -242,6 +253,12 @@ public sealed class Inspector(
         logger.LogInformation(
             "Inspection passes covered {Areas} area(s) and tried {Suspicions} suspicion(s): {Findings} finding(s), {Tokens} token(s) used",
             areas.Count, suspicions.Count, record.Findings.Findings.Count, total.Used);
+
+        record.IncompleteReason = Incomplete();
+        if (record.IncompleteReason is { } incomplete)
+        {
+            logger.LogWarning("The inspection is incomplete: {Reason}", incomplete);
+        }
 
         // «Nothing found» is an answer when suspicions were tried and dropped; one slow call among them does not undo it.
         if (failure is not null && record.Findings.Findings.Count == 0 && unanswered > settled)
@@ -297,12 +314,46 @@ public sealed class Inspector(
             }
         }
 
-        TimeSpan Left() => o.MaxDuration - (time.GetUtcNow() - started);
+        TimeSpan Left() => (o.MaxDuration * Slowness()) - (time.GetUtcNow() - started);
+
+        // How many times longer than usual the model takes to answer: a few calls say nothing of it.
+        double Slowness() => total.TimedCalls < MinTimedCalls ? 1 : Math.Clamp(total.AverageCall / o.UsualModelCall, 1, o.MaxSlowDuration / o.MaxDuration);
+
+        string? Incomplete()
+        {
+            List<string> left = [];
+            if (notTried > 0)
+            {
+                left.Add($"{notTried} of {suspicions.Count} suspicions were not tried");
+            }
+
+            if (cutOff > 0)
+            {
+                left.Add($"{cutOff} of {suspicions.Count} suspicions were cut off before an answer");
+            }
+
+            if (cut.Count > 0)
+            {
+                left.Add($"ended early: {string.Join(", ", cut)}");
+            }
+
+            if (left.Count > 0 && total.TimedCalls >= MinTimedCalls && total.AverageCall > o.UsualModelCall)
+            {
+                left.Add(string.Create(CultureInfo.InvariantCulture, $"the model took {total.AverageCall.TotalSeconds:0} s a call, where {o.UsualModelCall.TotalSeconds:0} s is usual"));
+            }
+
+            return left.Count == 0 ? null : string.Join("; ", left);
+        }
 
         async Task<PassOutcome> RunAsync(
             string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null, IReadOnlyList<AIFunction>? web = null,
             Func<string, bool>? neededToFinish = null, int? calls = null)
         {
+            if (!timeout.IsCancellationRequested)
+            {
+                timeout.CancelAfter(Left() is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            }
+
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
             var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice), neededToFinish, calls));
@@ -310,12 +361,17 @@ public sealed class Inspector(
                 token => loops.CreateInspectionLoopAsync(session, project.Id, tools, web ?? browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
                 prompt, new PassLimits(budget, slice), missing);
             logger.LogInformation(
-                "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s) charged, {Cached} more came from the cache, {Rounds} model call(s); tool calls: {Calls}",
-                pass, outcome.Failure ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, budget.Cached, budget.Calls, monitor.Summary());
+                "Inspection pass {Pass} {Outcome} after {Seconds:0}s — {Tokens} token(s) charged, {Cached} more came from the cache, {Rounds} model call(s), {Average:0.0}s each; tool calls: {Calls}",
+                pass, outcome.Failure ?? "finished", (time.GetUtcNow() - passStarted).TotalSeconds, budget.Used, budget.Cached, budget.Calls, budget.AverageCall.TotalSeconds, monitor.Summary());
             if (outcome.Failure is { } reason)
             {
                 failure ??= outcome.ModelCallFailed;
                 unanswered += outcome.ModelCallFailed is null ? 0 : 1;
+                if (!pass.StartsWith(CheckPass, StringComparison.Ordinal))
+                {
+                    cut.Add($"{pass} ({reason})");
+                }
+
                 record.ToolCalls.Add(new ToolCallEntry("PassEndedEarly", $"{pass} — {reason}", Success: false, (int)(time.GetUtcNow() - passStarted).TotalMilliseconds));
             }
 

@@ -13,7 +13,7 @@ public interface IHostApiClient
     Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken);
 
     /// <exception cref="ClaimLostException">The request is no longer this Worker's; so for every completion.</exception>
-    Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken);
+    Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, string? incompleteReason, CancellationToken cancellationToken);
 
     /// <summary>Completes a claimed analysis request with the project model extracted from it —
     /// the analysis counterpart of <see cref="SubmitReportAsync"/>.</summary>

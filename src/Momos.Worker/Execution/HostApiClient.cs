@@ -46,10 +46,10 @@ public sealed class HostApiClient(HttpClient httpClient, WorkerCapabilities capa
         return await response.Content.ReadFromJsonAsync<EarlierModelPayload>(JsonOptions, cancellationToken);
     }
 
-    public async Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public async Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, string? incompleteReason, CancellationToken cancellationToken)
     {
         var response = await httpClient.PostAsJsonAsync(
-            $"/inspection-requests/{request.Id}/report?claim={request.Claim}", new SubmitReportRequest(findings, toolCalls), JsonOptions, cancellationToken);
+            $"/inspection-requests/{request.Id}/report?claim={request.Claim}", new SubmitReportRequest(findings, toolCalls, incompleteReason), JsonOptions, cancellationToken);
         await EnsureAcceptedAsync(response, cancellationToken);
     }
 

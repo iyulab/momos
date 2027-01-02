@@ -22,7 +22,7 @@ public sealed class EnclaveOptions
 
     /// <summary>How long a lease may live. The Worker deletes it when the run ends; this ends the lease of a
     /// Worker that stopped before it could. Longer than the longest run.</summary>
-    public TimeSpan Lifetime { get; set; } = TimeSpan.FromHours(2);
+    public TimeSpan Lifetime { get; set; } = TimeSpan.FromHours(3);
 
     /// <summary>How long a lease may take to start.</summary>
     public TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(2);

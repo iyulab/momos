@@ -79,7 +79,7 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
         Assert.Equal("acme", project.Name);
 
         await _client.SubmitReportAsync(
-            result.Request, [new FindingPayload(Category: 0, Description: "d", Evidence: "e")], [], CancellationToken.None);
+            result.Request, [new FindingPayload(Category: 0, Description: "d", Evidence: "e")], [], incompleteReason: null, CancellationToken.None);
 
         var afterResponse = await httpClient.GetAsync($"/inspection-requests/{result.Request.Id}", TestContext.Current.CancellationToken);
         var after = await afterResponse.Content.ReadFromJsonAsync<InspectionRequestResponse>(TestJsonOptions.Value, cancellationToken: TestContext.Current.CancellationToken);
@@ -98,11 +98,13 @@ public sealed class HostApiClientTests : IClassFixture<TestMomosHostFactory>, IA
             result.Request!,
             findings: [],
             toolCalls: [new ToolCallPayload("RunCommand", "ls -la", Success: true, DurationMs: 42)],
+            incompleteReason: "2 of 5 suspicions were not tried",
             CancellationToken.None);
 
         var report = await (await httpClient.GetAsync($"/inspection-requests/{result.Request!.Id}/report", TestContext.Current.CancellationToken))
             .Content.ReadFromJsonAsync<Momos.Host.Contracts.InspectionReportResponse>(cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Single(report!.ToolCalls);
+        Assert.Equal("2 of 5 suspicions were not tried", report!.IncompleteReason);
+        Assert.Single(report.ToolCalls);
         Assert.Equal("RunCommand", report.ToolCalls[0].Tool);
         Assert.True(report.ToolCalls[0].Success);
         Assert.Equal(42, report.ToolCalls[0].DurationMs);

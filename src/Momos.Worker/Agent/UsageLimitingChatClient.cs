@@ -11,17 +11,26 @@ namespace Momos.Worker.Agent;
 /// tool-call iteration, not once per top-level <c>RunAsync</c> — the only vantage point that
 /// can stop a runaway loop mid-flight rather than after every iteration already ran.
 /// A <see cref="TokenBudget"/> entered around the call is enforced the same way, and takes the place of that limit.
+/// It is also told how long the call took, retries included.
 /// </summary>
-public sealed class UsageLimitingChatClient(IChatClient innerClient, UsageLimiter usageLimiter)
+public sealed class UsageLimitingChatClient(IChatClient innerClient, UsageLimiter usageLimiter, TimeProvider time)
     : DelegatingChatClient(innerClient)
 {
     public override async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         ThrowIfLimitExceeded();
-        var response = await base.GetResponseAsync(messages, options, cancellationToken);
-        Record(response.Usage);
-        return response;
+        var started = time.GetTimestamp();
+        try
+        {
+            var response = await base.GetResponseAsync(messages, options, cancellationToken);
+            Record(response.Usage);
+            return response;
+        }
+        finally
+        {
+            TokenBudget.Current?.RecordCall(time.GetElapsedTime(started));
+        }
     }
 
     public override IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(

@@ -1,5 +1,6 @@
 using IronHive.Agent.Tracking;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
 using Momos.Worker.Agent;
 
 namespace Momos.Worker.Tests.Agent;
@@ -13,7 +14,7 @@ public sealed class TokenBudgetTests
 
     private static UsageLimitingChatClient Client(int sessionLimit, params ChatResponse[] replies) =>
         new(new FakeChatClient(replies[..^1], replies[^1]),
-            new UsageLimiter(new UsageLimitsConfig { MaxSessionTokens = sessionLimit, StopOnLimit = true }));
+            new UsageLimiter(new UsageLimitsConfig { MaxSessionTokens = sessionLimit, StopOnLimit = true }), TimeProvider.System);
 
     [Fact]
     public async Task TheSessionLimit_HoldsOnlyWhereThereIsNoBudget()
@@ -107,6 +108,26 @@ public sealed class TokenBudgetTests
         }
 
         Assert.True(total.IsExhausted);
+    }
+
+    [Fact]
+    public async Task EveryCallIsTimed_AlsoOneThatFails()
+    {
+        var clock = new FakeTimeProvider();
+        var total = new TokenBudget(1_000);
+        var pass = new TokenBudget(600, total);
+        var model = new FakeChatClient([Reply(10)], new HttpRequestException("endpoint down")) { Clock = clock, Delay = TimeSpan.FromSeconds(8) };
+        var client = new UsageLimitingChatClient(model, new UsageLimiter(new UsageLimitsConfig()), clock);
+
+        Assert.Equal(TimeSpan.Zero, total.AverageCall);
+        using (TokenBudget.Enter(pass))
+        {
+            await client.GetResponseAsync("a", cancellationToken: TestContext.Current.CancellationToken);
+            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetResponseAsync("b", cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        Assert.Equal((1, 2, TimeSpan.FromSeconds(8)), (total.Calls, total.TimedCalls, total.AverageCall));
+        Assert.Equal(TimeSpan.FromSeconds(8), pass.AverageCall);
     }
 
     [Fact]

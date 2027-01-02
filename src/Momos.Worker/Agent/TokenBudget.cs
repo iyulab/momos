@@ -18,6 +18,8 @@ public sealed class TokenBudget
     private long _used;
     private long _cached;
     private int _calls;
+    private long _callTicks;
+    private int _timedCalls;
 
     public TokenBudget(long limit, TokenBudget? parent = null)
     {
@@ -38,6 +40,12 @@ public sealed class TokenBudget
 
     /// <summary>Model calls charged so far.</summary>
     public int Calls => Volatile.Read(ref _calls);
+
+    /// <summary>Model calls timed so far: those that failed or were cut off as well, which are not charged.</summary>
+    public int TimedCalls => Volatile.Read(ref _timedCalls);
+
+    /// <summary>How long a model call took on average, or zero before the first.</summary>
+    public TimeSpan AverageCall => TimedCalls is > 0 and var calls ? TimeSpan.FromTicks(Interlocked.Read(ref _callTicks) / calls) : TimeSpan.Zero;
 
     /// <summary>Tokens left before this budget or any ancestor is spent; never negative.</summary>
     public long Remaining => Math.Max(0, Math.Min(Limit - Used, _parent?.Remaining ?? long.MaxValue));
@@ -64,6 +72,14 @@ public sealed class TokenBudget
         Interlocked.Add(ref _cached, cached);
         Interlocked.Increment(ref _calls);
         _parent?.Charge(tokens, cached);
+    }
+
+    /// <summary>Records how long one model call took, however it ended.</summary>
+    public void RecordCall(TimeSpan took)
+    {
+        Interlocked.Add(ref _callTicks, took.Ticks);
+        Interlocked.Increment(ref _timedCalls);
+        _parent?.RecordCall(took);
     }
 
     private sealed class Scope(TokenBudget? previous) : IDisposable

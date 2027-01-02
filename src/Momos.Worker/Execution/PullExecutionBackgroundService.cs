@@ -276,7 +276,7 @@ public sealed class PullExecutionBackgroundService(
             var toolCallPayloads = toolCalls.Calls
                 .Select(c => new ToolCallPayload(c.Tool, c.Summary, c.Success, c.DurationMs))
                 .ToList();
-            await hostApiClient.SubmitReportAsync(request, record.Findings.Findings, toolCallPayloads, cancellationToken);
+            await hostApiClient.SubmitReportAsync(request, record.Findings.Findings, toolCallPayloads, record.IncompleteReason, cancellationToken);
         }
         catch (Exception ex) when (ex is not ClaimLostException && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {

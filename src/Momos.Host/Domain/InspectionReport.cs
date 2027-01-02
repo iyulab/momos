@@ -10,5 +10,10 @@ public sealed class InspectionReport
     public Guid Id { get; init; } = Guid.NewGuid();
     public required Guid InspectionRequestId { get; set; }
     public DateTimeOffset CompletedAt { get; init; } = DateTimeOffset.UtcNow;
+
+    /// <summary>What the run left out because its time, its tokens or the model ran out. Null when it went through
+    /// everything, and for reports of Workers that did not say.</summary>
+    public string? IncompleteReason { get; set; }
+
     public ICollection<Finding> Findings { get; init; } = new List<Finding>();
 }

@@ -285,7 +285,7 @@ public static partial class ServiceCollectionExtensions
                     builder = builder.UseToolRoundContext(toolRoundContext);
                 }
 
-                return builder.Use(inner => new UsageLimitingChatClient(inner, usageLimiter)).UseTransientRetry().Build(sp);
+                return builder.Use(inner => new UsageLimitingChatClient(inner, usageLimiter, sp.GetService<TimeProvider>() ?? TimeProvider.System)).UseTransientRetry().Build(sp);
             });
         });
         // Kept for consumers that resolve the library's factory directly; same pipeline, no reducer.

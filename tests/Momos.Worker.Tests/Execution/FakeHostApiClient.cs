@@ -66,9 +66,9 @@ internal sealed class FakeHostApiClient(
     public Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken) =>
         GetModelThrows ? throw new HttpRequestException("simulated Host failure") : Task.FromResult(EarlierModel);
 
-    public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken)
+    public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, string? incompleteReason, CancellationToken cancellationToken)
     {
-        SubmittedReports.Add(new SubmitReportRequest(findings, toolCalls));
+        SubmittedReports.Add(new SubmitReportRequest(findings, toolCalls, incompleteReason));
         _outcomeReceived.TrySetResult();
         return Task.CompletedTask;
     }

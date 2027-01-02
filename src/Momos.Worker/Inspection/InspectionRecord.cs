@@ -12,6 +12,9 @@ public sealed class InspectionRecord(IExecutionRuntimeProvider runtime, Executio
 
     public RunOutputLedger Outputs { get; } = new(runtime, session);
 
+    /// <summary>What was left out because time, tokens or the model ran out, or null when everything was gone through.</summary>
+    public string? IncompleteReason { get; set; }
+
     /// <summary>Set by the pass that is running: answers a command, given with its kind and its arguments, instead of running it, or lets it run with null.</summary>
     public Func<CommandKind, string, CancellationToken, ValueTask<string?>>? RefuseCommand { get; set; }
 }

@@ -65,6 +65,14 @@ public sealed class InspectionOptions
     /// <summary>Wall-clock time the passes may take. Passes after the survey share what is left of it evenly.</summary>
     public TimeSpan MaxDuration { get; set; } = TimeSpan.FromMinutes(90);
 
+    /// <summary>What a model call is expected to take on average; the times above and below are meant for calls like that.
+    /// When they take longer, both grow in proportion, up to <see cref="MaxSlowDuration"/>: a model that was three times
+    /// slower than usual left a third of the calls, and an inspection that tried a few of its suspicions.</summary>
+    public TimeSpan UsualModelCall { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The most that <see cref="MaxDuration"/> grows to for a slow model.</summary>
+    public TimeSpan MaxSlowDuration { get; set; } = TimeSpan.FromMinutes(150);
+
     /// <summary>What a pass that tries a suspicion may take even if its even share is less. One tried on the project's
     /// real database takes three to six minutes; with many suspicions the even share cuts all of them short of a verdict.
     /// Those for which no time is left are then the ones ranked last, and are recorded as not tried.</summary>
@@ -72,5 +80,5 @@ public sealed class InspectionOptions
 
     public static bool IsValid(InspectionOptions o) =>
         o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAppTokens > 0 && o.MaxRecordsTokens > 0 && o.MaxScreenAreaTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0 && o.MaxCheckCalls > 0
-        && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.MinCheckDuration >= TimeSpan.Zero;
+        && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.UsualModelCall > TimeSpan.Zero && o.MaxSlowDuration >= o.MaxDuration && o.MinCheckDuration >= TimeSpan.Zero;
 }

@@ -74,7 +74,7 @@ public sealed record FindingPayload(FindingCategory Category, string Description
 /// <c>Order</c> field — Host assigns it from submission order, same as <see cref="FindingPayload"/>.</summary>
 public sealed record ToolCallPayload(string Tool, string Summary, bool Success, int DurationMs);
 
-public sealed record SubmitReportRequest(IReadOnlyList<FindingPayload> Findings, IReadOnlyList<ToolCallPayload> ToolCalls);
+public sealed record SubmitReportRequest(IReadOnlyList<FindingPayload> Findings, IReadOnlyList<ToolCallPayload> ToolCalls, string? IncompleteReason);
 
 /// <summary>Mirrors Host's FailInspectionRequestRequest wire shape (Momos.Host.Contracts.FailInspectionRequestRequest) —
 /// see <see cref="ClaimedInspectionRequest"/>'s doc comment for why this is a local copy.</summary>

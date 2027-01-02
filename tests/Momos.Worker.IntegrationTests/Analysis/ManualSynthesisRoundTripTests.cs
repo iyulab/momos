@@ -221,7 +221,7 @@ public sealed class ManualSynthesisRoundTripTests : IAsyncLifetime
 
         public Task<EarlierModelPayload?> GetModelAsync(Guid projectId, CancellationToken cancellationToken) => Task.FromResult<EarlierModelPayload?>(null);
 
-        public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, CancellationToken cancellationToken) =>
+        public Task SubmitReportAsync(ClaimedInspectionRequest request, IReadOnlyList<FindingPayload> findings, IReadOnlyList<ToolCallPayload> toolCalls, string? incompleteReason, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task SubmitModelAsync(ClaimedInspectionRequest request, ProjectModelPayload model, CancellationToken cancellationToken) => throw new NotSupportedException();

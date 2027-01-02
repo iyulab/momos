@@ -100,6 +100,7 @@ public sealed class InspectorTests
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton<IExecutionRuntimeProvider>(_runtime);
         services.AddSingleton<IHostApiClient>(new FakeHostApiClient([]));
+        services.AddSingleton(_clock);
         services.AddIronHiveAgentEngine();
         var inspector = new Inspector(
             services.BuildServiceProvider().GetRequiredService<IInspectionAgentLoopFactory>(), _runtime,
@@ -127,6 +128,7 @@ public sealed class InspectorTests
 
         Assert.Equal("An empty order is accepted", Assert.Single(record.Findings.Findings).Description);
         Assert.Equal(["SuspicionConfirmed empty order True", "SuspicionDropped late order True"], Outcomes(record));
+        Assert.Null(record.IncompleteReason);
         Assert.Contains("orders first", Prompt(survey));
         Assert.Contains("ordering.cs", Prompt(area));
         Assert.Contains("dotnet test --filter X", Prompt(first));
@@ -1428,6 +1430,36 @@ public sealed class InspectorTests
             Outcomes(record));
     }
 
+    [Theory]
+    [InlineData(60, null)]
+    [InlineData(30, "1 of 5 suspicions were not tried; 1 of 5 suspicions were cut off before an answer; the model took 10 s a call, where 5 s is usual")]
+    public async Task ASlowModel_GetsMoreTime_AndWhatIsStillLeftOutIsSaid(int maxSlowMinutes, string? incomplete)
+    {
+        var clock = new FakeTimeProvider();
+        _clock = clock;
+        var respond = _runtime.Respond!;
+        _runtime.Respond = c =>
+        {
+            if (c.Name == "dotnet")
+            {
+                clock.Advance(TimeSpan.FromMinutes(6));
+            }
+
+            return respond(c);
+        };
+        FakeChatClient Slow(params ChatResponse[] calls) => new(calls, Done()) { Clock = clock, Delay = TimeSpan.FromSeconds(10) };
+        _storedData = Slow();
+
+        var record = await InspectAsync(
+            new() { MaxDuration = TimeSpan.FromMinutes(30), MinCheckDuration = TimeSpan.FromMinutes(7), MaxSlowDuration = TimeSpan.FromMinutes(maxSlowMinutes) },
+            Slow([.. Enumerable.Range(0, 20).Select(i => Read($"File{i}.cs")), Area("ordering")]),
+            Slow(Suspect("a1"), Suspect("a2"), Suspect("a3"), Suspect("a4"), Suspect("a5")),
+            Slow(Try(), Drop()), Slow(Try(), Drop()), Slow(Try(), Drop()), Slow(Try(), Drop()), Slow(Try(), Drop()));
+
+        Assert.Equal(incomplete, record.IncompleteReason);
+        Assert.Equal(incomplete is null ? 5 : 3, Outcomes(record).Count(o => o.StartsWith("SuspicionDropped", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task ATesterWhoStopsWithoutAVerdictJustBeforeItsTimeIsUp_StillGetsToAnswer()
     {
@@ -1483,6 +1515,7 @@ public sealed class InspectorTests
         Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
         var cut = Assert.Single(record.ToolCalls.Calls, c => c.Tool == "PassEndedEarly");
         Assert.Equal("area: a — token budget reached", cut.Summary);
+        Assert.Equal("ended early: area: a (token budget reached)", record.IncompleteReason);
         Assert.False(cut.Success);
     }
 
