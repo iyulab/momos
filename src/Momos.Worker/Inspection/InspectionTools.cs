@@ -117,6 +117,7 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
     private bool _askedForNarrow;
 
     private readonly List<Suspicion> _suspicions = [];
+    private readonly HashSet<Suspicion> _askedAbout = [];
 
     public IReadOnlyList<Suspicion> Suspicions => _suspicions;
 
@@ -176,6 +177,15 @@ public sealed class SuspicionTools(int max, IReadOnlyList<Suspicion> earlier, So
         if (earlier.Concat(_suspicions).Any(s => ModelIds.NormalizeTopic(s.Title) == ModelIds.NormalizeTopic(title)))
         {
             return "Rejected: that suspicion is already written down.";
+        }
+
+        // Asked, and only once for each: of two testers sent after one defect, the second has found what the first let go.
+        if (earlier.Concat(_suspicions).FirstOrDefault(s => !_askedAbout.Contains(s) && TitleOverlap.IsClose(s.Title, title)) is { } close)
+        {
+            _askedAbout.Add(close);
+            return $"Not written down yet. This one is already there: «{close.Title}» ({close.Location}), to be tried with: {close.Trigger}\n"
+                + "Would the tester of that one see yours go wrong as well, or would one fix end both? Then leave it, and use the place for something else. "
+                + "If it is another defect, call ProposeSuspicion again with a title that says what is different.";
         }
 
         string? code = null;

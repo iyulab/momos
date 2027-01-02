@@ -997,6 +997,37 @@ public sealed class InspectorTests
         Task<string> SuspectAsync(string title) => tools.ProposeSuspicion(title, "/orders", "", "click", "it opens", TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    [InlineData("Customer statement omits payments on orders whose OrderDate is outside the requested period, understating TotalPaid", "Customer statement omits payments tied to orders outside the requested period, so paid totals are understated", true)]
+    [InlineData("WorkItem allows duplicate (ParentId, PassNumber) records", "WorkItem: nothing enforces that no two are stored with the same ParentId and PassNumber", true)]
+    [InlineData("Payment form accepts amount of 0 — no minimum validation on the amount field", "Payment: nothing enforces that no two are stored with the same PaymentDate and Direction and Amount", false)]
+    [InlineData("Order list has no season filter", "Payment with negative amount passes validation but corrupts the settlement", false)]
+    [InlineData("a", "a b", false)]
+    public void TitlesAreClose_WhenMostOfTheirWordsAreTheSame(string one, string other, bool isClose)
+    {
+        Assert.Equal(isClose, TitleOverlap.IsClose(one, other));
+        Assert.Equal(isClose, TitleOverlap.IsClose(other, one));
+    }
+
+    [Fact]
+    public async Task ASuspicionCloseToAnEarlierOne_IsAskedAbout_AndTakenWhenItIsAnother()
+    {
+        var earlier = new Suspicion("Customer statement omits payments tied to orders outside the requested period", "src/Statement.cs 10-20", "ask for May", "all payments", null);
+        var tools = new SuspicionTools(3, [earlier], null);
+
+        var asked = await SuspectAsync("The customer statement omits payments of orders outside the period");
+        Assert.Contains("Not written down yet", asked);
+        Assert.Contains(earlier.Title, asked);
+        Assert.Contains(earlier.Trigger, asked);
+        Assert.Empty(tools.Suspicions);
+
+        Assert.Equal("Recorded.", await SuspectAsync("The order list has no season filter"));
+        Assert.Equal("Recorded.", await SuspectAsync("The customer statement omits payments of cancelled orders in the period"));
+        Assert.Equal(2, tools.Suspicions.Count);
+
+        Task<string> SuspectAsync(string title) => tools.ProposeSuspicion(title, "src/Statement.cs", "", "ask for May", "all payments", TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task WhoHasTheScreens_TriesThereFirst_WhatShouldBeRefused_ButNotForEver()
     {
