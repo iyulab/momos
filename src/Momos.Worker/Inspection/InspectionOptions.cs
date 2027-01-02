@@ -51,6 +51,11 @@ public sealed class InspectionOptions
     /// to 870,000, and half of them more than 400,000.</summary>
     public long MaxCheckTokens { get; set; } = 1_000_000;
 
+    /// <summary>Model calls the pass that tries one suspicion may make before it is told to decide. Two runs of
+    /// <see cref="Momos.Worker.Agent.AgentLoopLimitsOptions.MaxIterationsPerRequest"/> is what it gets, and more than half of those
+    /// that used up both had said nothing by then.</summary>
+    public int MaxCheckCalls { get; set; } = 80;
+
     /// <summary>Tokens all passes of one inspection may spend together.</summary>
     public long MaxTotalTokens { get; set; } = 16_000_000;
 
@@ -66,6 +71,6 @@ public sealed class InspectionOptions
     public TimeSpan MinCheckDuration { get; set; } = TimeSpan.FromMinutes(6);
 
     public static bool IsValid(InspectionOptions o) =>
-        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAppTokens > 0 && o.MaxRecordsTokens > 0 && o.MaxScreenAreaTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0
+        o.MaxAreas > 0 && o.MaxSuspicionsPerArea > 0 && o.MaxStoredRulesTried > 0 && o.MaxSurveyTokens > 0 && o.MaxDatabaseTokens > 0 && o.MaxDatabaseTestTokens > 0 && o.MaxAppTokens > 0 && o.MaxRecordsTokens > 0 && o.MaxScreenAreaTokens > 0 && o.MaxAreaTokens > 0 && o.MaxStoredRulesTokens > 0 && o.MaxCheckTokens > 0 && o.MaxCheckCalls > 0
         && o.MaxTotalTokens > 0 && o.ReadsBeforeNudge > 0 && o.MaxDuration > TimeSpan.Zero && o.MinCheckDuration >= TimeSpan.Zero;
 }

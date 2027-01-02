@@ -1419,6 +1419,18 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public async Task ATesterThatHasMadeMostOfItsCalls_IsToldToDecide()
+    {
+        var check = Pass([Try(), .. Enumerable.Range(0, 9).Select(i => Read($"File{i}.cs")), Drop()]);
+
+        var record = await InspectAsync(new() { MaxCheckCalls = 10 }, Pass(Area("a")), Pass(Suspect("a1")), check);
+
+        Assert.Equal(["SuspicionDropped a1 True"], Outcomes(record));
+        Assert.Contains(check.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionResultContent>(),
+            r => r.Result?.ToString()?.Contains("of 10 answers are left. " + InspectionPrompts.CheckWrapUp, StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
     public async Task FailedModelCalls_FailARunThatFoundNothing()
     {
         var down = new HttpRequestException("endpoint down");

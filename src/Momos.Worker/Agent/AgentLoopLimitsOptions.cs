@@ -16,7 +16,8 @@ public sealed class AgentLoopLimitsOptions
     /// Upper bound on tool-call round trips within one <c>RunAsync</c> call. 40 is
     /// <c>FunctionInvokingChatClient</c>'s own default (confirmed empirically) — made
     /// explicit here rather than left to an implicit framework default that could change
-    /// silently on a future Microsoft.Extensions.AI upgrade.
+    /// silently on a future Microsoft.Extensions.AI upgrade. A pass that still owes something is told what and goes on, so
+    /// this is also how often it is held to its task: at 200 the pass that puts in the records went on for 160 without most of them.
     /// </summary>
     public int MaxIterationsPerRequest { get; set; } = 40;
 

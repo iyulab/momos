@@ -13,15 +13,16 @@ namespace Momos.Worker.Agent;
 /// what went wrong instead of function invocation's generic failure text, which gives the agent
 /// nothing to correct. And after <c>readsBeforeNudge</c> reading calls in a row it appends a
 /// reminder to propose what was found: a pass cut by its budget keeps only what it proposed.
-/// Once most of the token budget or of the time is spent it says so with <see cref="WrapUp.Instruction"/> and from
+/// Once most of the token budget, of the time or of the model calls is spent it says so with <see cref="WrapUp.Instruction"/> and from
 /// then on answers reading calls with that instruction instead of running them: the call that crosses
 /// the limit fails without warning, and an agent that is only asked to finish keeps reading until then.
 /// </summary>
 public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null, PassToolMonitor.WrapUp? wrapUp = null)
 {
-    /// <summary>What to tell the agent when <paramref name="Budget"/> or <paramref name="Time"/> is nearly spent.</summary>
+    /// <summary>What to tell the agent when <paramref name="Budget"/>, <paramref name="Time"/> or <paramref name="Calls"/> is nearly spent.</summary>
     /// <param name="IsNeeded">The reading tools that still run then, because the pass cannot be finished without them.</param>
-    public sealed record WrapUp(TokenBudget Budget, string Instruction, PassTime? Time = null, Func<string, bool>? IsNeeded = null);
+    /// <param name="Calls">The model calls the pass may make, or null when only tokens and time bound it.</param>
+    public sealed record WrapUp(TokenBudget Budget, string Instruction, PassTime? Time = null, Func<string, bool>? IsNeeded = null, int? Calls = null);
 
     /// <summary>The time a pass has, counted from when this was made.</summary>
     public sealed class PassTime(TimeProvider clock, TimeSpan limit)
@@ -99,6 +100,8 @@ public sealed class PassToolMonitor(int readsBeforeNudge, ILogger? logger = null
             ? string.Create(CultureInfo.InvariantCulture, $"[momos] {Math.Max(0, time.Left.TotalSeconds):0} seconds are left. {wrapUp.Instruction}")
             : wrapUp is { Budget: var budget } && budget.Remaining <= budget.Limit * WrapUpShare
             ? string.Create(CultureInfo.InvariantCulture, $"[momos] {budget.Remaining:N0} of {budget.Limit:N0} tokens are left. {wrapUp.Instruction}")
+            : wrapUp is { Calls: { } calls } && calls - wrapUp.Budget.Calls <= calls * WrapUpShare
+            ? string.Create(CultureInfo.InvariantCulture, $"[momos] {Math.Max(0, calls - wrapUp.Budget.Calls)} of {calls} answers are left. {wrapUp.Instruction}")
             : null;
 
     private object? WithNudge(string tool, object? result)

@@ -216,7 +216,7 @@ public sealed class Inspector(
             var check = await RunAsync($"check: {title}", [.. tools.All(), .. startService, .. webTools],
                 InspectionPrompts.Check(project, suspicions[i], Setup(), record.Findings.Findings, services?.Offered ?? [], webText, instead),
                 o.MaxCheckTokens, InspectionPrompts.CheckWrapUp, readsBeforeNudge: int.MaxValue, slice: share > o.MinCheckDuration ? share : o.MinCheckDuration,
-                missing: () => tools is { Outcome: SuspicionOutcome.Unsettled, Reason: null } ? InspectionPrompts.CheckUnsettled : null, web: web);
+                missing: () => tools is { Outcome: SuspicionOutcome.Unsettled, Reason: null } ? InspectionPrompts.CheckUnsettled : null, web: web, calls: o.MaxCheckCalls);
             await EndScreensAsync();
             logger.LogInformation("Suspicion {Outcome}; {Refused} finding(s) refused; {Reason}", tools.Outcome, tools.Refused, tools.Reason ?? "no reason given");
             foreach (var why in tools.Refusals)
@@ -293,11 +293,11 @@ public sealed class Inspector(
 
         async Task<PassOutcome> RunAsync(
             string pass, IReadOnlyList<AIFunction> tools, string prompt, long tokens, string wrapUp, int readsBeforeNudge, TimeSpan slice, Func<string?>? missing = null, IReadOnlyList<AIFunction>? web = null,
-            Func<string, bool>? neededToFinish = null)
+            Func<string, bool>? neededToFinish = null, int? calls = null)
         {
             var passStarted = time.GetUtcNow();
             var budget = new TokenBudget(tokens, total);
-            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice), neededToFinish));
+            var monitor = new PassToolMonitor(readsBeforeNudge, logger, new(budget, wrapUp, new(time, slice), neededToFinish, calls));
             var outcome = await runner.RunAsync(
                 token => loops.CreateInspectionLoopAsync(session, project.Id, tools, web ?? browser?.Tools ?? [], InspectionPrompts.System, monitor, record, token),
                 prompt, new PassLimits(budget, slice), missing);

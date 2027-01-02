@@ -145,6 +145,24 @@ public sealed class PassToolMonitorTests
     }
 
     [Fact]
+    public async Task ModelCallsNearlyUsedUp_AreAnnounced_AndReadingStops()
+    {
+        var budget = new TokenBudget(1_000_000);
+        var monitor = new PassToolMonitor(readsBeforeNudge: 10, wrapUp: new(budget, "Finish now.", Calls: 10));
+        var (read, _) = Tools(monitor);
+
+        for (var i = 0; i < 7; i++)
+        {
+            budget.Charge(1);
+        }
+
+        Assert.Equal("ran a", await Text(read, Read("a")));
+
+        budget.Charge(1);
+        Assert.Contains("2 of 10 answers are left. Finish now.", await Text(read, Read("b")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task TimeNearlyUp_IsAnnounced_AndReadingStops()
     {
         var clock = new FakeTimeProvider();
